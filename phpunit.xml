@@ -21,6 +21,9 @@
         <env name="APP_ENV" value="testing"/>
         <env name="APP_URL" value="http://localhost" force="true"/>
         <env name="DIGIFLAZZ_DRIVER" value="mock" force="true"/>
+        <env name="DIGIFLAZZ_CATALOG_DRIVER" value="mock" force="true"/>
+        <env name="DIGIFLAZZ_USERNAME" value="" force="true"/>
+        <env name="DIGIFLAZZ_API_KEY" value="" force="true"/>
         <env name="DIGIFLAZZ_TESTING" value="true" force="true"/>
         <env name="TRIPAY_LIVE" value="false" force="true"/>
         <env name="APP_MAINTENANCE_DRIVER" value="file"/>

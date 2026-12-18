@@ -53,9 +53,10 @@ class HomeController
             $services[$icon] = [$title, $items->pluck('brand')->unique()->take(3)->implode(', '),
                 $items->isEmpty() ? null : route('company.page', 'produk').'#'.$key];
         }
-        $services['dompet'] = ['Isi saldo', 'Deposit member', route('dashboard').'#deposit'];
+        $services['dompet'] = ['Saldo reseller', 'Pencatatan saldo dan transaksi setelah layanan aktif', route('docs')];
         $services['api'] = ['API H2H', 'Panduan integrasi', route('docs')];
 
-        return [...$this->company->publicData(), 'demo' => TradingMode::current() !== 'live', 'catalog' => $catalog, 'services' => $services];
+        return [...$this->company->publicData(), 'ordersEnabled' => TradingMode::ordersEnabled(),
+            'depositsEnabled' => TradingMode::depositsEnabled(), 'catalog' => $catalog, 'services' => $services];
     }
 }

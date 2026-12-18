@@ -18,7 +18,7 @@ class DepositService
     private function environment(): string
     {
         $environment = TradingMode::guard();
-        if (($environment === 'live') !== (config('h2h.tripay.live') === true)) {
+        if (($environment !== 'live' && ! app()->runningUnitTests()) || ($environment === 'live') !== (config('h2h.tripay.live') === true)) {
             throw new H2hException('99', 'Mode pembayaran tidak sesuai.', 503);
         }
 
@@ -30,18 +30,17 @@ class DepositService
         if (! $user->hasVerifiedEmail() || $user->isFrozen()) {
             throw new H2hException('13', 'Akun belum dapat mengisi saldo.', 403);
         }
-        $environment = $this->environment();
-        $demo = $environment === 'mock' && app()->environment('local', 'testing');
-        $config = config('h2h.tripay');
-        if (! $demo && (! $config['merchant'] || ! $config['key'] || ! $config['private_key'])) {
-            throw new H2hException('99', 'Pembayaran belum dikonfigurasi.', 503);
+        if (! TradingMode::depositsEnabled()) {
+            throw new H2hException('99', 'Deposit belum tersedia.', 503);
         }
+        $environment = $this->environment();
+        $testPayment = $environment === 'mock' && app()->runningUnitTests();
         $deposit = Deposit::create([
             'merchant_ref' => 'DEP'.Str::ulid(), 'user_id' => $user->id, 'environment' => $environment,
             'method' => $input['method'], 'amount' => (int) $input['amount'], 'expired_at' => now()->addHour(),
-            'gateway_ref' => $demo ? 'MOCK'.Str::ulid() : null, 'status' => 'unpaid', 'fee' => 0,
+            'gateway_ref' => $testPayment ? 'MOCK'.Str::ulid() : null, 'status' => 'unpaid', 'fee' => 0,
         ]);
-        if ($demo) {
+        if ($testPayment) {
             $this->callback([
                 'reference' => $deposit->gateway_ref, 'merchant_ref' => $deposit->merchant_ref,
                 'total_amount' => $deposit->amount, 'fee_customer' => 0, 'amount_received' => $deposit->amount,

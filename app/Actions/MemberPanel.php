@@ -22,13 +22,14 @@ class MemberPanel
         $initialBrand = $selected['brand'] ?? collect($products)->first(fn ($product) => $category && $product['category'] === $category && $product['status'] === 'active')['brand'] ?? '';
 
         return [
-            'mode' => TradingMode::current(),
+            'ordersEnabled' => TradingMode::ordersEnabled(),
+            'depositsEnabled' => TradingMode::depositsEnabled(),
             'minimum' => app(AdminOperations::class)->settings()['min_deposit'],
             'balance' => $wallet->amount($user->id),
             'products' => $products,
             'initialBrand' => $initialBrand,
             'initialSku' => $selected['sku'] ?? '',
-            'orders' => Transaction::where('user_id', $user->id)->latest('id')->paginate(10),
+            'orders' => Transaction::where('user_id', $user->id)->where('mode', 'production')->latest('id')->paginate(10),
             'deposits' => Deposit::where('user_id', $user->id)->latest('id')->limit(10)->get(),
             'mutations' => BalanceMutation::where('user_id', $user->id)->latest('id')->limit(10)->get(),
         ];

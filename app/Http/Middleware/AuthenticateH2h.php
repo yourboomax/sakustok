@@ -60,7 +60,7 @@ class AuthenticateH2h
             'user_id' => $credential?->user_id, 'method' => $request->method(), 'path' => $request->route()->uri(),
             'ip' => $request->ip(), 'status_code' => $response->getStatusCode(),
             'request' => json_encode(['mode' => $credential?->mode, 'bytes' => strlen($request->getContent())]),
-            'response' => json_encode(['code' => $data['code'] ?? '99', 'trx_id' => $data['data']['trx_id'] ?? null]),
+            'response' => json_encode(['code' => $response->getStatusCode() === 304 ? '00' : ($data['code'] ?? '99'), 'trx_id' => $data['data']['trx_id'] ?? null]),
             'duration_ms' => intdiv(hrtime(true) - $start, 1000000), 'created_at' => now(),
         ]);
 

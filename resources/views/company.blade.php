@@ -28,7 +28,7 @@
                 @foreach ($catalog as $key => $items)
                     <section id="{{ $key }}" class="scroll-mt-6 rounded-2xl border border-indigo-100 bg-white p-5 sm:p-7">
                         <h2 class="text-xl font-bold">{{ $services[$key === 'ppob' ? 'listrik' : $key][0] ?? ucfirst($key) }}</h2>
-                        <p class="my-3 text-sm text-slate-600">{{ $demo ? 'Katalog simulasi. ' : '' }}Harga tersedia di panel member.</p>
+                        <p class="my-3 text-sm text-slate-600">Harga tersedia di panel member.</p>
                         <div class="divide-y">
                             @foreach ($items as $item)
                                 <a class="flex flex-wrap items-center justify-between gap-3 py-4 text-sm hover:text-indigo-700" href="{{ route('dashboard', ['sku' => $item->sku]) }}#pesan">
@@ -44,7 +44,7 @@
                 <x-company-contact :company="$company" />
                 @break
             @case('faq')
-                <x-company-faq :minimum="$minimum" />
+                <x-company-faq :minimum="$minimum" :orders-enabled="$ordersEnabled" :deposits-enabled="$depositsEnabled" />
                 @break
             @case('testimoni')
                 <x-company-testimonials :testimonials="$testimonials" />
@@ -57,7 +57,7 @@
                         <p>Kedua jalur menggunakan katalog dan saldo yang sama. Setiap pesanan memiliki nomor referensi untuk memeriksa status dan mencocokkan perubahan saldo.</p>
                         <div class="flex flex-wrap gap-3"><x-portal-action :href="route('company.page', 'produk')" icon="panel">Daftar layanan</x-portal-action><x-portal-action :href="route('company.page', 'kontak')" icon="panduan" tone="putih">Kontak admin</x-portal-action></div>
                     </article>
-                    <x-phone-preview :services="$services" />
+                    <x-phone-preview />
                 </div>
                 @break
             @case('ketentuan')

@@ -4,13 +4,17 @@ namespace Tests\Feature;
 
 use App\Models\ApiCredential;
 use App\Models\Deposit;
+use App\Models\Product;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Services\Deposits\DepositService;
+use App\Services\H2hException;
 use App\Services\Suppliers\DigiflazzDriver;
 use App\Services\TradingMode;
+use App\Services\TransactionService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
@@ -29,7 +33,7 @@ class MemberFlowTest extends TestCase
     {
         $this->get('/produk')->assertOk()->assertSee('86 Diamonds')->assertSee('Telkomsel')
             ->assertDontSee('DEMO-ML86')->assertDontSee('19.500')->assertDontSee('TEST-SUCCESS');
-        \App\Models\Product::where('sku', 'ML86')->firstOrFail()->sellers()->update(['is_blocked' => true]);
+        Product::where('sku', 'ML86')->firstOrFail()->sellers()->update(['is_blocked' => true]);
         $this->get('/produk')->assertDontSee('sku=ML86')->assertSee('sku=ML172');
     }
 
@@ -51,6 +55,30 @@ class MemberFlowTest extends TestCase
         $this->get('/integrasi')->assertOk()->assertSee('Buat ulang API key Sandbox')
             ->assertSee('Buat API key Produksi')->assertDontSee('data-sensitive', false)
             ->assertDontSee($issued['key'])->assertDontSee($issued['secret']);
+        Http::assertNothingSent();
+    }
+
+    public function test_mock_mode_disables_member_orders_and_deposits_outside_unit_tests(): void
+    {
+        config(['h2h.driver' => 'digiflazz', 'h2h.testing' => true, 'h2h.username' => null, 'h2h.key' => null, 'h2h.callback_secret' => null]);
+        DB::table('settings')->updateOrInsert(['key' => 'trading_mode'], ['value' => 'testing']);
+        $user = User::factory()->create();
+        $this->actingAs($user)->get('/dashboard')->assertOk()
+            ->assertSee('Pembelian belum tersedia')
+            ->assertSee('Deposit belum tersedia')
+            ->assertDontSee('Mode demo')->assertDontSee('DEMO-ML86');
+        try {
+            app(TransactionService::class)->create($user, [
+                'ref_id' => 'LOCAL-FAIL-1', 'sku' => 'ML86', 'destination' => '123456', 'max_price' => 19500,
+            ], 'production', 'panel');
+            $this->fail('Pembelian harus ditolak saat driver mock tidak sedang diuji.');
+        } catch (H2hException $error) {
+            $this->assertSame(503, $error->http);
+        }
+        $this->actingAs($user)->post('/deposit', ['method' => 'QRIS', 'amount' => 50000])
+            ->assertSessionHasErrors('h2h');
+        $this->assertDatabaseCount('transactions', 0);
+        $this->assertDatabaseCount('deposits', 0);
         Http::assertNothingSent();
     }
 

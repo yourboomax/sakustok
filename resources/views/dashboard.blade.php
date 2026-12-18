@@ -16,9 +16,6 @@
                 <a href="{{ $url }}" class="portal-service flex flex-col items-center gap-2 rounded-xl border border-indigo-100 bg-white py-3 text-center text-xs font-semibold hover:text-indigo-800 lg:text-sm"><x-category-icon :type="$icon" :size="36" />{{ $label }}</a>
             @endforeach
         </nav>
-        @if ($mode !== 'live')
-            <p class="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950"><strong>Mode {{ $mode === 'mock' ? 'demo lokal' : 'pengujian' }}.</strong> Saldo dan pesanan di sini tidak menggunakan uang sungguhan.</p>
-        @endif
         @if (session('notice'))
             <p role="status" class="rounded-xl bg-teal-50 p-4 font-semibold text-teal-900">{{ session('notice') }}</p>
         @endif
@@ -26,7 +23,9 @@
         <div id="pesan" class="grid scroll-mt-5 items-start gap-6 lg:grid-cols-3">
             <section class="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7 lg:col-span-2">
                 <h2 class="text-xl font-bold">Buat pesanan</h2>
-                @if (! collect($products)->contains('status', 'active'))
+                @if (! $ordersEnabled)
+                    <p class="mt-4 text-sm text-slate-600">Pembelian belum tersedia. Silakan periksa kembali setelah layanan diaktifkan.</p>
+                @elseif (! collect($products)->contains('status', 'active'))
                     <p class="mt-5 text-slate-600">Belum ada produk yang tersedia.</p>
                 @else
                     <form method="POST" action="{{ route('orders.store') }}" class="mt-6 space-y-6" x-data="{ products: @js($products), brand: @js($initialBrand), sku: @js($initialSku), sent: false, get chosen() { return this.products.find(p => p.sku === this.sku) } }" @submit="sent = true">
@@ -74,6 +73,7 @@
                     <p class="mt-2 text-3xl font-bold tabular-nums">Rp{{ number_format($balance, 0, ',', '.') }}</p>
                     <a href="#mutasi" class="mt-3 inline-block text-sm font-semibold text-teal-200 hover:underline">Lihat mutasi saldo</a>
                 </div>
+                @if ($depositsEnabled)
                 <form method="POST" action="{{ route('deposits.store') }}" class="space-y-4 p-6" x-data="{ sent: false }" @submit="sent = true">
                     <h2 class="text-lg font-bold">Isi saldo</h2>
                     @csrf
@@ -87,11 +87,15 @@
                     <label class="block text-sm font-semibold">Nominal (rupiah)
                         <x-text-input name="amount" type="number" class="mt-2 min-h-11 w-full" :min="$minimum" max="10000000" required :value="old('amount', 50000)" />
                     </label>
-                    <p class="text-sm text-slate-600">Minimal Rp{{ number_format($minimum, 0, ',', '.') }}. {{ $mode === 'mock' ? 'Simulasi tanpa biaya.' : 'Periksa biaya sebelum membayar di halaman pembayaran.' }}</p>
-                    <x-portal-action icon="saldo" class="w-full text-sm" x-bind:disabled="sent">
-                        {{ $mode === 'mock' ? 'Tambah saldo simulasi' : 'Lanjut ke pembayaran' }}
-                    </x-portal-action>
+                    <p class="text-sm text-slate-600">Minimal Rp{{ number_format($minimum, 0, ',', '.') }}. Periksa biaya sebelum membayar di halaman pembayaran.</p>
+                    <x-portal-action icon="saldo" class="w-full text-sm" x-bind:disabled="sent">Lanjut ke pembayaran</x-portal-action>
                 </form>
+                @else
+                    <div class="space-y-2 p-6">
+                        <h2 class="text-lg font-bold">Isi saldo</h2>
+                        <p class="text-sm leading-6 text-slate-600">Deposit belum tersedia. Silakan periksa kembali setelah pembayaran diaktifkan.</p>
+                    </div>
+                @endif
             </aside>
         </div>
         <section id="harga" class="scroll-mt-5">
@@ -124,7 +128,7 @@
                 <div class="flex flex-wrap justify-between gap-2 border-t py-4 text-sm">
                     <div class="min-w-0 break-all"><strong>{{ $order->sku }} · {{ $order->destination }} {{ $order->zone }}</strong>
                         <p class="mt-1 font-mono text-xs text-slate-600">{{ $order->ref_id }}</p>
-                        <p class="mt-1 text-slate-600">{{ $order->created_at->timezone('Asia/Jakarta')->format('d/m/Y H:i') }} WIB · {{ $order->mode === 'sandbox' ? 'Sandbox' : strtoupper($order->channel) }}</p>
+                        <p class="mt-1 text-slate-600">{{ $order->created_at->timezone('Asia/Jakarta')->format('d/m/Y H:i') }} WIB · {{ strtoupper($order->channel) }}</p>
                     </div>
                     <div class="min-w-0 break-all sm:text-right"><strong>Rp{{ number_format($order->price, 0, ',', '.') }}</strong>
                         <p @class([

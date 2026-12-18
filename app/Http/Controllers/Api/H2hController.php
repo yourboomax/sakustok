@@ -8,6 +8,7 @@ use App\Models\Transaction;
 use App\Services\CatalogService;
 use App\Services\TransactionService;
 use App\Services\WalletService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class H2hController
@@ -19,9 +20,18 @@ class H2hController
         return $this->ok(['mode' => $mode, 'balance' => $mode === 'sandbox' ? 1000000 : $wallet->amount($request->user()->id)]);
     }
 
-    public function products(Request $request, CatalogService $catalog): array
+    public function products(Request $request, CatalogService $catalog): JsonResponse
     {
-        return $this->ok($catalog->products($request->attributes->get('mode')));
+        $mode = $request->attributes->get('mode');
+        $products = $catalog->products($mode);
+        $response = response()->json([
+            ...$this->ok($products),
+            'meta' => ['mode' => $mode, 'currency' => 'IDR', 'count' => count($products), 'full' => true],
+        ]);
+        $response->setEtag(hash('sha256', $response->getContent()));
+        $response->isNotModified($request);
+
+        return $response;
     }
 
     public function checkId(CheckIdRequest $request, CatalogService $catalog): array

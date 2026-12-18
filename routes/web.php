@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\CredentialController;
+use App\Http\Controllers\ClientCatalogController;
 use App\Http\Controllers\DepositController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\MemberController;
@@ -20,6 +21,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('/order', [MemberController::class, 'order'])->middleware('throttle:30,1')->name('orders.store');
     Route::post('/deposit', [DepositController::class, 'store'])->middleware('throttle:5,1')->name('deposits.store');
     Route::get('/integrasi', [CredentialController::class, 'index'])->name('credentials.index');
+    Route::get('/integrasi/sinkron-katalog', [ClientCatalogController::class, 'download'])->name('client.download');
+    Route::get('/integrasi/produk.csv', [ClientCatalogController::class, 'csv'])->middleware('throttle:10,1,client-csv')->name('client.csv');
     Route::post('/integrasi', [CredentialController::class, 'store'])->middleware('throttle:5,1')->name('credentials.store');
 });
 

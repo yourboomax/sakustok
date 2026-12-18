@@ -88,6 +88,9 @@ class AdminOperations
 
     public function refresh(User $actor, SupplierDriver $driver): void
     {
+        if (! TradingMode::ordersEnabled()) {
+            throw new H2hException('99', 'Saldo pemasok belum terhubung.', 503);
+        }
         $mode = TradingMode::guard();
         $balance = $driver->balance();
         if ($balance === null) {

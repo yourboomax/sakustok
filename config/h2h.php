@@ -2,6 +2,7 @@
 
 return [
     'driver' => env('DIGIFLAZZ_DRIVER', 'mock'),
+    'catalog_driver' => env('DIGIFLAZZ_CATALOG_DRIVER', 'digiflazz'),
     'testing' => env('DIGIFLAZZ_TESTING', true),
     'username' => env('DIGIFLAZZ_USERNAME'),
     'key' => env('DIGIFLAZZ_API_KEY'),

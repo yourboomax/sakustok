@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Admin;
 
+use App\Services\CatalogSyncService;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -10,7 +11,7 @@ class SellerRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'buyer_sku_code' => [$this->route('seller') ? 'prohibited' : 'required', 'string', 'regex:/\A[a-zA-Z0-9_-]{1,64}\z/', Rule::unique('supplier_products')->where('supplier', config('h2h.driver'))],
+            'buyer_sku_code' => [$this->route('seller') ? 'prohibited' : 'required', 'string', 'regex:/\A[a-zA-Z0-9_-]{1,64}\z/', Rule::unique('supplier_products')->where('supplier', CatalogSyncService::source())],
             'seller_name' => ['required', 'string', 'max:100'],
             'priority' => ['required', 'integer', 'between:1,9999', Rule::unique('supplier_products', 'priority')->where('product_id', $this->route('product')->id)->ignore($this->route('seller'))],
             'cost' => ['required', 'integer', 'between:1,1000000000'],

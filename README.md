@@ -14,10 +14,10 @@ npm ci
 npm run build
 ```
 
-Khusus instalasi baru, buat `APP_KEY` dengan `"$PHP" artisan key:generate`. Untuk SQLite buat `database/database.sqlite` jika belum ada. Untuk XAMPP MariaDB, buat DB `sakustok` lalu atur `DB_CONNECTION=mysql`, nama DB dan kredensial lokal di `.env`. Gunakan `APP_URL=http://localhost/sakustok/public` untuk Apache, atau `http://127.0.0.1:8000` untuk server Artisan. Arahkan document root ke `public` jika menggunakan virtual host. Jangan sajikan direktori proyek atau file rahasia.
+Khusus instalasi baru, buat `APP_KEY` dengan `"$PHP" artisan key:generate`. `.env.example` memakai MariaDB lokal XAMPP (`sakustok_operasional`, root tanpa kata sandi). Buat database kosong ini dahulu atau sesuaikan dengan lingkungan Anda. Pisahkan database pengujian dari produksi; jangan mengubah kunci `trading_mode` untuk menggunakan ulang ledger pengujian. Konfigurasi awal memakai API Digiflazz di mode pengujian tanpa kredensial, transaksi dan deposit nonaktif, serta katalog kosong sampai sinkronisasi resmi dijalankan. Gunakan `APP_URL=http://localhost/sakustok/public` untuk Apache, atau `http://127.0.0.1:8000` untuk server Artisan. Arahkan document root ke `public` jika menggunakan virtual host. Jangan sajikan direktori proyek atau file rahasia.
 
 ```sh
-"$PHP" artisan migrate --seed
+"$PHP" artisan migrate
 "$PHP" artisan test
 ```
 
@@ -28,14 +28,29 @@ Nyalakan Apache XAMPP atau jalankan `/Applications/XAMPP/xamppfiles/bin/php arti
 /Applications/XAMPP/xamppfiles/bin/php artisan schedule:work
 ```
 
-Daftar di `/register`. Jika `MAIL_MAILER=log`, buka tautan verifikasi dari log **lokal**. Jangan membagikan log. Tidak ada kata sandi bawaan. Masuk ke `/dashboard` untuk isi saldo simulasi dan pesan produk demo. `/integrasi` menerbitkan kunci per mode, `/docs` berisi contoh PHP dan format webhook. Kunci member bukan kredensial pemasok.
+Daftar di `/register`. Jika `MAIL_MAILER=log`, buka tautan verifikasi dari log **lokal**. Jangan membagikan log. Tidak ada kata sandi bawaan. Masuk ke `/dashboard` untuk melihat saldo dan katalog operasional. Pembelian panel serta deposit dinonaktifkan sampai kredensial pemasok, katalog, callback, dan gateway resmi diverifikasi. `/integrasi` mengelola kunci API, `/docs` berisi contoh API dan format webhook. Kunci member bukan kredensial pemasok.
 
 ## Batas pengujian
 
-- Gunakan `DIGIFLAZZ_DRIVER=mock`, `DIGIFLAZZ_TESTING=true`, `TRIPAY_LIVE=false` untuk demo. Sandbox member memakai SKU `TEST-SUCCESS`, `TEST-FAILED`, `TEST-PENDING`, `TEST-TIMEOUT` dan tidak mendebit saldo. Jangan gunakan database simulasi untuk transaksi nyata.
-- Driver `digiflazz` menggunakan kontrak prabayar, `max_price` dan referensi tetap untuk pengecekan status. `artisan h2h:sync` memperbarui **pemetaan yang sudah ada**, bukan mengimpor sembarang SKU. Seeder hanya membuat katalog demo dan sandbox. Petakan kode pembeli, prioritas, format tujuan/zone dan margin dengan benar sebelum melakukan uji pengembangan. Cek nama pemain masih simulasi.
-- Callback: `/api/callbacks/digiflazz` dan `/api/callbacks/tripay`. Lihat [catatan deposit](docs/deposit.md). Endpoint publik memerlukan HTTPS. Webhook member memerlukan DNS IPv4 publik dan cURL. Verifikasi sandbox resmi, keamanan, rekonsiliasi, penanganan review manual, pemasangan worker persisten dan uji konkurensi di lingkungan tujuan sebelum membuka produksi.
-- Skor otomatis seller, pascabayar, 2FA dan sebagian fungsi lanjutan PRD belum diimplementasikan. Jangan memasang kredensial produksi di demo.
+- Opsional: jalankan `"$PHP" artisan db:seed` untuk menyiapkan SKU khusus sandbox API, bukan produk operasional. Sandbox API member memakai SKU `TEST-SUCCESS`, `TEST-FAILED`, `TEST-PENDING`, dan `TEST-TIMEOUT`; sandbox terpisah dan tidak mendebit saldo panel.
+- Transaksi panel hanya dapat diaktifkan setelah username, API key, dan callback resmi pemasok tersedia. Deposit memerlukan kredensial gateway, URL HTTPS publik, dan penerimaan callback yang tervalidasi. Ketika konfigurasi belum lengkap, server menolak operasi dengan aman.
+- Driver `digiflazz` menggunakan API resmi prabayar, `max_price`, dan referensi tetap untuk pengecekan status. Verifikasi sandbox resmi, keamanan, rekonsiliasi, penanganan review manual, worker persisten dan konkurensi sebelum mengaktifkan layanan nyata.
+- Skor otomatis seller, pascabayar, 2FA dan sebagian fungsi lanjutan PRD belum diimplementasikan.
+
+## Sinkronisasi katalog prabayar
+
+Untuk membaca [daftar harga resmi Buyer](https://developer.digiflazz.com/api/buyer/daftar-harga/), atur `DIGIFLAZZ_CATALOG_DRIVER=digiflazz` lalu isi `DIGIFLAZZ_USERNAME` dan `DIGIFLAZZ_API_KEY` dengan kredensial Development di `.env`. Katalog menggunakan API resmi dan terpisah dari transaksi. Endpoint `price-list` mengikuti izin kunci Buyer dan batas lima menit. Konfigurasi transaksi lokal default memilih driver resmi dalam mode pengujian tanpa kredensial, sehingga tidak memesan produk atau mengisi saldo simulasi. Mock pemasok hanya dipakai suite tes otomatis.
+
+```sh
+/Applications/XAMPP/xamppfiles/bin/php artisan config:clear
+/Applications/XAMPP/xamppfiles/bin/php artisan migrate
+/Applications/XAMPP/xamppfiles/bin/php artisan h2h:sync
+```
+
+- Gunakan **Admin / Katalog pemasok** (`/admin/katalog`) untuk menarik harga, mencari kode dan memetakan penawaran. Hanya produk yang Anda atur di akun Buyer yang dikembalikan. Tidak ada order, deposit atau perubahan saldo oleh sinkronisasi.
+- Admin, CLI dan jadwal berbagi batas satu penarikan Digiflazz per lima menit. Dengan `schedule:work` aktif, sinkronisasi otomatis dijadwalkan per sepuluh menit untuk sumber Digiflazz. Jika IP tidak dikenali (45), periksa IP keluar mesin PHP dan whitelist Development. Periksa kunci jika kode 41, username untuk 42, dan tunggu bila 83. Kesalahan jaringan, daftar kosong, format rusak atau kode duplikat membatalkan pembaruan.
+- Penawaran baru hanya terlihat oleh admin. Saat membuat SKU baru, isi metadata publik sendiri, verifikasi format tujuan, nominal dan margin. SKU awal nonaktif dan terkunci. Setelah pemeriksaan, pilih aktif dan **Ikuti sinkronisasi** untuk harga otomatis. Seller tambahan wajib cocok dengan produk, sumber dan format tujuan yang sama. Jangan gunakan kode pemasok sebagai SKU publik.
+- Modal diperbarui dari penawaran aktif; harga otomatis = modal seller tersedia berprioritas tertinggi + margin minimum SKU. Kode hilang, stok kosong, status nonaktif, blokir dan batas modal menyaring seller. SKU terkunci tetap mempertahankan harga dan status manual, tetapi tidak bisa dibeli tanpa seller yang memenuhi margin. Sandbox member tetap terpisah.
 
 ## Admin dan halaman perusahaan
 
@@ -45,6 +60,18 @@ Daftar di `/register`. Jika `MAIL_MAILER=log`, buka tautan verifikasi dari log *
 - **Produk dan harga**: buat kategori, buat SKU nonaktif, tambahkan pemetaan seller dan tetapkan harga yang memenuhi margin sebelum mengaktifkan SKU. Gunakan kunci bila ingin mempertahankan harga dan status saat sinkronisasi. Blokir seller untuk mengecualikannya dari routing.
 - **Rekonsiliasi**: scheduler menghitung modal transaksi sukses hari sebelumnya pukul 00.20 WIB dan memeriksa kecocokan saldo dengan mutasi per akun. Admin mengisi total debit bersih dari laporan pemasok untuk membandingkan. Belum ada impor otomatis mutasi eksternal.
 - **Company**: atur kontak bisnis, tindak lanjuti pesan, kelola pendaftar newsletter dan moderasi testimoni. Pengiriman kampanye email belum terhubung. Menu publik: `/tentang`, `/produk`, `/faq`, `/kontak`, `/testimoni`, `/ketentuan`, dan `/privasi`. Tinjau ketentuan dan kebijakan privasi sebelum rilis.
+
+## Monitoring dan pemeriksaan anti-fraud
+
+Buka `/admin/monitoring` untuk status antrean database, galat API, webhook, kasus aktif dan waktu pemindaian. Pemindaian manual: `/Applications/XAMPP/xamppfiles/bin/php artisan h2h:monitor`. Untuk pemindaian setiap menit, jalankan scheduler seperti di atas. Jika belum ada pemindaian selama tiga menit, panel menampilkan peringatan. Antrean kosong tidak membuktikan worker aktif.
+
+- `/admin/monitoring/log` menampilkan metadata dari 11 sumber. Filter menurut tanggal WIB, ID, IP atau HTTP sesuai sumber. Log keamanan baru dikumpulkan setelah migrasi dan listener aktif. Tidak membaca file log server mentah atau menampilkan payload job, token dan stack trace.
+- `/admin/monitoring/anti-fraud` menjelaskan 10 aturan beserta ambang dan jendela waktu. Periksa bukti dan catat keputusan. Pemindaian tidak memblokir akun, mengirim transaksi, atau mentransfer dana. Sinyal dari IP bersama atau pelanggan yang memesan berkali-kali dapat merupakan aktivitas sah. Kasus yang ditutup dapat dibuka kembali jika ada bukti baru.
+- Aturan selisih saldo menjumlahkan ledger per akun dan pemeriksaan refund mencocokkan pembelian gagal dengan mutasi refund. Pantau durasi pemindaian pada ukuran data produksi. Tetapkan kebijakan retensi dan akses log sebelum rilis. Belum ada notifikasi eksternal otomatis.
+
+## Sinkronisasi web client
+
+Di `/integrasi` tersedia CSV harga member dan skrip CLI PHP 8.2 untuk membuat katalog JSON privat di server toko. Panduan di `/docs#sinkron-katalog` menjelaskan variabel lingkungan, mode, markup rupiah, dan cron. Skrip hanya memanggil `GET /api/v1/products` dengan HMAC milik member. `ETag` mendukung pembaruan kondisional. Jangan sajikan file katalog lengkap langsung dari direktori web.
 
 ## Referensi
 

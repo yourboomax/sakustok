@@ -15,11 +15,31 @@ class TradingMode
         };
     }
 
+    public static function ordersEnabled(): bool
+    {
+        if (self::current() === 'mock') {
+            return app()->runningUnitTests();
+        }
+
+        return self::current() === 'live' && filled(config('h2h.username')) && filled(config('h2h.key'))
+            && filled(config('h2h.callback_secret'));
+    }
+
+    public static function depositsEnabled(): bool
+    {
+        if (self::current() === 'mock') {
+            return app()->runningUnitTests();
+        }
+
+        return self::ordersEnabled() && config('h2h.tripay.live') === true
+            && filled(config('h2h.tripay.merchant')) && filled(config('h2h.tripay.key')) && filled(config('h2h.tripay.private_key'));
+    }
+
     public static function guard(): string
     {
         $mode = self::current();
         if (app()->isProduction() && $mode === 'mock') {
-            throw new H2hException('99', 'Mode demo dilarang di lingkungan produksi.', 503);
+            throw new H2hException('99', 'Driver mock dilarang di lingkungan produksi.', 503);
         }
         $saved = DB::table('settings')->where('key', 'trading_mode')->value('value');
         $modeClass = static fn (string $value) => match ($value) {
