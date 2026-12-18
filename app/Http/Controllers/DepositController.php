@@ -13,7 +13,7 @@ class DepositController
     {
         $url = $deposits->create($request->user(), $request->validated());
 
-        return $url ? redirect()->away($url) : redirect()->route('dashboard')->with('notice', 'Saldo simulasi berhasil ditambahkan.');
+        return $url ? redirect()->away($url) : redirect()->route('dashboard')->with('notice', 'Deposit tercatat.');
     }
 
     public function callback(TripayCallbackRequest $request, DepositService $deposits): array

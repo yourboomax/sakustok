@@ -30,7 +30,7 @@ class TransactionProcessor
 
                 return null;
             }
-            if ($order->mode !== 'sandbox' && TradingMode::guard() !== $order->environment) {
+            if ($order->mode !== 'sandbox' && (! TradingMode::ordersEnabled() || TradingMode::guard() !== $order->environment)) {
                 throw new H2hException('99', 'Mode transaksi berubah.', 503);
             }
             $last = $order->attempts()->latest('id')->first();

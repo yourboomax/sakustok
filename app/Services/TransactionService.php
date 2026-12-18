@@ -25,6 +25,9 @@ class TransactionService
 
     public function create(User $user, array $input, string $mode = 'production', string $channel = 'api'): Transaction
     {
+        if (! in_array($mode, ['production', 'sandbox'], true)) {
+            throw new H2hException('23', 'Mode transaksi tidak diizinkan.', 403);
+        }
         if ($user->isFrozen() || ! $user->hasVerifiedEmail()) {
             throw new H2hException('13', 'Akun tidak dapat melakukan transaksi.', 403);
         }
@@ -36,6 +39,9 @@ class TransactionService
         $existing = Transaction::where($identity)->first();
         if ($existing) {
             return $this->replay($existing, $order);
+        }
+        if ($mode !== 'sandbox' && ! TradingMode::ordersEnabled()) {
+            throw new H2hException('22', 'Pembelian belum tersedia.', 503);
         }
         $product = $this->catalog->product($input['sku'], $mode);
         if ($product->needs_zone !== ($order['zone'] !== null)) {

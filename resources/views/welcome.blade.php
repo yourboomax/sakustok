@@ -43,17 +43,15 @@
                 <h1 class="text-balance text-4xl font-bold leading-[1.12] tracking-tight sm:text-5xl lg:text-[3.75rem]">Pusat reseller pulsa dan <span class="text-[color:var(--portal-mint)]">top up game</span></h1>
                 <p class="mx-auto mt-5 max-w-lg text-base leading-7 text-indigo-50 md:mx-0 lg:text-xl lg:leading-8">Layani pelanggan langsung dari panel SakuStok atau sambungkan toko Anda lewat API H2H. Keduanya memakai satu saldo.</p>
                 <div class="mt-7 flex flex-wrap justify-center gap-3 md:justify-start">
+                    <x-portal-action :href="route('docs')" icon="panduan">Pelajari API H2H</x-portal-action>
                     @auth
-                        <x-portal-action :href="route('dashboard')" icon="panel">Buka panel</x-portal-action>
-                        <x-portal-action :href="route('dashboard').'#deposit'" icon="saldo" tone="putih">Isi saldo</x-portal-action>
+                        <x-portal-action :href="route('dashboard')" icon="panel" tone="putih">Buka panel</x-portal-action>
                     @else
-                        <x-portal-action :href="route('register')" icon="daftar">Daftar gratis</x-portal-action>
-                        <x-portal-action :href="route('login')" icon="masuk" tone="putih">Masuk</x-portal-action>
+                        <x-portal-action :href="route('register')" icon="daftar" tone="putih">Buat akun</x-portal-action>
                     @endauth
                 </div>
-                @if ($demo)<p class="mt-4 text-sm font-medium text-indigo-100">Mode demo · Tanpa transaksi uang sungguhan</p>@endif
             </div>
-            <x-phone-preview :services="$services" />
+            <x-phone-preview />
         </section>
         <svg aria-hidden="true" class="pointer-events-none absolute inset-x-0 bottom-0 h-28 w-full md:h-40" viewBox="0 0 1440 180" preserveAspectRatio="none">
             <path d="M0 68 Q190 0 560 65 T1120 60 T1440 38V180H0Z" fill="var(--portal-mint)" opacity=".28"/>
@@ -64,7 +62,7 @@
         <section id="tentang" class="scroll-mt-8">
             <h2 class="text-center text-2xl font-bold tracking-tight sm:text-3xl">Tiga langkah untuk mulai berjualan</h2>
             <ol class="mt-8 grid gap-6 md:grid-cols-3">
-                @foreach ([['01', 'Daftar akun', 'Buat akun gratis dan verifikasi alamat email Anda.', route('register')], ['02', 'Isi saldo', 'Pilih metode pembayaran dan nominal deposit di panel.', route('dashboard').'#deposit'], ['03', 'Proses pesanan', 'Pilih produk, periksa tujuan, lalu pantau statusnya.', route('dashboard').'#riwayat']] as [$number, $title, $text, $link])
+                @foreach ([['01', 'Daftar akun', 'Buat akun dan verifikasi alamat email Anda.', route('register')], ['02', 'Hubungkan toko', 'Pelajari API H2H dan siapkan integrasi toko Anda.', route('docs')], ['03', 'Kelola katalog', 'Sinkronkan harga dan pantau status produk melalui API.', route('docs')]] as [$number, $title, $text, $link])
                     <li class="flex items-start gap-4">
                         <span class="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-[#e5e9fb] font-bold text-[#39369c] shadow-[inset_0_-3px_0_#cad4f2]">{{ $number }}</span>
                         <div>
@@ -80,7 +78,7 @@
         <section>
             <h2 class="text-center text-2xl font-bold tracking-tight sm:text-3xl">Mengapa memilih SakuStok?</h2>
             <div class="mt-8 grid gap-6 md:grid-cols-3">
-                @foreach ([['dompet', 'Satu saldo', 'Pakai saldo yang sama untuk pesanan manual dan pesanan dari toko online Anda.'], ['pulsa', 'Riwayat yang jelas', 'Cocokkan setiap pembelian dan pengembalian saldo dengan catatan mutasi.'], ['api', 'Sandbox untuk developer', 'Uji status berhasil, gagal, dan tertunda tanpa memotong saldo Anda.']] as [$icon, $title, $description])
+                @foreach ([['dompet', 'Satu saldo', 'Satu pencatatan saldo untuk pesanan panel dan integrasi toko setelah layanan transaksi diaktifkan.'], ['pulsa', 'Riwayat yang jelas', 'Cocokkan setiap pembelian dan pengembalian saldo dengan catatan mutasi.'], ['api', 'Integrasi API H2H', 'Sambungkan toko melalui katalog, transaksi, dan webhook terverifikasi.']] as [$icon, $title, $description])
                     <article class="border-t border-indigo-100 pt-5"><x-category-icon :type="$icon" :size="40" /><h3 class="mt-3 text-lg font-bold">{{ $title }}</h3><p class="mt-2 leading-7 text-slate-600">{{ $description }}</p></article>
                 @endforeach
             </div>
@@ -89,7 +87,7 @@
             <div><h2 class="text-2xl font-bold tracking-tight">Sudah punya toko sendiri?</h2><p class="mt-2 text-slate-200">Kirim pesanan lewat API dan terima hasilnya melalui webhook.</p></div>
             <x-portal-action :href="route('docs')" icon="panduan">Baca panduan API</x-portal-action>
         </section>
-        <x-company-faq :minimum="$minimum" />
+        <x-company-faq :minimum="$minimum" :orders-enabled="$ordersEnabled" :deposits-enabled="$depositsEnabled" />
         <x-company-testimonials :testimonials="$testimonials" />
         <x-company-products :services="$services" />
         <x-company-contact :company="$company" />

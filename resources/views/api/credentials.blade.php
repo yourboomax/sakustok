@@ -3,7 +3,7 @@
         <header class="portal-hero flex flex-wrap items-center justify-between gap-5 rounded-3xl p-5 shadow-lg shadow-indigo-950/10 sm:p-8">
             <div>
                 <h1 class="text-2xl font-bold tracking-tight sm:text-3xl">Integrasi API H2H</h1>
-                <p class="mt-2 text-indigo-50">Gunakan API key yang berbeda untuk sandbox dan produksi.</p>
+                <p class="mt-2 text-indigo-50">Gunakan API key terpisah untuk pengujian dan produksi.</p>
             </div>
             <x-portal-action :href="route('docs')" icon="panduan" tone="putih">Dokumentasi API</x-portal-action>
         </header>
@@ -37,6 +37,19 @@
             </div>
         @endif
 
+        <section id="sinkron-katalog" class="member-card space-y-4">
+            <div class="flex items-center gap-3">
+                <x-category-icon type="api" :size="40" />
+                <h2 class="text-xl font-bold">Sinkron katalog ke website toko</h2>
+            </div>
+            <p class="max-w-3xl text-sm leading-6 text-slate-600">Gunakan skrip PHP di server toko untuk memperbarui SKU, status, dan harga secara berkala. Untuk impor manual, unduh CSV katalog panel. Tidak perlu membuat pesanan atau mengisi saldo untuk menguji sandbox.</p>
+            <div class="flex flex-wrap items-center gap-3 text-sm font-semibold">
+                <a class="rounded-xl bg-indigo-700 px-4 py-3 text-white hover:bg-indigo-800" href="{{ route('client.download') }}">Unduh skrip PHP</a>
+                <a class="rounded-xl border border-indigo-200 px-4 py-3 text-indigo-800 hover:bg-indigo-50" href="{{ route('client.csv') }}">Unduh CSV produk</a>
+                <a class="px-2 py-3 text-indigo-700 hover:underline" href="{{ route('docs') }}#sinkron-katalog">Cara memasang</a>
+            </div>
+        </section>
+
         <div class="grid gap-5 md:grid-cols-2 md:gap-y-0">
             @foreach (['sandbox' => 'Sandbox', 'production' => 'Produksi'] as $mode => $label)
                 @php
@@ -52,7 +65,7 @@
                         </span>
                     </header>
                     <p class="mt-2 text-sm leading-6 text-slate-600">
-                        {{ $production ? 'Transaksi memakai saldo panel. Jika panel dalam mode demo, transaksi tetap berupa simulasi.' : 'Uji pesanan dan webhook tanpa mengurangi saldo. Gunakan SKU uji dari dokumentasi API.' }}
+                        {{ $production ? 'Transaksi memakai saldo panel dan hanya diproses saat layanan transaksi aktif.' : 'Uji pesanan dan webhook tanpa mengurangi saldo. Gunakan SKU uji dari dokumentasi API.' }}
                     </p>
                     <div class="my-4 rounded-xl bg-slate-50 px-4 py-3 text-sm">
                         @if ($credential)
@@ -81,7 +94,7 @@
                             </label>
                         @else
                             <div class="rounded-xl bg-teal-50 p-4 text-sm text-teal-950">
-                                <p class="font-semibold">Contoh SKU uji</p>
+                                <p class="font-semibold">Sandbox terpisah dari transaksi panel</p>
                                 <dl class="mt-2 space-y-1">
                                     @foreach (['TEST-SUCCESS' => 'Berhasil', 'TEST-PENDING' => 'Tertunda', 'TEST-FAILED' => 'Gagal'] as $sku => $result)
                                         <div class="flex flex-wrap justify-between gap-1">

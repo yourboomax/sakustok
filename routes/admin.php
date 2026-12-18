@@ -1,16 +1,31 @@
 <?php
 
 use App\Http\Controllers\AdminController;
+use App\Http\Controllers\MonitoringController;
+use App\Http\Controllers\SupplierCatalogController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('admin')->name('admin.')->controller(AdminController::class)
     ->middleware(['auth', 'verified', 'can:admin', 'cache.headers:no_store;private'])->group(function () {
         Route::get('/', 'index')->name('index');
+        Route::prefix('monitoring')->name('monitor.')->controller(MonitoringController::class)->group(function () {
+            Route::get('/', 'index')->name('index');
+            Route::get('/log', 'logs')->name('logs');
+            Route::get('/anti-fraud', 'alerts')->name('alerts');
+            Route::post('/scan', 'scan')->middleware('throttle:3,1,admin-scan')->name('scan');
+            Route::post('/anti-fraud/{alert}', 'review')->whereNumber('alert')->middleware('throttle:30,1,admin-review')->name('review');
+        });
         Route::get('/member', 'members')->name('members.index');
         Route::get('/member/{member}', 'member')->name('members.show');
         Route::get('/transaksi', 'transactions')->name('transactions.index');
         Route::get('/transaksi/{transaction}', 'transaction')->name('transactions.show');
         Route::get('/deposit', 'deposits')->name('deposits.index');
+        Route::prefix('katalog')->name('catalog.')->controller(SupplierCatalogController::class)->group(function () {
+            Route::get('/', 'index')->name('index');
+            Route::post('/sinkronisasi', 'sync')->middleware('throttle:5,1,catalog-sync')->name('sync');
+            Route::get('/{offer}', 'show')->whereNumber('offer')->name('show');
+            Route::post('/{offer}', 'store')->whereNumber('offer')->middleware('throttle:5,1,admin-sensitive')->name('store');
+        });
         Route::get('/produk', 'products')->name('products.index');
         Route::get('/produk/baru', 'product')->name('products.create');
         Route::get('/produk/{product}', 'product')->name('products.show');

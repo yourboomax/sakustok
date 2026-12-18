@@ -1,12 +1,23 @@
 <x-admin.layout title="Ringkasan operasional">
     <section class="portal-hero flex flex-wrap items-center justify-between gap-5 rounded-3xl p-6 sm:p-8">
-        <div><h2 class="text-sm font-semibold text-indigo-100">Saldo Digiflazz{{ config('h2h.driver') === 'mock' ? ' · simulasi' : '' }}</h2>
+        <div><h2 class="text-sm font-semibold text-indigo-100">Saldo Digiflazz</h2>
             <p class="my-2 text-3xl font-bold tabular-nums">{{ $balance ? 'Rp'.number_format($balance['amount'], 0, ',', '.') : 'Belum diperiksa' }}</p>
             <p class="text-sm text-teal-100">{{ $balance ? 'Terakhir diperiksa '.$balance['as_of'].' WIB' : 'Perbarui untuk melihat saldo pemasok.' }}</p>
         </div>
-        <form method="POST" action="{{ route('admin.balance') }}">@csrf<x-portal-action icon="saldo">Perbarui saldo</x-portal-action></form>
+        @if (\App\Services\TradingMode::ordersEnabled())
+            <form method="POST" action="{{ route('admin.balance') }}">@csrf<x-portal-action icon="saldo">Perbarui saldo</x-portal-action></form>
+        @else
+            <p class="max-w-md text-sm leading-6 text-teal-100">Saldo pemasok belum terhubung. Periksa kredensial resmi sebelum mengaktifkan transaksi.</p>
+        @endif
     </section>
-    <h2 class="text-lg font-bold">Transaksi panel hari ini</h2>
+    <section class="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-indigo-100 bg-white p-5">
+        <div>
+            <h2 class="font-bold">Keamanan dan operasional</h2>
+            <p class="mt-1 text-sm text-slate-600">{{ $openAlerts }} kasus belum selesai · {{ $lastScan ? 'Terakhir dipindai '.\Illuminate\Support\Carbon::parse($lastScan)->timezone('Asia/Jakarta')->format('d/m H:i').' WIB' : 'Belum pernah dipindai' }}</p>
+        </div>
+        <a class="rounded-xl bg-indigo-700 px-4 py-3 text-sm font-bold text-white hover:bg-indigo-800" href="{{ route('admin.monitor.index') }}">Buka monitoring</a>
+    </section>
+    <h2 class="text-lg font-bold">Transaksi hari ini</h2>
     <div class="grid grid-cols-2 gap-3 xl:grid-cols-3">
         @foreach (['success' => 'Berhasil', 'pending' => 'Diproses', 'failed' => 'Gagal'] as $status => $label)
             <a class="portal-service rounded-2xl border bg-white p-5" href="{{ route('admin.transactions.index', ['mode' => 'production', 'status' => $status, 'today' => 1]) }}">

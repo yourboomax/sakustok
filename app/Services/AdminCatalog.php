@@ -87,12 +87,12 @@ class AdminCatalog
         }, 3);
     }
 
-    public function seller(User $admin, Product $product, array $input, ?SupplierProduct $seller = null): void
+    public function seller(User $admin, Product $product, array $input, ?SupplierProduct $seller = null, ?string $source = null): void
     {
-        DB::transaction(function () use ($admin, $product, $input, $seller) {
+        DB::transaction(function () use ($admin, $product, $input, $seller, $source) {
             $product = Product::where('environment', TradingMode::guard())->lockForUpdate()->findOrFail($product->id);
             $seller = $seller ? $product->sellers()->lockForUpdate()->findOrFail($seller->id)
-                : $product->sellers()->make(['supplier' => config('h2h.driver'), 'buyer_sku_code' => $input['buyer_sku_code']]);
+                : $product->sellers()->make(['supplier' => $source ?? CatalogSyncService::source(), 'buyer_sku_code' => $input['buyer_sku_code']]);
             abort_if($product->sellers()->where('priority', $input['priority'])->where('id', '!=', $seller->id)->exists(), 422,
                 'Nomor prioritas sudah dipakai seller lain pada SKU ini.');
             $priorities = $this->priorities($product);

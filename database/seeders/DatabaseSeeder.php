@@ -13,10 +13,11 @@ class DatabaseSeeder extends Seeder
 {
     public function run(): void
     {
+        // db:seed disediakan untuk sandbox API; pemasangan biasa hanya menjalankan migrate.
         foreach (MockDriver::PRODUCTS as $sku => [$name, $cost]) {
             $this->add('sandbox', $sku, 'Sandbox', $name, $cost);
         }
-        if (TradingMode::current() === 'mock' && app()->environment('local', 'testing')) {
+        if (app()->runningUnitTests() && TradingMode::current() === 'mock') {
             $this->add('mock', 'ML86', 'Mobile Legends', '86 Diamonds', 19000, true);
             $this->add('mock', 'ML172', 'Mobile Legends', '172 Diamonds', 38000, true);
             $this->add('mock', 'FF70', 'Free Fire', '70 Diamonds', 9000);

@@ -1,0 +1,68 @@
+<x-admin.layout title="Katalog pemasok">
+    <section class="portal-hero flex flex-wrap items-center justify-between gap-5 rounded-3xl p-6 sm:p-8">
+        <div class="max-w-lg">
+            <p class="text-sm font-semibold text-teal-100">Prabayar · Digiflazz Buyer</p>
+            <h2 class="mt-2 text-2xl font-bold">Sinkronisasi produk dan harga</h2>
+            <p class="mt-2 text-sm leading-6 text-indigo-50">Harga jual otomatis mengikuti modal seller prioritas ditambah margin minimum. SKU terkunci mempertahankan harga manual. Produk baru harus dipetakan dahulu.</p>
+        </div>
+        <form method="POST" action="{{ route('admin.catalog.sync') }}" x-data="{ busy: false }" @submit="busy = true">
+            @csrf
+            <button type="submit" @disabled(!$ready) :disabled="busy || @js(!$ready)" class="min-h-12 rounded-xl bg-teal-200 px-5 py-3 font-bold text-slate-950 hover:bg-teal-100 disabled:cursor-not-allowed disabled:bg-slate-300">
+                <span x-show="!busy">Tarik harga Digiflazz</span>
+                <span x-cloak x-show="busy" role="status">Menyinkronkan…</span>
+            </button>
+        </form>
+    </section>
+    @if (!$ready)
+        <p class="rounded-xl bg-amber-50 p-4 text-sm text-amber-950">Username dan API key belum lengkap di konfigurasi server. Jangan masukkan kunci melalui halaman ini.</p>
+    @else
+        <p class="text-sm leading-6 text-slate-600">Penarikan resmi dibatasi satu kali per lima menit. Sinkronisasi otomatis dijadwalkan setiap sepuluh menit. Pembelian tetap nonaktif sampai konfigurasi transaksi dan callback resmi diverifikasi.</p>
+    @endif
+    <x-admin.card title="Penawaran prabayar">
+        <x-admin.filter label="Cari produk, kode atau seller" :statuses="['new' => 'Belum dipetakan', 'mapped' => 'Sudah dipetakan', 'unavailable' => 'Tidak tersedia']">
+            <x-admin.field name="category" label="Kategori" :options="['' => 'Semua'] + $categories" :value="request('category')" :required="false" />
+        </x-admin.filter>
+        <p class="text-sm text-slate-600">{{ $offers->total() }} penawaran · Modal dan identitas seller hanya terlihat oleh admin.</p>
+        <div class="divide-y divide-slate-200">
+            @forelse ($offers as $offer)
+                <article class="grid min-w-0 items-center gap-3 break-words py-5 text-sm md:grid-cols-[1.5fr_1fr_1fr]">
+                    <div class="min-w-0">
+                        <h3 class="font-bold text-slate-900">{{ $offer->product_name }}</h3>
+                        <p class="mt-1 text-slate-600">{{ $offer->brand }} · {{ $offer->category }}</p>
+                        <p class="mt-1 text-slate-600"><code class="text-xs text-indigo-800">{{ $offer->buyer_sku_code }}</code> · {{ $offer->seller_name }}</p>
+                    </div>
+                    <div class="tabular-nums">
+                        <p>Modal <strong>Rp{{ number_format($offer->cost, 0, ',', '.') }}</strong></p>
+                        @if ($offer->selling_price !== null)
+                            <p>Jual Rp{{ number_format($offer->selling_price, 0, ',', '.') }} {{ $offer->locked ? '· Terkunci' : '' }}</p>
+                            @if ($offer->cost + $offer->min_margin > $offer->selling_price)<p class="text-rose-800">Di bawah margin</p>@endif
+                        @endif
+                        <p @class(['font-semibold', 'text-teal-800' => $offer->available && !$offer->is_blocked, 'text-rose-800' => !$offer->available || $offer->is_blocked])>{{ $offer->is_blocked ? 'Diblokir admin' : ($offer->available ? 'Tersedia' : 'Tidak tersedia') }}</p>
+                    </div>
+                    <div class="min-w-0 md:text-right">
+                        @if ($offer->product_id)
+                            <a href="{{ route('admin.products.show', $offer->product_id) }}" class="inline-block break-all py-3 font-bold text-indigo-700 hover:underline">Kelola {{ $offer->sku }}</a>
+                        @elseif ($offer->available)
+                            <a class="inline-block rounded-xl border border-indigo-200 px-4 py-3 font-semibold text-indigo-800 hover:bg-indigo-50" href="{{ route('admin.catalog.show', $offer->id) }}">Petakan produk</a>
+                        @else
+                            <span class="text-slate-500">Belum dipetakan</span>
+                        @endif
+                    </div>
+                </article>
+            @empty
+                <p class="py-5 text-sm text-slate-600">{{ $history->isEmpty() ? 'Jalankan sinkronisasi pertama untuk memuat katalog.' : 'Tidak ada penawaran yang cocok.' }}</p>
+            @endforelse
+        </div>
+        {{ $offers->links() }}
+    </x-admin.card>
+    <x-admin.card title="Riwayat sinkronisasi">
+        @forelse ($history as $run)
+            <div class="border-t pt-3 text-sm leading-6">
+                <p class="font-semibold">{{ \Illuminate\Support\Carbon::parse($run->created_at)->timezone('Asia/Jakarta')->format('d/m/Y H:i:s') }} WIB · {{ $run->actor_id ? 'Admin' : 'CLI / Jadwal' }} · {{ ['success' => 'Berhasil', 'failed' => 'Gagal', 'running' => 'Berjalan'][$run->status] }}</p>
+                @if ($run->status === 'success')
+                    <p>{{ $run->received }} diterima · {{ $run->mapped }} terpetakan · {{ $run->repriced }} harga berubah · {{ $run->unavailable }} SKU tidak tersedia</p>
+                @elseif ($run->message)<p class="text-rose-800">{{ $run->message }}</p>@endif
+            </div>
+        @empty<p class="text-sm text-slate-600">Belum ada sinkronisasi.</p>@endforelse
+    </x-admin.card>
+</x-admin.layout>

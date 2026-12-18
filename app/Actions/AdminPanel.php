@@ -26,7 +26,9 @@ class AdminPanel
         return [
             'counts' => (clone $orders)->where('created_at', '>=', $today)->selectRaw('status, COUNT(*) AS total')->groupBy('status')->pluck('total', 'status'),
             'stale' => $stale->count(),
-            'balance' => ($snapshot['environment'] ?? null) === $mode ? $snapshot : null,
+            'openAlerts' => DB::table('fraud_alerts')->whereIn('state', ['open', 'investigating'])->count(),
+            'lastScan' => DB::table('settings')->where('key', 'monitor_last_scan')->value('value'),
+            'balance' => TradingMode::ordersEnabled() && ($snapshot['environment'] ?? null) === $mode ? $snapshot : null,
             'members' => User::where('role', 'member')->count(),
             'deposits' => Deposit::where('environment', $mode)->where('needs_review', true)->count(),
             'orders' => $orders->with('user')->where(fn ($q) => $q->where('needs_review', true)
