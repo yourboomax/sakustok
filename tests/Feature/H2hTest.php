@@ -1,0 +1,219 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Jobs\DispatchMemberWebhook;
+use App\Jobs\ProcessTransaction;
+use App\Models\ApiCredential;
+use App\Models\Balance;
+use App\Models\BalanceMutation;
+use App\Models\Product;
+use App\Models\Transaction;
+use App\Models\User;
+use App\Services\CredentialService;
+use App\Services\H2hException;
+use App\Services\TransactionProcessor;
+use App\Services\TransactionService;
+use App\Services\WalletService;
+use App\Services\WebhookService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Testing\TestResponse;
+use Tests\TestCase;
+
+class H2hTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private User $user;
+
+    private array $keys;
+
+    private array $input = ['ref_id' => 'INV-001', 'sku' => 'ML86', 'destination' => '0012345', 'zone' => '1001'];
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Http::preventStrayRequests();
+        Queue::fake();
+        $this->seed();
+        $this->user = User::factory()->create();
+        $this->keys = app(CredentialService::class)->issue($this->user, 'production', ['127.0.0.1'], null);
+        config(['h2h.callback_secret' => 'test-only']);
+    }
+
+    private function api(string $path, ?array $body = null, array $headers = []): TestResponse
+    {
+        $raw = $body === null ? '' : json_encode($body);
+        $time = (string) now()->timestamp;
+        $server = [
+            'HTTP_X_API_KEY' => $this->keys['key'], 'HTTP_X_TIMESTAMP' => $time,
+            'HTTP_X_SIGNATURE' => hash_hmac('sha256', $time.'.'.$raw, $this->keys['secret']),
+            'CONTENT_TYPE' => 'application/json', ...$headers,
+        ];
+
+        return $this->call($body === null ? 'GET' : 'POST', '/api/v1/'.$path, [], [], [], $server, $raw);
+    }
+
+    private function fund(): void
+    {
+        app(WalletService::class)->creditDeposit($this->user->id, 1, 20000);
+    }
+
+    private function sendCallback(array $data, bool $valid = true): TestResponse
+    {
+        $body = json_encode(['data' => $data]);
+
+        return $this->call('POST', '/api/callbacks/digiflazz', [], [], [], [
+            'CONTENT_TYPE' => 'application/json',
+            'HTTP_X_HUB_SIGNATURE' => $valid ? 'sha1='.hash_hmac('sha1', $body, 'test-only') : 'invalid',
+        ], $body);
+    }
+
+    public function test_authentication_time_ip_frozen_and_secrets(): void
+    {
+        $this->api('balance')->assertOk()->assertJsonPath('data.balance', 0);
+        $this->api('balance', null, ['HTTP_X_SIGNATURE' => 'bad'])->assertUnauthorized()->assertJsonPath('code', '10');
+        $this->api('balance', null, ['HTTP_X_TIMESTAMP' => (string) (now()->timestamp - 301)])->assertJsonPath('code', '11');
+        $this->api('balance', null, ['REMOTE_ADDR' => '127.0.0.2'])->assertForbidden()->assertJsonPath('code', '12');
+        $this->api('transactions?destination=123', $this->input)->assertUnprocessable();
+        $this->user->forceFill(['status' => 'frozen'])->save();
+        $this->api('products')->assertUnauthorized()->assertJsonPath('code', '13');
+        $logs = DB::table('api_logs')->get()->toJson();
+        $this->assertStringNotContainsString($this->keys['secret'], $logs);
+        $this->assertStringNotContainsString($this->keys['key'], $logs);
+        $this->assertNotSame($this->keys['secret'], DB::table('api_credentials')->value('secret'));
+    }
+
+    public function test_debit_idempotency_ownership_and_no_overdraft(): void
+    {
+        $this->fund();
+        $this->api('transactions', [...$this->input, 'zone' => null])->assertJsonPath('code', '23');
+        $this->api('transactions', [...$this->input, 'max_price' => 19000])->assertJsonPath('code', '22');
+        $response = $this->api('transactions', $this->input)->assertOk()->assertJsonPath('data.status', 'pending');
+        $this->api('transactions', $this->input)->assertOk()->assertJsonPath('data.trx_id', $response->json('data.trx_id'));
+        $this->api('transactions', [...$this->input, 'destination' => '98765'])->assertConflict()->assertJsonPath('code', '24');
+        $this->api('transactions', [...$this->input, 'ref_id' => 'INV-002'])->assertJsonPath('code', '20');
+        $this->assertDatabaseCount('transactions', 1);
+        $this->assertDatabaseCount('balance_mutations', 2);
+        $this->assertDatabaseHas('balance_mutations', ['amount' => -19500, 'balance_after' => 500]);
+        Queue::assertPushed(ProcessTransaction::class, 1);
+        $this->api('balance')->assertJsonPath('data.balance', 500);
+        $this->keys = app(CredentialService::class)->issue(User::factory()->create(), 'production', ['127.0.0.1'], null);
+        $this->api('transactions/INV-001')->assertNotFound();
+    }
+
+    public function test_success_and_rejected_change_are_normalized(): void
+    {
+        $this->fund();
+        $this->api('transactions', $this->input)->assertOk();
+        $order = Transaction::firstOrFail();
+        app(TransactionProcessor::class)->process($order->id);
+        $response = $this->api('transactions/INV-001')->assertJsonPath('data.status', 'success');
+        foreach (['seller', 'tele', 'wa', 'cost', 'DEMO-ML86', '@demo'] as $private) {
+            $response->assertDontSee($private);
+        }
+        $attempt = $order->attempts()->firstOrFail();
+        $this->assertSame('@demo', $attempt->raw_response['tele']);
+        $this->sendCallback([...$attempt->request, 'status' => 'Gagal', 'rc' => '02'])->assertOk();
+        $this->assertTrue($order->refresh()->needs_review);
+        $this->assertSame('success', $order->status);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'transaction.conflict']);
+        $this->assertDatabaseMissing('balance_mutations', ['type' => 'refund']);
+    }
+
+    public function test_timeout_reuses_ref_signed_failure_only_refunds_once(): void
+    {
+        $this->fund();
+        $seller = Product::where('sku', 'ML86')->firstOrFail()->sellers()->firstOrFail();
+        $seller->update(['buyer_sku_code' => 'TEST-TIMEOUT']);
+        $order = app(TransactionService::class)->create($this->user, $this->input);
+        $processor = app(TransactionProcessor::class);
+        $processor->process($order->id);
+        $processor->process($order->id);
+        $this->assertDatabaseCount('transaction_attempts', 1);
+        $attempt = $order->attempts()->firstOrFail();
+        $data = [...$attempt->request, 'status' => 'Gagal', 'rc' => '54'];
+        $this->sendCallback($data, false)->assertForbidden();
+        $this->sendCallback([...$data, 'rc' => '70'])->assertOk();
+        $this->sendCallback([...$data, 'customer_no' => '123'])->assertOk();
+        $this->assertSame('pending', $order->refresh()->status);
+        $this->assertSame(500, Balance::first()->amount);
+        $this->sendCallback($data)->assertOk();
+        $this->sendCallback($data)->assertOk();
+        $this->assertSame('failed', $order->refresh()->status);
+        $this->assertSame(1, BalanceMutation::where('type', 'refund')->count());
+        $this->assertSame(20000, Balance::first()->amount);
+        $this->assertEquals(BalanceMutation::sum('amount'), Balance::first()->amount);
+    }
+
+    public function test_only_definitive_failure_can_change_seller_within_margin(): void
+    {
+        $this->fund();
+        $product = Product::where('sku', 'ML86')->firstOrFail();
+        $product->sellers()->firstOrFail()->update(['buyer_sku_code' => 'TEST-FAILED', 'priority' => 1]);
+        $product->sellers()->create(['buyer_sku_code' => 'TOO-EXPENSIVE', 'priority' => 2, 'cost' => 19001]);
+        $product->sellers()->create(['buyer_sku_code' => 'BACKUP', 'priority' => 3, 'cost' => 18500]);
+        $order = app(TransactionService::class)->create($this->user, $this->input);
+        $processor = app(TransactionProcessor::class);
+        $processor->process($order->id);
+        $this->assertSame('pending', $order->refresh()->status);
+        $processor->process($order->id);
+        $this->assertSame('success', $order->refresh()->status);
+        $this->assertSame(18500, $order->cost);
+        $this->assertSame(2, $order->attempts()->distinct()->count('supplier_ref_id'));
+        $this->assertSame(500, Balance::first()->amount);
+    }
+
+    public function test_sandbox_never_debits_and_stale_pending_is_held_for_review(): void
+    {
+        $this->keys = app(CredentialService::class)->issue($this->user, 'sandbox', [], null);
+        $this->api('products')->assertOk()->assertJsonCount(4, 'data');
+        $this->api('transactions', $this->input)->assertJsonPath('code', '21');
+        $processor = app(TransactionProcessor::class);
+        foreach (['success', 'failed', 'pending', 'timeout'] as $status) {
+            $input = ['ref_id' => $status, 'sku' => 'TEST-'.strtoupper($status), 'destination' => '00123'];
+            $this->api('transactions', $input)->assertOk();
+            $order = Transaction::where('ref_id', $status)->firstOrFail();
+            $processor->process($order->id);
+            $processor->process($order->id);
+            $this->api('transactions/'.$status)->assertJsonPath('data.status', $status === 'timeout' ? 'pending' : $status);
+        }
+        $this->travel(16)->minutes();
+        $processor->poll();
+        $this->assertEquals(2, Transaction::where('needs_review', true)->count());
+        $this->assertDatabaseCount('balance_mutations', 0);
+        Http::assertNothingSent();
+    }
+
+    public function test_signed_webhook_uses_only_public_fields_and_retries(): void
+    {
+        $this->fund();
+        ApiCredential::first()->update(['webhook_url' => 'https://1.1.1.1/receive']);
+        Http::fake(['*' => Http::sequence()->pushStatus(503)->pushStatus(204)]);
+        $order = app(TransactionService::class)->create($this->user, $this->input);
+        app(TransactionProcessor::class)->process($order->id);
+        Queue::assertPushed(DispatchMemberWebhook::class, 1);
+        $service = app(WebhookService::class);
+        $service->deliver(1);
+        $this->travel(1)->minute();
+        $service->deliver(2);
+        Http::assertSent(fn (Request $request) => $request->hasHeader('X-SakuStok-Signature', hash_hmac('sha256', $request->body(), $this->keys['secret']))
+            && ! str_contains($request->body(), 'cost') && $request['data']['status'] === 'success');
+        $this->assertDatabaseHas('webhook_deliveries', ['attempt' => 2, 'http_status' => 204]);
+    }
+
+    public function test_adjustment_requires_active_admin_reason_and_audit(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $wallet = app(WalletService::class);
+        $wallet->adjust($admin, $this->user, 2000, 'Koreksi bukti transfer');
+        $this->assertDatabaseHas('audit_logs', ['actor_id' => $admin->id, 'action' => 'balance.adjusted']);
+        $this->assertDatabaseHas('balance_mutations', ['type' => 'adjustment', 'balance_after' => 2000]);
+        $this->expectException(H2hException::class);
+        $wallet->adjust($admin, $this->user, 2000, ' ');
+    }
+}

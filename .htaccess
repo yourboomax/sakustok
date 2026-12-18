@@ -1,0 +1,8 @@
+# Di XAMPP proyek berada di bawah htdocs. Hanya direktori public yang boleh diakses lewat HTTP.
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule ^(?!public(?:/|$)) - [F,L,NC]
+</IfModule>
+<IfModule !mod_rewrite.c>
+    Require all denied
+</IfModule>

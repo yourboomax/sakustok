@@ -1,0 +1,21 @@
+<x-guest-layout>
+    <h1 class="mb-5 text-2xl font-bold">Masuk ke panel</h1>
+    <x-auth-session-status class="mb-4" :status="session('status')" />
+    <form method="POST" action="{{ route('login') }}" class="space-y-4">
+        @csrf
+        <label class="block text-sm font-semibold">Email
+            <x-text-input class="mt-2 min-h-11 w-full" type="email" name="email" :value="old('email')" autofocus autocomplete="username" required />
+        </label>
+        <x-input-error :messages="$errors->get('email')" />
+        <label class="block text-sm font-semibold">Kata sandi
+            <x-text-input class="mt-2 min-h-11 w-full" type="password" name="password" required autocomplete="current-password" />
+        </label>
+        <x-input-error :messages="$errors->get('password')" />
+        <div class="flex flex-wrap items-center justify-between gap-2 text-sm">
+            <label class="flex items-center gap-2"><input type="checkbox" name="remember" class="rounded text-indigo-700">Ingat saya</label>
+            <a class="py-2 font-semibold text-indigo-700 hover:underline" href="{{ route('password.request') }}">Lupa kata sandi?</a>
+        </div>
+        <button type="submit" class="min-h-12 w-full rounded-xl bg-indigo-700 font-bold text-white hover:bg-indigo-800">Masuk</button>
+    </form>
+    <p class="mt-5 text-center text-sm">Belum punya akun? <a class="font-bold text-indigo-700 hover:underline" href="{{ route('register') }}">Daftar gratis</a></p>
+</x-guest-layout>

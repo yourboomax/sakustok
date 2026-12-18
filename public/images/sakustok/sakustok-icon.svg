@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100" role="img" aria-label="SakuStok H2H">
+  <title>SakuStok H2H</title>
+  <g id="symbol">
+    <path fill="#5145EB" d="M0 26C0 21 2 17 6 14L17 4.5Q22 0 29 0H82A18 18 0 0 1 100 18V51L56 33.4 71 24.7Q73 22 69.5 22H34Q29 22 29 27V37Q29 41 33 42.6L73 58.6V69.6L5 42.4Q0 40.4 0 35Z"/>
+    <path fill="#00B8A3" d="M0 49 44 66.6 29 75.3Q27 78 30.5 78H66Q71 78 71 73V47L95 56.6Q100 58.6 100 64V74C100 79 98 83 94 86L83 95.5Q78 100 71 100H18A18 18 0 0 1 0 82Z"/>
+  </g>
+</svg>

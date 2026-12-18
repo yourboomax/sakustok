@@ -1,0 +1,24 @@
+<?php
+
+use App\Http\Controllers\Api\H2hController;
+use App\Http\Controllers\DepositController;
+use App\Http\Middleware\AuthenticateH2h;
+use App\Http\Requests\DigiflazzCallbackRequest;
+use App\Services\TransactionProcessor;
+use Illuminate\Support\Facades\Route;
+
+Route::prefix('v1')->middleware(AuthenticateH2h::class)->controller(H2hController::class)->group(function () {
+    Route::get('balance', 'balance');
+    Route::get('products', 'products');
+    Route::post('check-id', 'checkId');
+    Route::post('transactions', 'store');
+    Route::get('transactions/{ref_id}', 'show');
+});
+
+Route::post('callbacks/tripay', [DepositController::class, 'callback'])->name('callbacks.tripay');
+
+Route::post('callbacks/digiflazz', function (DigiflazzCallbackRequest $request, TransactionProcessor $processor) {
+    $processor->callback($request->input('data'));
+
+    return ['success' => true];
+});

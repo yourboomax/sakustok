@@ -1,0 +1,107 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\ApiCredential;
+use App\Models\Deposit;
+use App\Models\Transaction;
+use App\Models\User;
+use App\Services\Deposits\DepositService;
+use App\Services\Suppliers\DigiflazzDriver;
+use App\Services\TradingMode;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Http;
+use Tests\TestCase;
+
+class MemberFlowTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Http::preventStrayRequests();
+        $this->seed();
+    }
+
+    public function test_home_panel_deposit_purchase_and_api_settings(): void
+    {
+        $this->get('/')->assertOk()->assertSee('Pusat reseller')->assertSee('services/game.svg')->assertDontSee('Rp19.500');
+        $this->get('/docs')->assertOk()->assertSee('TEST-SUCCESS');
+        $this->get('/dashboard')->assertRedirect('/login');
+        $user = User::factory()->create();
+        $this->actingAs($user)->get('/dashboard?layanan=pulsa')->assertOk()->assertViewHas('initialBrand', 'Telkomsel');
+        $this->post('/deposit', ['method' => 'QRIS', 'amount' => 500])->assertSessionHasErrors('amount');
+        $this->post('/deposit', ['method' => 'QRIS', 'amount' => 100000])->assertRedirect('/dashboard');
+        $this->post('/order', ['sku' => 'ML86', 'destination' => '001234', 'zone' => '1200', 'max_price' => 19500, 'ref_id' => 'WEB-001'])->assertRedirect('/dashboard');
+        $this->assertSame('success', Transaction::firstOrFail()->status);
+        $this->get('/dashboard')->assertOk()->assertSee('Rp80.500')->assertSee('WEB-001');
+        $this->get('/integrasi')->assertOk()->assertSee('Sandbox');
+        $this->post('/integrasi', ['password' => 'password', 'mode' => 'production'])->assertSessionHasErrors('ip_whitelist');
+        $this->post('/integrasi', ['password' => 'password', 'mode' => 'sandbox'])->assertOk()->assertSee('Simpan secret sekarang');
+        $this->get('/integrasi')->assertOk()->assertDontSee(ApiCredential::firstOrFail()->secret);
+        Http::assertNothingSent();
+    }
+
+    public function test_unverified_or_frozen_member_cannot_fund(): void
+    {
+        $input = ['method' => 'QRIS', 'amount' => 100000];
+        $this->actingAs(User::factory()->unverified()->create())->post('/deposit', $input)->assertRedirect(route('verification.notice'));
+        $this->actingAs(User::factory()->create(['status' => 'frozen']))->post('/deposit', $input)->assertSessionHasErrors('h2h');
+        $this->assertDatabaseCount('deposits', 0);
+    }
+
+    public function test_tripay_callback_signature_idempotency_and_late_payment(): void
+    {
+        config(['h2h.tripay.private_key' => 'unit-test-secret']);
+        $user = User::factory()->create();
+        $payload = [
+            'merchant_ref' => 'INV-A', 'reference' => 'REF-A', 'payment_method_code' => 'QRIS',
+            'total_amount' => 51000, 'fee_customer' => 1000, 'amount_received' => 50000,
+            'is_closed_payment' => 1, 'paid_at' => now()->timestamp, 'status' => 'PAID',
+        ];
+        $deposit = [
+            'user_id' => $user->id, 'merchant_ref' => 'INV-A', 'gateway_ref' => 'REF-A', 'method' => 'QRIS',
+            'environment' => TradingMode::guard(), 'amount' => 50000, 'fee' => 1000, 'expired_at' => now()->addMinute(),
+        ];
+        Deposit::create($deposit);
+        $send = function (array $data, bool $valid = true) {
+            $body = json_encode($data);
+
+            return $this->call('POST', '/api/callbacks/tripay', [], [], [], [
+                'CONTENT_TYPE' => 'application/json', 'HTTP_X_CALLBACK_EVENT' => 'payment_status',
+                'HTTP_X_CALLBACK_SIGNATURE' => $valid ? hash_hmac('sha256', $body, 'unit-test-secret') : 'invalid',
+            ], $body);
+        };
+        $send($payload, false)->assertForbidden();
+        $send([...$payload, 'reference' => 'wrong'])->assertStatus(409);
+        $this->assertDatabaseCount('balance_mutations', 0);
+        $send($payload)->assertOk();
+        $send($payload)->assertOk();
+        $this->assertDatabaseCount('balance_mutations', 1);
+        $this->assertDatabaseHas('balances', ['amount' => 50000]);
+        foreach (['B', 'C', 'D'] as $suffix) {
+            Deposit::create([...$deposit, 'merchant_ref' => 'INV-'.$suffix, 'gateway_ref' => 'REF-'.$suffix]);
+        }
+        $send([...$payload, 'merchant_ref' => 'INV-D', 'reference' => 'REF-D', 'total_amount' => 1000])->assertOk();
+        $this->assertDatabaseHas('deposits', ['merchant_ref' => 'INV-D', 'needs_review' => true]);
+        $this->travel(2)->minutes();
+        $send([...$payload, 'merchant_ref' => 'INV-B', 'reference' => 'REF-B'])->assertOk();
+        app(DepositService::class)->expire();
+        $send([...$payload, 'merchant_ref' => 'INV-C', 'reference' => 'REF-C'])->assertOk();
+        foreach (['INV-B', 'INV-C'] as $ref) {
+            $this->assertDatabaseHas('deposits', ['merchant_ref' => $ref, 'status' => 'expired', 'needs_review' => true]);
+        }
+        $this->assertDatabaseCount('balance_mutations', 1);
+    }
+
+    public function test_buyer_driver_uses_signed_reference_testing_and_integer_ceiling(): void
+    {
+        config(['h2h.username' => 'buyer', 'h2h.key' => 'test-only', 'h2h.testing' => true]);
+        Http::fake(['https://api.digiflazz.com/v1/transaction' => Http::response(['data' => ['status' => 'Pending']])]);
+        $request = ['ref_id' => 'REF-A', 'customer_no' => '081234', 'buyer_sku_code' => 'TEST', 'max_price' => 10000];
+        $this->assertSame(['status' => 'Pending'], app(DigiflazzDriver::class)->transact($request));
+        Http::assertSent(fn (Request $sent) => $sent['sign'] === md5('buyertest-onlyREF-A') && $sent['testing'] === true && $sent['max_price'] === 10000);
+    }
+}

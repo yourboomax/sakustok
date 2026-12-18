@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 256 256">
+  <title>API</title>
+  <defs>
+    <linearGradient id="screen" x1="0%" y1="0%" x2="72%" y2="98%">
+      <stop stop-color="#344F92"/>
+      <stop offset="1" stop-color="#182955"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(0 -5)">
+    <rect x="24" y="54" width="208" height="176" rx="18" fill="#0A1938"/>
+    <rect x="43" y="52" width="170" height="151" fill="#FFFFFF"/>
+    <g fill="#83E4D5"><path d="M240,128l-48,40H64L16,128,64,88H192Z"/></g>
+    <g fill="url(#screen)"><path d="M216,40H40A16,16,0,0,0,24,56V200a16,16,0,0,0,16,16H216a16,16,0,0,0,16-16V56A16,16,0,0,0,216,40ZM92.8,145.6a8,8,0,1,1-9.6,12.8l-32-24a8,8,0,0,1,0-12.8l32-24a8,8,0,0,1,9.6,12.8L69.33,128Zm58.89-71.4-32,112a8,8,0,1,1-15.38-4.4l32-112a8,8,0,0,1,15.38,4.4Zm53.11,60.2-32,24a8,8,0,0,1-9.6-12.8L186.67,128,163.2,110.4a8,8,0,1,1,9.6-12.8l32,24a8,8,0,0,1,0,12.8Z"/></g>
+    <path d="M24 74V56Q24 40 40 40H216Q232 40 232 56V74Z" fill="#475AB4"/>
+    <circle cx="47" cy="57" r="7" fill="#E6B2CB"/>
+    <circle cx="69" cy="57" r="7" fill="#E7CF92"/>
+    <circle cx="91" cy="57" r="7" fill="#8CDDD1"/>
+    <path d="M142 76L114 182" stroke="#FFFFFF" stroke-linecap="round" stroke-width="16"/>
+  </g>
+</svg>

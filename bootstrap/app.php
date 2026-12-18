@@ -1,0 +1,37 @@
+<?php
+
+use App\Services\H2hException;
+use Illuminate\Foundation\Application;
+use Illuminate\Foundation\Configuration\Exceptions;
+use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
+
+return Application::configure(basePath: dirname(__DIR__))
+    ->withRouting(
+        web: __DIR__.'/../routes/web.php',
+        api: __DIR__.'/../routes/api.php',
+        commands: __DIR__.'/../routes/console.php',
+        health: '/up',
+    )
+    ->withMiddleware(function (Middleware $middleware): void {
+        //
+    })
+    ->withExceptions(function (Exceptions $exceptions): void {
+        $exceptions->dontReport([H2hException::class]);
+        $exceptions->render(function (Throwable $error, Request $request) {
+            if ($request->is('api/*')) {
+                $known = $error instanceof H2hException;
+                $invalid = $error instanceof ValidationException;
+
+                return response()->json([
+                    'success' => false, 'code' => $known ? $error->reason : ($invalid ? '23' : '99'),
+                    'message' => $known ? $error->getMessage() : ($invalid ? 'Data permintaan tidak valid.' : 'Permintaan tidak dapat diproses.'),
+                ], $known ? $error->http : ($invalid ? 422 : ($error instanceof HttpExceptionInterface ? $error->getStatusCode() : 500)));
+            }
+            if ($error instanceof H2hException) {
+                return back()->withErrors(['h2h' => $error->getMessage()]);
+            }
+        });
+    })->create();

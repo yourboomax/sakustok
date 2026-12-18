@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 256 256">
+  <title>Pulsa</title>
+  <defs>
+    <linearGradient id="glass" x1="10%" x2="75%" y1="0%" y2="100%">
+      <stop stop-color="#B8EBE5"/>
+      <stop offset="1" stop-color="#42B6B2"/>
+    </linearGradient>
+    <linearGradient id="case" x1="0%" x2="30%" y1="0%" y2="100%">
+      <stop stop-color="#127D89"/>
+      <stop offset="1" stop-color="#164B70"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(-17 -4) rotate(-7 128 128)">
+    <rect x="62" y="24" width="146" height="224" rx="25" fill="#103558"/>
+    <rect x="67" y="27" width="120" height="200" rx="14" fill="#DBF6F5"/>
+    <g fill="url(#glass)"><path d="M192,56V200H64V56Z"/></g>
+    <g fill="url(#case)"><path d="M176,16H80A24,24,0,0,0,56,40V216a24,24,0,0,0,24,24h96a24,24,0,0,0,24-24V40A24,24,0,0,0,176,16ZM72,64H184V192H72Zm8-32h96a8,8,0,0,1,8,8v8H72V40A8,8,0,0,1,80,32Zm96,192H80a8,8,0,0,1-8-8v-8H184v8A8,8,0,0,1,176,224Z"/></g>
+    <path d="M72 64H150L72 150Z" fill="#FFFFFF" opacity=".42"/>
+    <rect x="108" y="37" width="40" height="7" rx="3.5" fill="#175769"/>
+  </g>
+  <circle cx="181" cy="176" r="52" fill="#2B287E"/>
+  <circle cx="181" cy="169" r="49" fill="#5145C3" stroke="#403A9E" stroke-width="7"/>
+  <path d="M160 169H202M181 148V190" fill="none" stroke="#FFFFFF" stroke-width="13" stroke-linecap="round"/>
+</svg>

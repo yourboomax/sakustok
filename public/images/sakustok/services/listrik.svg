@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 256 256">
+  <title>Listrik</title>
+  <defs>
+    <linearGradient id="bolt" x1="30%" y1="10%" x2="70%" y2="90%">
+      <stop stop-color="#F9E5AA"/>
+      <stop offset=".5" stop-color="#EDC067"/>
+      <stop offset="1" stop-color="#D99438"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0%" y1="0%" x2="20%" y2="100%">
+      <stop stop-color="#AB610D"/>
+      <stop offset="1" stop-color="#A95514"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(1 -5)">
+    <g fill="#813F19" transform="translate(3 11)"><path d="M215.79,118.17a8,8,0,0,0-5-5.66L153.18,90.9l14.66-73.33a8,8,0,0,0-13.69-7l-112,120a8,8,0,0,0,3,13l57.63,21.61L88.16,238.43a8,8,0,0,0,13.69,7l112-120A8,8,0,0,0,215.79,118.17ZM109.37,214l10.47-52.38a8,8,0,0,0-5-9.06L62,132.71l84.62-90.66L136.16,94.43a8,8,0,0,0,5,9.06l52.8,19.8Z"/></g>
+    <g fill="url(#bolt)"><path d="M96,240l16-80L48,136,160,16,144,96l64,24Z"/></g>
+    <g fill="url(#rim)"><path d="M215.79,118.17a8,8,0,0,0-5-5.66L153.18,90.9l14.66-73.33a8,8,0,0,0-13.69-7l-112,120a8,8,0,0,0,3,13l57.63,21.61L88.16,238.43a8,8,0,0,0,13.69,7l112-120A8,8,0,0,0,215.79,118.17ZM109.37,214l10.47-52.38a8,8,0,0,0-5-9.06L62,132.71l84.62-90.66L136.16,94.43a8,8,0,0,0,5,9.06l52.8,19.8Z"/></g>
+    <path d="M71 129L139 57L107 116Z" fill="#FFF6DB"/>
+    <path d="M119 198L142 140L186 125Z" fill="#DE9038"/>
+    <path d="M50 76L34 63M79 54L74 34M191 189L208 201M214 163L232 166" stroke="#A96316" stroke-width="13" stroke-linecap="round"/>
+  </g>
+</svg>

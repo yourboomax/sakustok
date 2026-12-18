@@ -1,0 +1,32 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+class BrandingTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_public_pages_and_member_panel_reference_the_brand_assets(): void
+    {
+        $this->get('/')->assertOk()->assertSee('images/sakustok/sakustok-icon.svg');
+
+        foreach (['login', 'register', 'dashboard'] as $page) {
+            if ($page === 'dashboard') {
+                $this->actingAs(User::factory()->create());
+            }
+
+            $this->get(route($page))->assertOk()
+                ->assertSee('alt="SakuStok H2H"', false)
+                ->assertSee('images/sakustok/sakustok-h2h.svg')
+                ->assertSee('images/sakustok/sakustok-icon.svg');
+        }
+
+        foreach (['sakustok-h2h.svg', 'sakustok-icon.svg', 'apple-touch-icon.png'] as $file) {
+            $this->assertFileExists(public_path("images/sakustok/{$file}"));
+        }
+    }
+}
