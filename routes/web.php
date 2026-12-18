@@ -10,6 +10,10 @@ use Illuminate\Support\Facades\Route;
 Route::get('/', HomeController::class)->name('home');
 
 Route::view('/docs', 'api.docs')->name('docs');
+Route::get('/{page}', [HomeController::class, 'page'])->whereIn('page', ['tentang', 'produk', 'faq', 'kontak', 'ketentuan', 'privasi', 'testimoni'])->name('company.page');
+Route::post('/kontak', [HomeController::class, 'contact'])->middleware('throttle:5,1')->name('company.contact');
+Route::post('/newsletter', [HomeController::class, 'subscribe'])->middleware('throttle:5,1')->name('company.subscribe');
+Route::post('/testimoni', [HomeController::class, 'testimonial'])->middleware(['auth', 'verified', 'throttle:3,1'])->name('company.testimonial');
 
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/dashboard', [MemberController::class, 'index'])->name('dashboard');
@@ -26,3 +30,4 @@ Route::middleware('auth')->group(function () {
 });
 
 require __DIR__.'/auth.php';
+require __DIR__.'/admin.php';

@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Services\AdminOperations;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -11,7 +12,7 @@ class DepositRequest extends FormRequest
     {
         return [
             'method' => ['required', 'string', Rule::in(array_keys(config('h2h.tripay.methods')))],
-            'amount' => ['required', 'integer', 'min:'.max(1, config('h2h.tripay.minimum')), 'max:10000000'],
+            'amount' => ['required', 'integer', 'min:'.max(1, app(AdminOperations::class)->settings()['min_deposit']), 'max:10000000'],
         ];
     }
 

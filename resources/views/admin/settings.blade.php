@@ -1,0 +1,16 @@
+<x-admin.layout title="Pengaturan">
+    <x-admin.card title="Saldo dan harga">
+        <form method="POST" action="{{ route('admin.configure') }}" class="grid items-end gap-4 sm:grid-cols-2">
+            @csrf
+            <x-admin.field name="min_deposit" label="Minimal deposit (Rp)" type="number" :value="$min_deposit" min="10000" max="10000000" />
+            <x-admin.field name="default_margin" label="Margin awal produk baru (Rp)" type="number" :value="$default_margin" min="0" max="10000000" />
+            <x-admin.field name="password" label="Kata sandi admin" type="password" />
+            <x-admin.button>Simpan pengaturan</x-admin.button>
+        </form>
+        <p class="text-sm text-slate-600">Perubahan minimum berlaku untuk deposit berikutnya. Margin produk yang sudah ada tidak ikut berubah.</p>
+    </x-admin.card>
+    <x-admin.card title="Integrasi">
+        <p>Driver: {{ config('h2h.driver') }} · Antrean: {{ config('queue.default') }}</p>
+        <p class="text-sm text-slate-600">Mode dan kredensial pembayaran hanya bisa dikonfigurasi di server. Panel tidak menampilkan rahasia.</p>
+    </x-admin.card>
+</x-admin.layout>

@@ -1,0 +1,29 @@
+<x-admin.layout title="Deposit">
+    <x-admin.card>
+        <x-admin.filter label="Referensi tagihan atau pembayaran" :statuses="['unpaid' => 'Belum dibayar', 'paid' => 'Lunas', 'expired' => 'Kedaluwarsa', 'failed' => 'Gagal']">
+            <label class="py-3 text-sm"><input type="checkbox" name="review" value="1" @checked(request()->boolean('review'))> Perlu tinjauan</label>
+        </x-admin.filter>
+        @forelse ($deposits as $deposit)
+            <details class="border-t pt-4">
+                <summary class="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3 text-sm">
+                    <div class="min-w-0 break-all"><strong>{{ $deposit->merchant_ref }}</strong><p>{{ $deposit->user->email }}</p></div>
+                    <span>{{ $deposit->method }} · Rp{{ number_format($deposit->amount, 0, ',', '.') }}</span>
+                    <x-admin.status :value="$deposit->status" />
+                    @if ($deposit->needs_review)<b class="text-rose-800">Perlu tinjauan</b>@endif
+                    <span class="font-bold text-indigo-700">Periksa</span>
+                </summary>
+                <div class="mt-3 space-y-3 rounded-xl bg-slate-50 p-4 text-sm">
+                    <p class="break-all">Referensi pembayaran: {{ $deposit->gateway_ref ?: 'Belum diterima' }} · Biaya Rp{{ number_format($deposit->fee, 0, ',', '.') }}</p>
+                    <p>Batas waktu: {{ $deposit->expired_at->timezone('Asia/Jakarta')->format('d/m/Y H:i') }} WIB · Dibayar: {{ $deposit->paid_at?->timezone('Asia/Jakarta')->format('d/m/Y H:i') ?? 'Belum' }}</p>
+                    <p>Tinjauan tidak mengubah saldo atau status pembayaran.</p>
+                    <form method="POST" action="{{ route('admin.deposits.update', $deposit) }}" class="space-y-3">
+                        @csrf
+                        <x-admin.field name="reason" label="Catatan pemeriksaan" minlength="5" maxlength="200" />
+                        <x-admin.button name="action" value="{{ $deposit->needs_review ? 'resolve' : 'flag' }}">{{ $deposit->needs_review ? 'Selesaikan tinjauan' : 'Tandai untuk ditinjau' }}</x-admin.button>
+                    </form>
+                </div>
+            </details>
+        @empty<p>Tidak ada deposit yang sesuai.</p>@endforelse
+        {{ $deposits->links() }}
+    </x-admin.card>
+</x-admin.layout>

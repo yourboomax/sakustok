@@ -1,0 +1,80 @@
+@php($title = ['tentang' => 'Tentang Kami', 'produk' => 'Daftar Layanan', 'faq' => 'Pertanyaan Umum', 'kontak' => 'Kontak Admin', 'testimoni' => 'Testimoni', 'ketentuan' => 'Ketentuan Layanan', 'privasi' => 'Kebijakan Privasi'][$page])
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{{ $title }} · SakuStok H2H</title>
+    <link rel="canonical" href="{{ route('company.page', $page) }}">
+    <x-site-icons />
+    @vite(['resources/css/app.css', 'resources/js/app.js'])
+</head>
+<body class="portal-home font-sans antialiased">
+    <header class="portal-hero">
+        <nav class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-5 sm:px-8" aria-label="Navigasi utama">
+            <a href="{{ route('home') }}"><img width="182" height="32" src="{{ asset('images/sakustok/sakustok-h2h-dark.svg') }}" alt="SakuStok H2H"></a>
+            <div class="flex flex-wrap gap-x-5 text-sm font-semibold">
+                @foreach ([route('home') => 'Beranda', route('company.page', 'tentang') => 'Tentang', route('company.page', 'produk') => 'Produk', route('company.page', 'faq') => 'FAQ', route('company.page', 'kontak') => 'Kontak', route('docs') => 'API H2H'] as $url => $label)
+                    <a href="{{ $url }}" class="py-3 hover:underline">{{ $label }}</a>
+                @endforeach
+            </div>
+        </nav>
+        <div class="mx-auto max-w-6xl px-5 py-9 sm:px-8 sm:py-12"><p class="text-sm font-semibold uppercase tracking-widest text-teal-200">SakuStok H2H</p><h1 class="mt-2 text-4xl font-bold tracking-tight">{{ $title }}</h1></div>
+    </header>
+    <main class="mx-auto min-h-[40vh] max-w-6xl space-y-8 px-5 py-12 sm:px-8">
+        @switch($page)
+            @case('produk')
+                <x-company-products :services="$services" />
+                @foreach ($catalog as $key => $items)
+                    <section id="{{ $key }}" class="scroll-mt-6 rounded-2xl border border-indigo-100 bg-white p-5 sm:p-7">
+                        <h2 class="text-xl font-bold">{{ $services[$key === 'ppob' ? 'listrik' : $key][0] ?? ucfirst($key) }}</h2>
+                        <p class="my-3 text-sm text-slate-600">{{ $demo ? 'Katalog simulasi. ' : '' }}Harga tersedia di panel member.</p>
+                        <div class="divide-y">
+                            @foreach ($items as $item)
+                                <a class="flex flex-wrap items-center justify-between gap-3 py-4 text-sm hover:text-indigo-700" href="{{ route('dashboard', ['sku' => $item->sku]) }}#pesan">
+                                    <strong>{{ $item->brand }} · {{ $item->name }}</strong>
+                                    <span class="font-semibold text-indigo-800">{{ auth()->check() ? 'Pilih produk' : 'Masuk untuk pesan' }}</span>
+                                </a>
+                            @endforeach
+                        </div>
+                    </section>
+                @endforeach
+                @break
+            @case('kontak')
+                <x-company-contact :company="$company" />
+                @break
+            @case('faq')
+                <x-company-faq :minimum="$minimum" />
+                @break
+            @case('testimoni')
+                <x-company-testimonials :testimonials="$testimonials" />
+                @break
+            @case('tentang')
+                <div class="grid items-center gap-10 md:grid-cols-[1.25fr_1fr]">
+                    <article class="space-y-5 text-lg leading-8 text-slate-700">
+                        <h2 class="text-3xl font-bold leading-tight text-slate-950">Satu akun untuk berjualan dari konter maupun toko online</h2>
+                        <p>SakuStok membantu reseller melayani pembelian pulsa dan top up game. Pemilik konter bisa memasukkan pesanan lewat panel, sedangkan pengelola toko online dapat menghubungkan sistem mereka melalui API H2H.</p>
+                        <p>Kedua jalur menggunakan katalog dan saldo yang sama. Setiap pesanan memiliki nomor referensi untuk memeriksa status dan mencocokkan perubahan saldo.</p>
+                        <div class="flex flex-wrap gap-3"><x-portal-action :href="route('company.page', 'produk')" icon="panel">Daftar layanan</x-portal-action><x-portal-action :href="route('company.page', 'kontak')" icon="panduan" tone="putih">Kontak admin</x-portal-action></div>
+                    </article>
+                    <x-phone-preview :services="$services" />
+                </div>
+                @break
+            @case('ketentuan')
+                <article class="mx-auto max-w-3xl space-y-5 leading-7">
+                    <h2 class="text-xl font-bold">Akun dan akses</h2><p>Gunakan email yang dapat Anda akses dan verifikasi sebelum melakukan transaksi. Simpan kata sandi dan kunci API secara rahasia. Jika akses diduga disalahgunakan, perbarui kredensial dan hubungi admin.</p>
+                    <h2 class="text-xl font-bold">Pembelian dan saldo</h2><p>Periksa produk, harga, ID tujuan, dan zona sebelum konfirmasi. Saldo dipotong saat pesanan diterima. Saldo dikembalikan otomatis jika pesanan dipastikan gagal. Status tertunda bukan kegagalan. Gunakan referensi yang sama untuk pengecekan ulang.</p>
+                    <h2 class="text-xl font-bold">Deposit dan pengaduan</h2><p>Periksa biaya serta masa berlaku pembayaran. Pembayaran setelah kedaluwarsa memerlukan pemeriksaan admin. Sertakan referensi melalui <a href="{{ route('company.page', 'kontak') }}" class="font-bold text-indigo-700 underline">formulir kontak</a>.</p>
+                </article>
+                @break
+            @case('privasi')
+                <article class="mx-auto max-w-3xl space-y-5 leading-7">
+                    <h2 class="text-xl font-bold">Data yang digunakan</h2><p>Nama dan email digunakan untuk akun serta komunikasi. Tujuan pesanan, referensi, riwayat saldo, serta log akses digunakan untuk memproses transaksi dan memeriksa masalah. Data yang diperlukan untuk pemenuhan pesanan dan pembayaran diteruskan kepada penyedia terkait.</p>
+                    <h2 class="text-xl font-bold">Pesan dan publikasi</h2><p>Pesan kontak disimpan untuk ditinjau admin. Alamat newsletter disimpan saat Anda mendaftar. Testimoni hanya ditampilkan setelah persetujuan Anda dan peninjauan admin.</p>
+                    <p>Untuk berhenti berlangganan, meminta koreksi data, atau menarik testimoni, kirim permintaan melalui <a class="font-bold text-indigo-700 underline" href="{{ route('company.page', 'kontak') }}">Kontak Admin</a>.</p>
+                </article>
+        @endswitch
+    </main>
+    <x-company-footer />
+</body>
+</html>

@@ -6,6 +6,7 @@ use App\Models\BalanceMutation;
 use App\Models\Deposit;
 use App\Models\Transaction;
 use App\Models\User;
+use App\Services\AdminOperations;
 use App\Services\CatalogService;
 use App\Services\TradingMode;
 use App\Services\WalletService;
@@ -22,6 +23,7 @@ class MemberPanel
 
         return [
             'mode' => TradingMode::current(),
+            'minimum' => app(AdminOperations::class)->settings()['min_deposit'],
             'balance' => $wallet->amount($user->id),
             'products' => $products,
             'initialBrand' => $initialBrand,

@@ -1,0 +1,182 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Balance;
+use App\Models\Category;
+use App\Models\Product;
+use App\Models\Transaction;
+use App\Models\User;
+use App\Services\AdminCatalog;
+use App\Services\AdminReconciliationService;
+use App\Services\TransactionProcessor;
+use App\Services\TransactionService;
+use App\Services\WalletService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Str;
+use Tests\TestCase;
+
+class AdminPanelTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private User $admin;
+
+    private User $member;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Http::preventStrayRequests();
+        Queue::fake();
+        $this->seed();
+        $this->admin = User::factory()->create(['role' => 'admin']);
+        $this->member = User::factory()->create(['role' => 'member']);
+    }
+
+    private function order(): Transaction
+    {
+        app(WalletService::class)->creditDeposit($this->member->id, 1, 30000);
+
+        return app(TransactionService::class)->create($this->member, ['sku' => 'FF70', 'ref_id' => 'ADMIN-1', 'destination' => '0012345']);
+    }
+
+    public function test_all_screens_are_restricted_and_render_including_attempt_details(): void
+    {
+        $order = $this->order();
+        app(TransactionProcessor::class)->process($order->id);
+        $product = Product::where('sku', 'FF70')->firstOrFail();
+        $this->get('/admin')->assertRedirect(route('login'));
+        $this->actingAs(User::factory()->create(['role' => 'admin', 'status' => 'frozen']))->get('/admin')->assertForbidden();
+        $this->actingAs(User::factory()->unverified()->create(['role' => 'admin']))->get('/admin')->assertRedirect(route('verification.notice'));
+        foreach (['', '/member', '/member/'.$this->member->id, '/transaksi', '/transaksi/'.$order->id, '/deposit', '/produk', '/produk/baru', '/produk/'.$product->id, '/rekonsiliasi', '/pengaturan', '/company', '/audit'] as $path) {
+            $this->actingAs($this->member)->get('/admin'.$path)->assertForbidden()->assertDontSee('@demo');
+            $this->actingAs($this->admin)->get('/admin'.$path)->assertOk()->assertSee('Operasional');
+        }
+        $this->get('/admin/transaksi/'.$order->id)->assertSee('@demo');
+        $this->post('/admin/saldo')->assertSessionHas('notice');
+        $this->get('/admin')->assertSee('Rp1.234.567');
+        Http::assertNothingSent();
+    }
+
+    public function test_balance_adjustments_require_password_reason_and_unique_request(): void
+    {
+        $url = '/admin/member/'.$this->member->id;
+        $input = ['action' => 'adjust', 'amount' => 10000, 'reason' => 'Koreksi transfer', 'request_id' => (string) Str::uuid(), 'password' => 'password'];
+        $this->actingAs($this->member)->post($url, $input)->assertForbidden();
+        $this->actingAs($this->admin)->post($url, [...$input, 'password' => 'wrong'])->assertSessionHasErrors('password');
+        $this->post($url, [...$input, 'reason' => ' '])->assertSessionHasErrors('reason');
+        $this->post($url, $input)->assertSessionHas('notice');
+        $this->post($url, $input)->assertSessionHasErrors('h2h');
+        $this->post($url, [...$input, 'request_id' => (string) Str::uuid(), 'amount' => -11000])->assertSessionHasErrors('h2h');
+        $this->assertDatabaseHas('balances', ['amount' => 10000]);
+        $this->assertDatabaseCount('balance_mutations', 1);
+        $this->assertDatabaseCount('audit_logs', 1);
+        $this->get('/admin/audit')->assertSee('Koreksi transfer')->assertDontSee('password');
+    }
+
+    public function test_freeze_and_settings_affect_member_operations(): void
+    {
+        $url = '/admin/member/'.$this->member->id;
+        $input = ['action' => 'freeze', 'reason' => 'Investigasi laporan', 'password' => 'password'];
+        $this->actingAs($this->admin)->post($url, $input)->assertSessionHas('notice');
+        $this->assertTrue($this->member->refresh()->isFrozen());
+        $this->post($url, [...$input, 'action' => 'unfreeze'])->assertSessionHas('notice');
+        $this->assertFalse($this->member->refresh()->isFrozen());
+        $this->post('/admin/pengaturan', ['min_deposit' => 30000, 'default_margin' => 800, 'password' => 'password', 'trading_mode' => 'live'])->assertSessionHas('notice');
+        $this->assertDatabaseMissing('settings', ['key' => 'trading_mode', 'value' => 'live']);
+        $this->actingAs($this->member)->post('/deposit', ['method' => 'QRIS', 'amount' => 20000])->assertSessionHasErrors('amount');
+        $this->get('/faq')->assertSee('Rp30.000');
+    }
+
+    public function test_refund_repairs_only_missing_failed_entry_without_modifying_status(): void
+    {
+        $order = $this->order();
+        $url = '/admin/transaksi/'.$order->id;
+        $input = ['action' => 'refund', 'reason' => 'Perbaikan mutasi lama', 'password' => 'password'];
+        $this->actingAs($this->admin)->post($url, $input)->assertSessionHasErrors('h2h');
+        $this->assertSame('pending', $order->refresh()->status);
+        $this->post($url, ['action' => 'flag', 'reason' => 'Cek koneksi'])->assertSessionHas('notice');
+        $this->assertTrue($order->refresh()->needs_review);
+        $order->update(['status' => 'failed']);
+        $this->post($url, $input)->assertSessionHas('notice');
+        $this->post($url, $input)->assertSessionHasErrors('h2h');
+        $this->assertSame('failed', $order->refresh()->status);
+        $this->assertSame(30000, Balance::firstOrFail()->amount);
+        $this->assertDatabaseCount('balance_mutations', 3);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'transaction.refund']);
+    }
+
+    public function test_catalog_creation_and_seller_constraints(): void
+    {
+        $this->actingAs($this->admin)->post('/admin/kategori', ['slug' => 'gim', 'type' => 'game', 'name' => 'Gim'])->assertSessionHas('notice');
+        $input = ['category_id' => Category::where('slug', 'gim')->value('id'), 'brand' => 'Uji', 'name' => 'Paket 1', 'needs_zone' => 0, 'status' => 'inactive', 'min_margin' => 500, 'price' => 10500, 'locked' => 1];
+        $this->post('/admin/produk', ['sku' => 'P001', ...$input])->assertSessionHas('notice');
+        $product = Product::where('sku', 'P001')->firstOrFail();
+        $path = '/admin/produk/'.$product->id;
+        $this->post($path, [...$input, 'status' => 'active'])->assertSessionHasErrors('h2h');
+        $seller = ['cost' => 10000, 'priority' => 1, 'seller_name' => 'Uji', 'is_active' => 1, 'is_blocked' => 0, 'password' => 'password'];
+        $this->post($path.'/seller', [...$seller, 'buyer_sku_code' => 'UJI001'])->assertSessionHas('notice');
+        $this->post($path, [...$input, 'status' => 'active', 'price' => 10499])->assertSessionHasErrors('h2h');
+        $this->post($path, [...$input, 'status' => 'active'])->assertSessionHas('notice');
+        $id = $product->sellers()->firstOrFail()->id;
+        $this->post($path.'/seller/'.$id, [...$seller, 'is_blocked' => 1])->assertSessionHas('notice');
+        $this->assertSame('inactive', $product->refresh()->status);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'seller.saved']);
+    }
+
+    public function test_seller_priority_restoration_records_before_and_after_and_never_changes_margin(): void
+    {
+        $product = Product::where('sku', 'ML86')->firstOrFail();
+        $first = $product->sellers()->firstOrFail();
+        $first->update(['priority' => 1]);
+        $second = $product->sellers()->create([
+            'supplier' => 'mock', 'buyer_sku_code' => 'RESTORE-SECOND', 'seller_name' => 'Demo Cadangan',
+            'cost' => 8000, 'priority' => 2, 'is_active' => false, 'is_blocked' => true,
+        ]);
+        $margin = $product->price->min_margin;
+        $catalog = app(AdminCatalog::class);
+        $catalog->seller($this->admin, $product, [
+            'cost' => $first->cost, 'priority' => 3, 'seller_name' => 'Demo lokal', 'is_active' => 1, 'is_blocked' => 0,
+        ], $first);
+        $this->assertDatabaseHas('seller_order_logs', ['product_id' => $product->id, 'supplier_product_id' => $first->id]);
+        $log = DB::table('seller_order_logs')->where('supplier_product_id', $first->id)->orderByDesc('id')->first();
+        $this->assertSame([1, 2], array_values(json_decode($log->before, true)));
+        $this->assertSame([3, 2], array_values(json_decode($log->after, true)));
+        $this->assertSame(3, $first->fresh()->priority);
+        $url = '/admin/produk/'.$product->id.'/seller/restore';
+        $input = ['log' => $log->id, 'reason' => 'Pulihkan konfigurasi', 'request_id' => (string) Str::uuid(), 'password' => 'password'];
+        $this->actingAs($this->admin)->post($url, [...$input, 'password' => 'salah'])->assertSessionHasErrors('password');
+        $this->get('/admin/produk/'.$product->id)->assertOk()->assertSee('Pulihkan prioritas');
+        $this->post($url, $input)->assertSessionHas('notice');
+        $this->assertDatabaseHas('audit_logs', ['action' => 'seller.priority.restored', 'request_id' => $input['request_id']]);
+        $this->post($url, $input)->assertSessionHasErrors('h2h');
+        $this->assertSame(1, $first->fresh()->priority);
+        $this->assertSame($first->cost, $first->fresh()->cost);
+        $this->assertTrue($second->refresh()->is_blocked);
+        $this->assertSame($margin, $product->price()->firstOrFail()->min_margin);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'seller.priority.restored']);
+        $this->assertCount(2, DB::table('seller_order_logs')->where('supplier_product_id', $first->id)->get());
+    }
+
+    public function test_reconciliation_and_moderation(): void
+    {
+        $order = $this->order();
+        app(TransactionProcessor::class)->process($order->id);
+        $day = now('Asia/Jakarta')->toDateString();
+        $this->actingAs($this->admin)->post('/admin/rekonsiliasi', ['day' => $day, 'reported' => 9001])->assertSessionHas('notice');
+        app(AdminReconciliationService::class)->record($day);
+        $this->assertDatabaseHas('reconciliations', ['day' => $day, 'expected' => 9000, 'reported' => 9001]);
+        $this->get('/admin/rekonsiliasi')->assertOk()->assertSee('Selisih Rp-1');
+        $this->post('/admin/company', ['address' => 'Alamat contoh', 'hotline' => null, 'support_email' => 'help@example.test'])->assertSessionHas('notice');
+        $this->get('/kontak')->assertSee('help@example.test');
+        $this->actingAs($this->member)->post('/testimoni', ['display_name' => 'Uji', 'quote' => 'Ulasan moderasi', 'consent' => '1']);
+        $this->get('/testimoni')->assertDontSee('Ulasan moderasi');
+        $this->actingAs($this->admin)->get('/admin/company')->assertOk()->assertSee('Ulasan moderasi');
+        $this->post('/admin/company/publish/1')->assertSessionHas('notice');
+        $this->get('/testimoni')->assertSee('Ulasan moderasi');
+    }
+}

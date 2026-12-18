@@ -1,0 +1,31 @@
+<x-admin.layout :title="$product?->sku ?? 'Tambah produk'">
+    <x-admin.card title="Katalog dan harga jual">
+        <p class="text-sm text-slate-600">Buat produk nonaktif, tambahkan kode seller dan margin, lalu aktifkan setelah pemetaan tersedia. Kunci SKU untuk mempertahankan harga dan status selama sinkronisasi pemasok.</p>
+        <form method="POST" action="{{ route('admin.products.save', $product ? [$product] : []) }}" class="grid items-end gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            @csrf
+            @unless ($product)<x-admin.field name="sku" label="SKU internal" :value="old('sku')" maxlength="64" />@endunless
+            <x-admin.field name="name" label="Nama produk" :value="old('name', $product?->name)" />
+            <x-admin.field name="brand" label="Merek" :value="old('brand', $product?->brand)" />
+            <x-admin.field name="category_id" label="Kategori" :options="$categories->pluck('name', 'id')->all()" :value="old('category_id', $product?->category_id)" />
+            <x-admin.field name="needs_zone" label="Zona tujuan" :options="[0 => 'Tidak perlu', 1 => 'Wajib']" :value="(int) $product?->needs_zone" />
+            <x-admin.field name="price" type="number" label="Harga jual (Rp)" :value="old('price', $product?->price?->price)" min="1" />
+            <x-admin.field name="min_margin" type="number" label="Margin minimum (Rp)" :value="old('min_margin', $product?->price?->min_margin ?? $margin)" min="0" />
+            <x-admin.field name="status" label="Status" :options="$product ? ['inactive' => 'Nonaktif', 'active' => 'Aktif', 'disturbed' => 'Gangguan'] : ['inactive' => 'Nonaktif']" :value="$product?->status" />
+            <x-admin.field name="locked" label="Kunci SKU" :options="[1 => 'Kunci manual', 0 => 'Ikuti sinkronisasi']" :value="(int) ($product?->locked ?? true)" />
+            <x-admin.button>Simpan produk</x-admin.button>
+        </form>
+    </x-admin.card>
+    @if ($product)
+        <x-admin.card title="Seller dan prioritas pemrosesan">
+            <p class="text-sm text-slate-600">Urutan terpilih: prioritas terkecil lebih dulu, kemudian modal terendah. Seller yang melampaui batas margin, sedang diblokir, atau tidak aktif tak akan dipilih.</p>
+            @foreach ($product->sellers as $seller)
+                <details class="border-t py-3">
+                    <summary class="cursor-pointer list-none break-all text-sm font-semibold text-indigo-800">{{ $seller->priority }} · {{ $seller->seller_name ?? $seller->supplier }} · {{ $seller->buyer_sku_code }} · Modal Rp{{ number_format($seller->cost, 0, ',', '.') }} · {{ $seller->is_blocked ? 'Diblokir' : ($seller->is_active ? 'Aktif' : 'Tidak aktif') }}</summary>
+                    <x-admin.seller :product="$product" :seller="$seller" />
+                </details>
+            @endforeach
+            <details class="border-t py-4"><summary class="cursor-pointer font-bold text-indigo-800">Tambah seller</summary><x-admin.seller :product="$product" /></details>
+        </x-admin.card>
+        <x-admin.card><x-admin.seller-logs :product="$product" :logs="$sellerLogs" /></x-admin.card>
+    @endif
+</x-admin.layout>

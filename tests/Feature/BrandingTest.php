@@ -10,6 +10,31 @@ class BrandingTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_account_actions_still_submit_forms_and_balance_shortcut_remains_a_link(): void
+    {
+        foreach (['login' => 'masuk', 'register' => 'daftar'] as $page => $icon) {
+            $this->get(route($page))->assertOk()->assertSeeInOrder([
+                '<form method="POST" action="'.route($page).'"',
+                'name="_token"',
+                '<button type="submit"',
+                "services/tombol/ikon-{$icon}.svg",
+                '</button>',
+                '</form>',
+            ], false);
+        }
+
+        $this->actingAs(User::factory()->create())->get(route('dashboard'))->assertOk()
+            ->assertSeeInOrder([
+                '<a href="#deposit"',
+                'services/tombol/ikon-saldo.svg',
+                '</a>',
+                '<form method="POST" action="'.route('deposits.store').'"',
+                '<button type="submit"',
+                'services/tombol/ikon-saldo.svg',
+                '</button>',
+            ], false);
+    }
+
     public function test_public_pages_and_member_panel_reference_the_brand_assets(): void
     {
         $this->get('/')->assertOk()->assertSee('images/sakustok/sakustok-icon.svg');

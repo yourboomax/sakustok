@@ -15,6 +15,13 @@ class DigiflazzDriver implements SupplierDriver
         ]);
     }
 
+    public function balance(): ?int
+    {
+        $amount = $this->post('cek-saldo', 'depo', ['cmd' => 'deposit'])['deposit'] ?? null;
+
+        return is_int($amount) && $amount >= 0 ? $amount : null;
+    }
+
     public function pricelist(): array
     {
         return $this->post('price-list', 'pricelist', ['cmd' => 'prepaid']);

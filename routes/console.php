@@ -1,5 +1,6 @@
 <?php
 
+use App\Services\AdminReconciliationService;
 use App\Services\CatalogService;
 use App\Services\Deposits\DepositService;
 use App\Services\Suppliers\SupplierDriver;
@@ -11,6 +12,9 @@ Artisan::command('h2h:sync', function (CatalogService $catalog, SupplierDriver $
     $catalog->sync($driver);
     $this->info('Harga produk yang dipetakan telah diperbarui.');
 });
+
+Schedule::call(fn () => app(AdminReconciliationService::class)->record(now('Asia/Jakarta')->subDay()->toDateString()))
+    ->name('h2h:reconcile')->timezone('Asia/Jakarta')->dailyAt('00:20')->withoutOverlapping();
 
 Schedule::call(fn () => app(TransactionProcessor::class)->poll())->name('h2h:poll')->everyMinute()->withoutOverlapping(5);
 Schedule::call(fn () => app(DepositService::class)->expire())->name('h2h:expire')->everyMinute()->withoutOverlapping(5);

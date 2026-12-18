@@ -1,0 +1,102 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\User;
+use App\Services\Suppliers\SupplierDriver;
+use Illuminate\Support\Facades\DB;
+
+class AdminOperations
+{
+    public function member(User $actor, User $member, array $input): void
+    {
+        abort_unless($actor->isAdmin() && $member->role === 'member', 403);
+        if ($input['action'] === 'adjust') {
+            app(WalletService::class)->adjust($actor, $member, (int) $input['amount'], $input['reason'], $input['request_id']);
+
+            return;
+        }
+        DB::transaction(function () use ($actor, $member, $input) {
+            $member = User::where('role', 'member')->lockForUpdate()->findOrFail($member->id);
+            $before = $member->only('status');
+            $member->status = $input['action'] === 'freeze' ? 'frozen' : 'active';
+            $member->save();
+            AdminAudit::record($actor, 'member.'.$input['action'], 'user', $member->id, $before, [
+                'status' => $member->status, 'reason' => $input['reason'],
+            ]);
+        });
+    }
+
+    public function settings(): array
+    {
+        $values = DB::table('settings')->whereIn('key', ['min_deposit', 'default_margin'])->pluck('value', 'key');
+
+        return [
+            'min_deposit' => (int) ($values['min_deposit'] ?? config('h2h.tripay.minimum')),
+            'default_margin' => (int) ($values['default_margin'] ?? 500),
+        ];
+    }
+
+    public function configure(User $actor, array $values): void
+    {
+        DB::transaction(function () use ($actor, $values) {
+            $before = $this->settings();
+            foreach (array_keys($before) as $key) {
+                DB::table('settings')->updateOrInsert(['key' => $key], ['value' => (string) $values[$key]]);
+            }
+            AdminAudit::record($actor, 'settings.updated', 'settings', 0, $before, $this->settings());
+        });
+    }
+
+    public function company(User $actor, array $input): void
+    {
+        DB::transaction(function () use ($actor, $input) {
+            $keys = ['address', 'hotline', 'support_email'];
+            $before = DB::table('settings')->whereIn('key', $keys)->pluck('value', 'key')->all();
+            $after = [];
+            foreach ($keys as $key) {
+                if (filled($input[$key] ?? null)) {
+                    $after[$key] = $input[$key];
+                    DB::table('settings')->updateOrInsert(['key' => $key], ['value' => $input[$key]]);
+                } else {
+                    DB::table('settings')->where('key', $key)->delete();
+                }
+            }
+            AdminAudit::record($actor, 'company.updated', 'settings', 0, $before, $after);
+        });
+    }
+
+    public function moderate(User $actor, string $action, int $id): void
+    {
+        DB::transaction(function () use ($actor, $action, $id) {
+            [$table, $values] = match ($action) {
+                'handled' => ['contact_messages', ['handled_at' => now()]],
+                'publish', 'hide' => ['testimonials', ['published' => $action === 'publish']],
+                'unsubscribe' => ['newsletter_subscribers', []],
+            };
+            $query = DB::table($table)->where('id', $id);
+            $record = $query->lockForUpdate()->first();
+            abort_unless($record, 404);
+            if ($action === 'unsubscribe') {
+                $query->delete();
+            } else {
+                $query->update([...$values, 'updated_at' => now()]);
+            }
+            AdminAudit::record($actor, 'company.'.$action, $table, $id, array_intersect_key((array) $record, $values), $values);
+        });
+    }
+
+    public function refresh(User $actor, SupplierDriver $driver): void
+    {
+        $mode = TradingMode::guard();
+        $balance = $driver->balance();
+        if ($balance === null) {
+            throw new H2hException('99', 'Saldo tidak dapat diverifikasi. Nilai terakhir tidak berubah.', 503);
+        }
+        DB::transaction(function () use ($actor, $balance, $mode) {
+            $snapshot = ['amount' => $balance, 'as_of' => now('Asia/Jakarta')->format('d/m/Y H:i'), 'environment' => $mode];
+            DB::table('settings')->updateOrInsert(['key' => 'supplier_balance'], ['value' => json_encode($snapshot, JSON_THROW_ON_ERROR)]);
+            AdminAudit::record($actor, 'supplier.balance', 'supplier', 0, [], $snapshot);
+        });
+    }
+}

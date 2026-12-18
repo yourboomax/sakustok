@@ -1,5 +1,5 @@
-<x-guest-layout>
-    <h1 class="mb-5 text-2xl font-bold">Masuk ke panel</h1>
+<x-guest-layout title="Masuk ke panel">
+    <h1 class="mb-5 text-2xl font-bold tracking-tight">Masuk ke panel</h1>
     <x-auth-session-status class="mb-4" :status="session('status')" />
     <form method="POST" action="{{ route('login') }}" class="space-y-4">
         @csrf
@@ -15,7 +15,7 @@
             <label class="flex items-center gap-2"><input type="checkbox" name="remember" class="rounded text-indigo-700">Ingat saya</label>
             <a class="py-2 font-semibold text-indigo-700 hover:underline" href="{{ route('password.request') }}">Lupa kata sandi?</a>
         </div>
-        <button type="submit" class="min-h-12 w-full rounded-xl bg-indigo-700 font-bold text-white hover:bg-indigo-800">Masuk</button>
+        <x-portal-action icon="masuk" class="w-full">Masuk</x-portal-action>
     </form>
     <p class="mt-5 text-center text-sm">Belum punya akun? <a class="font-bold text-indigo-700 hover:underline" href="{{ route('register') }}">Daftar gratis</a></p>
 </x-guest-layout>

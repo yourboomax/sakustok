@@ -8,5 +8,10 @@ class Deposit extends Model
 {
     protected $guarded = ['id'];
 
+    public function user()
+    {
+        return $this->belongsTo(User::class);
+    }
+
     protected $casts = ['amount' => 'integer', 'fee' => 'integer', 'expired_at' => 'datetime', 'paid_at' => 'datetime', 'needs_review' => 'boolean'];
 }

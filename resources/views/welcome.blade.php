@@ -23,7 +23,7 @@
                     </svg>
                 </button>
                 <div id="menu" class="absolute inset-x-5 top-[72px] hidden flex-col rounded-2xl bg-white p-5 font-semibold text-slate-900 shadow-xl lg:static lg:flex lg:flex-row lg:items-center lg:gap-6 lg:bg-transparent lg:p-0 lg:text-white lg:shadow-none" :class="{ hidden: !open, flex: open }" @click="open = false">
-                    @foreach (['#tentang' => 'Tentang', '#layanan' => 'Produk', '#faq' => 'FAQ', route('docs') => 'API H2H'] as $url => $label)
+                    @foreach ([route('home') => 'Beranda', route('company.page', 'tentang') => 'Tentang', '#faq' => 'FAQ', '#layanan' => 'Produk', '#kontak' => 'Kontak', route('docs') => 'API H2H'] as $url => $label)
                         <a class="py-3 hover:underline hover:underline-offset-8" href="{{ $url }}">{{ $label }}</a>
                     @endforeach
                     @auth
@@ -69,34 +69,13 @@
                         <span class="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-[#e5e9fb] font-bold text-[#39369c] shadow-[inset_0_-3px_0_#cad4f2]">{{ $number }}</span>
                         <div>
                             <a class="inline-flex items-center gap-2 pb-1 text-lg font-bold hover:text-indigo-700" href="{{ $link }}">
-                                {{ $title }} <img src="{{ asset('images/sakustok/services/tombol/ikon-lanjut.svg') }}" width="18" height="18" alt="">
+                                {{ $title }}
                             </a>
                             <p class="leading-6 text-slate-600">{{ $text }}</p>
                         </div>
                     </li>
                 @endforeach
             </ol>
-        </section>
-        <section id="layanan" class="scroll-mt-6 rounded-3xl px-3 py-8 sm:p-9">
-            <h2 class="text-center text-2xl font-bold tracking-tight sm:text-3xl">Produk dan layanan</h2>
-            <div class="mt-7 grid grid-cols-2 gap-3 sm:grid-cols-4">
-                @foreach ($services as $key => [$name, $description, $url])
-                    <article @class(['relative flex flex-col items-center rounded-2xl border border-indigo-100 px-2 py-5 text-center', 'portal-service bg-white' => $url, 'bg-white/50' => !$url])>
-                        @if ($url)
-                            <img src="{{ asset('images/sakustok/services/tombol/ikon-lanjut.svg') }}" width="16" height="16" alt="" class="absolute right-3 top-3 -rotate-45">
-                        @endif
-                        <x-category-icon :type="$key" />
-                        <h3 class="mt-3 font-bold">
-                            @if ($url)
-                                <a href="{{ $url }}" class="after:absolute after:inset-0 after:rounded-2xl hover:text-indigo-700">{{ $name }}</a>
-                            @else
-                                {{ $name }}
-                            @endif
-                        </h3>
-                        <p class="mt-1 text-sm text-slate-600">{{ $url ? $description : 'Segera hadir' }}</p>
-                    </article>
-                @endforeach
-            </div>
         </section>
         <section>
             <h2 class="text-center text-2xl font-bold tracking-tight sm:text-3xl">Mengapa memilih SakuStok?</h2>
@@ -110,13 +89,11 @@
             <div><h2 class="text-2xl font-bold tracking-tight">Sudah punya toko sendiri?</h2><p class="mt-2 text-slate-200">Kirim pesanan lewat API dan terima hasilnya melalui webhook.</p></div>
             <x-portal-action :href="route('docs')" icon="panduan">Baca panduan API</x-portal-action>
         </section>
-        <section id="faq" class="mx-auto max-w-3xl scroll-mt-8">
-            <h2 class="mb-6 text-center text-2xl font-bold tracking-tight sm:text-3xl">Pertanyaan umum</h2>
-            @foreach (['Apakah saya harus punya website?' => 'Tidak. Anda bisa bertransaksi langsung dari browser melalui panel member.', 'Berapa minimal isi saldo?' => 'Mulai dari Rp'.number_format(config('h2h.tripay.minimum'), 0, ',', '.').'. Biaya pembayaran bergantung pada metode yang Anda pilih.', 'Apa yang harus saya lakukan jika pesanan masih diproses?' => 'Cek riwayat terlebih dahulu. Jangan mengirim ulang dengan referensi baru karena dapat membuat pesanan kedua.', 'Bagaimana jika pesanan gagal?' => 'Saldo otomatis dikembalikan setelah status pesanan dipastikan gagal. Pengembalian tercatat di mutasi saldo.'] as $question => $answer)
-                <details class="group border-b border-slate-200"><summary class="flex cursor-pointer list-none items-center justify-between gap-4 py-5 font-semibold">{{ $question }}<span aria-hidden="true" class="text-xl text-indigo-700 group-open:rotate-45">+</span></summary><p class="pb-5 leading-7 text-slate-600">{{ $answer }}</p></details>
-            @endforeach
-        </section>
+        <x-company-faq :minimum="$minimum" />
+        <x-company-testimonials :testimonials="$testimonials" />
+        <x-company-products :services="$services" />
+        <x-company-contact :company="$company" />
     </main>
-    <footer class="border-t border-slate-200 bg-slate-50"><div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-6 py-8 text-sm text-slate-600"><x-application-logo class="h-auto w-44" /><span>© {{ now()->year }} SakuStok H2H</span><a class="font-semibold text-indigo-700" href="{{ route('docs') }}">Dokumentasi API</a></div></footer>
+    <x-company-footer />
 </body>
 </html>

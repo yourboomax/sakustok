@@ -22,21 +22,21 @@ class MockDriver implements SupplierDriver
             default => ['Sukses', '00'],
         };
 
-        return [
-            ...$request, 'status' => $status, 'rc' => $code, 'price' => $request['max_price'],
-            'sn' => 'DEMO-'.substr($request['ref_id'], -10), 'tele' => '@demo', 'wa' => '0800000000',
-        ];
+        return [...$request, 'status' => $status, 'rc' => $code, 'price' => $request['max_price'], 'sn' => 'DEMO-'.substr($request['ref_id'], -10), 'tele' => '@demo', 'wa' => '0800000000'];
     }
 
     public function pricelist(): array
     {
-        return array_map(fn ($item) => [
-            ...$item, 'buyer_product_status' => true, 'seller_product_status' => true, 'unlimited_stock' => true,
-        ], [
+        return array_map(fn ($item) => [...$item, 'buyer_product_status' => true, 'seller_product_status' => true, 'unlimited_stock' => true], [
             ['buyer_sku_code' => 'DEMO-ML86', 'price' => 19000],
             ['buyer_sku_code' => 'DEMO-ML172', 'price' => 38000],
             ['buyer_sku_code' => 'DEMO-FF70', 'price' => 9000],
             ['buyer_sku_code' => 'DEMO-TSEL10', 'price' => 10500],
         ]);
+    }
+
+    public function balance(): ?int
+    {
+        return 1234567;
     }
 }

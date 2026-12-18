@@ -18,7 +18,17 @@ class ProfileTest extends TestCase
             ->actingAs($user)
             ->get('/profile');
 
-        $response->assertOk();
+        $response->assertOk()->assertSee('Email terverifikasi')
+            ->assertSee('Simpan profil')->assertSee('Simpan kata sandi')
+            ->assertSee('Hapus akun')->assertDontSee('Kirim ulang tautan verifikasi');
+    }
+
+    public function test_unverified_profile_has_a_separate_verification_form(): void
+    {
+        $this->actingAs(User::factory()->unverified()->create())->get('/profile')
+            ->assertOk()->assertSee('Email belum terverifikasi')
+            ->assertSee('form="send-verification"', false)
+            ->assertSee('action="'.route('verification.send').'"', false);
     }
 
     public function test_profile_information_can_be_updated(): void

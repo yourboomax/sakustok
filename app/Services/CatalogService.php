@@ -81,7 +81,7 @@ class CatalogService
                 }
                 $best = $product->sellers->filter(fn ($seller) => $seller->is_active && ! $seller->is_blocked)
                     ->sortBy([['priority', 'asc'], ['cost', 'asc']])->first();
-                if ($best && $product->price) {
+                if (! $product->locked && $best && $product->price) {
                     $product->price->update(['price' => $best->cost + max(0, $product->price->min_margin)]);
                 }
                 if (! $product->locked && $product->status !== 'disturbed') {

@@ -1,0 +1,120 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\Category;
+use App\Models\Product;
+use App\Models\SupplierProduct;
+use App\Models\User;
+use Illuminate\Support\Facades\DB;
+
+class AdminCatalog
+{
+    public function category(User $admin, array $input, ?Category $category = null): void
+    {
+        DB::transaction(function () use ($admin, $input, $category) {
+            $category = $category ? Category::where('type', '!=', 'sandbox')->lockForUpdate()->findOrFail($category->id) : new Category;
+            $before = $category->getAttributes();
+            $category->fill($input)->save();
+            AdminAudit::record($admin, 'category.saved', 'category', $category->id, $before, $input);
+        });
+    }
+
+    public function product(User $admin, array $input, ?Product $product = null): Product
+    {
+        return DB::transaction(function () use ($admin, $input, $product) {
+            $mode = TradingMode::guard();
+            $product = $product ? Product::where('environment', $mode)->lockForUpdate()->findOrFail($product->id) : new Product(['environment' => $mode, 'sku' => $input['sku']]);
+            $product->load(['price', 'sellers']);
+            $before = $product->toArray();
+            $price = (int) $input['price'];
+            $margin = (int) $input['min_margin'];
+            if ($input['status'] === 'active' && ! $product->sellers->contains(
+                fn ($seller) => $seller->is_active && ! $seller->is_blocked && $seller->cost <= $price - $margin
+            )) {
+                throw new H2hException('22', 'Aktifkan setelah ada seller di bawah harga dan margin.');
+            }
+            $before['price'] = $product->price?->price;
+            $product->fill([
+                'category_id' => $input['category_id'], 'name' => $input['name'], 'brand' => $input['brand'],
+                'needs_zone' => $input['needs_zone'], 'status' => $input['status'], 'locked' => $input['locked'],
+            ])->save();
+            $product->price()->updateOrCreate(['tier' => 'public'], ['price' => $price, 'min_margin' => $margin]);
+            AdminAudit::record($admin, 'product.saved', 'product', $product->id, $before, $input);
+
+            return $product;
+        }, 3);
+    }
+
+    private function priorities(Product $product): array
+    {
+        return $product->sellers()->orderBy('id')->lockForUpdate()->pluck('priority', 'id')
+            ->map(fn ($priority) => (int) $priority)->all();
+    }
+
+    private function logPriority(User $actor, SupplierProduct $seller, array $before, array $after): void
+    {
+        DB::table('seller_order_logs')->insert([
+            'product_id' => $seller->product_id, 'supplier_product_id' => $seller->id, 'actor_id' => $actor->id,
+            'before' => json_encode($before, JSON_THROW_ON_ERROR),
+            'after' => json_encode($after, JSON_THROW_ON_ERROR),
+            'created_at' => now(),
+        ]);
+    }
+
+    public function restore(User $actor, Product $product, int $logId, string $reason, string $requestId): void
+    {
+        DB::transaction(function () use ($actor, $product, $logId, $reason, $requestId) {
+            $product = Product::where('environment', TradingMode::guard())->lockForUpdate()->findOrFail($product->id);
+            $log = DB::table('seller_order_logs')->where('id', $logId)->where('product_id', $product->id)->first();
+            abort_unless($log, 404);
+            $seller = $product->sellers()->lockForUpdate()->findOrFail($log->supplier_product_id);
+            abort_unless(User::lockForUpdate()->findOrFail($actor->id)->isAdmin(), 403);
+            if (DB::table('audit_logs')->where('request_id', $requestId)->exists()) {
+                throw new H2hException('24', 'Pemulihan sudah diproses. Muat ulang riwayat.', 409);
+            }
+            $target = json_decode($log->before, true, flags: JSON_THROW_ON_ERROR);
+            $expected = json_decode($log->after, true, flags: JSON_THROW_ON_ERROR);
+            $current = $this->priorities($product);
+            if ($expected != $current || ! isset($target[$seller->id]) || $current[$seller->id] === $target[$seller->id]) {
+                throw new H2hException('24', 'Urutan seller sudah berubah. Periksa riwayat terbaru.', 409);
+            }
+            $seller->update(['priority' => $target[$seller->id]]);
+            $result = $this->priorities($product);
+            $this->logPriority($actor, $seller, $current, $result);
+            AdminAudit::record($actor, 'seller.priority.restored', 'supplier_product', $seller->id,
+                ['priorities' => $current], ['priorities' => $result, 'log' => $logId, 'reason' => $reason], $requestId);
+        }, 3);
+    }
+
+    public function seller(User $admin, Product $product, array $input, ?SupplierProduct $seller = null): void
+    {
+        DB::transaction(function () use ($admin, $product, $input, $seller) {
+            $product = Product::where('environment', TradingMode::guard())->lockForUpdate()->findOrFail($product->id);
+            $seller = $seller ? $product->sellers()->lockForUpdate()->findOrFail($seller->id)
+                : $product->sellers()->make(['supplier' => config('h2h.driver'), 'buyer_sku_code' => $input['buyer_sku_code']]);
+            abort_if($product->sellers()->where('priority', $input['priority'])->where('id', '!=', $seller->id)->exists(), 422,
+                'Nomor prioritas sudah dipakai seller lain pada SKU ini.');
+            $priorities = $this->priorities($product);
+            $before = $seller->getAttributes();
+            $product->load('price');
+            $seller->fill($input)->save();
+            if ($product->status === 'active' && $seller->is_active && ! $seller->is_blocked) {
+                $margin = max(0, $product->price?->min_margin ?? 0);
+                if ($product->price && $product->price->price < $seller->cost + $margin) {
+                    throw new H2hException('22', 'Harga jual tidak mencakup modal seller dan margin minimum.');
+                }
+            }
+            $result = $this->priorities($product);
+            if ($priorities !== $result) {
+                $this->logPriority($admin, $seller, $priorities, $result);
+            }
+            $ceiling = $product->price ? $product->price->price - $product->price->min_margin : 0;
+            $before['product_status'] = $product->status;
+            if ($product->status === 'active' && ! $product->sellers()->available()->where('cost', '<=', $ceiling)->exists()) {
+                $product->update(['status' => 'inactive']);
+            }
+            AdminAudit::record($admin, 'seller.saved', 'supplier_product', $seller->id, $before, [...$input, 'product_status' => $product->status]);
+        }, 3);
+    }
+}

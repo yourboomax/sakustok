@@ -25,10 +25,16 @@ class MemberFlowTest extends TestCase
         $this->seed();
     }
 
+    public function test_public_catalog_shows_only_sellable_products_without_cost_or_price(): void
+    {
+        $this->get('/produk')->assertOk()->assertSee('86 Diamonds')->assertSee('Telkomsel')
+            ->assertDontSee('DEMO-ML86')->assertDontSee('19.500')->assertDontSee('TEST-SUCCESS');
+        \App\Models\Product::where('sku', 'ML86')->firstOrFail()->sellers()->update(['is_blocked' => true]);
+        $this->get('/produk')->assertDontSee('sku=ML86')->assertSee('sku=ML172');
+    }
+
     public function test_home_panel_deposit_purchase_and_api_settings(): void
     {
-        $this->get('/')->assertOk()->assertSee('Pusat reseller')->assertSee('services/game.svg')->assertDontSee('Rp19.500');
-        $this->get('/docs')->assertOk()->assertSee('TEST-SUCCESS');
         $this->get('/dashboard')->assertRedirect('/login');
         $user = User::factory()->create();
         $this->actingAs($user)->get('/dashboard?layanan=pulsa')->assertOk()->assertViewHas('initialBrand', 'Telkomsel');
@@ -39,9 +45,21 @@ class MemberFlowTest extends TestCase
         $this->get('/dashboard')->assertOk()->assertSee('Rp80.500')->assertSee('WEB-001');
         $this->get('/integrasi')->assertOk()->assertSee('Sandbox');
         $this->post('/integrasi', ['password' => 'password', 'mode' => 'production'])->assertSessionHasErrors('ip_whitelist');
-        $this->post('/integrasi', ['password' => 'password', 'mode' => 'sandbox'])->assertOk()->assertSee('Simpan secret sekarang');
-        $this->get('/integrasi')->assertOk()->assertDontSee(ApiCredential::firstOrFail()->secret);
+        $issued = $this->post('/integrasi', ['password' => 'password', 'mode' => 'sandbox'])
+            ->assertOk()->assertSee('Simpan secret sekarang')->assertSee('data-sensitive', false)
+            ->assertSee(ApiCredential::firstOrFail()->secret)->viewData('issued');
+        $this->get('/integrasi')->assertOk()->assertSee('Buat ulang API key Sandbox')
+            ->assertSee('Buat API key Produksi')->assertDontSee('data-sensitive', false)
+            ->assertDontSee($issued['key'])->assertDontSee($issued['secret']);
         Http::assertNothingSent();
+    }
+
+    public function test_verified_live_mode_rejects_demo_deposit_before_creating_it(): void
+    {
+        config(['h2h.driver' => 'digiflazz', 'h2h.testing' => false, 'h2h.tripay.live' => false]);
+        $this->actingAs(User::factory()->create())->post('/deposit', ['method' => 'QRIS', 'amount' => 50000])->assertSessionHasErrors('h2h');
+        Http::assertNothingSent();
+        $this->assertDatabaseCount('deposits', 0);
     }
 
     public function test_unverified_or_frozen_member_cannot_fund(): void
@@ -56,23 +74,13 @@ class MemberFlowTest extends TestCase
     {
         config(['h2h.tripay.private_key' => 'unit-test-secret']);
         $user = User::factory()->create();
-        $payload = [
-            'merchant_ref' => 'INV-A', 'reference' => 'REF-A', 'payment_method_code' => 'QRIS',
-            'total_amount' => 51000, 'fee_customer' => 1000, 'amount_received' => 50000,
-            'is_closed_payment' => 1, 'paid_at' => now()->timestamp, 'status' => 'PAID',
-        ];
-        $deposit = [
-            'user_id' => $user->id, 'merchant_ref' => 'INV-A', 'gateway_ref' => 'REF-A', 'method' => 'QRIS',
-            'environment' => TradingMode::guard(), 'amount' => 50000, 'fee' => 1000, 'expired_at' => now()->addMinute(),
-        ];
+        $payload = ['merchant_ref' => 'INV-A', 'reference' => 'REF-A', 'payment_method_code' => 'QRIS', 'total_amount' => 51000, 'fee_customer' => 1000, 'amount_received' => 50000, 'is_closed_payment' => 1, 'paid_at' => now()->timestamp, 'status' => 'PAID'];
+        $deposit = ['user_id' => $user->id, 'merchant_ref' => 'INV-A', 'gateway_ref' => 'REF-A', 'method' => 'QRIS', 'environment' => TradingMode::guard(), 'amount' => 50000, 'fee' => 1000, 'expired_at' => now()->addMinute()];
         Deposit::create($deposit);
         $send = function (array $data, bool $valid = true) {
             $body = json_encode($data);
 
-            return $this->call('POST', '/api/callbacks/tripay', [], [], [], [
-                'CONTENT_TYPE' => 'application/json', 'HTTP_X_CALLBACK_EVENT' => 'payment_status',
-                'HTTP_X_CALLBACK_SIGNATURE' => $valid ? hash_hmac('sha256', $body, 'unit-test-secret') : 'invalid',
-            ], $body);
+            return $this->call('POST', '/api/callbacks/tripay', [], [], [], ['CONTENT_TYPE' => 'application/json', 'HTTP_X_CALLBACK_EVENT' => 'payment_status', 'HTTP_X_CALLBACK_SIGNATURE' => $valid ? hash_hmac('sha256', $body, 'unit-test-secret') : 'invalid'], $body);
         };
         $send($payload, false)->assertForbidden();
         $send([...$payload, 'reference' => 'wrong'])->assertStatus(409);

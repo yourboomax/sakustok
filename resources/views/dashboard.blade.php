@@ -1,19 +1,19 @@
-<x-app-layout>
-    <div id="beranda" class="mx-auto max-w-6xl space-y-5 px-4 pb-28 pt-5 text-slate-900 sm:px-6 lg:pb-12">
-        <header class="portal-hero flex flex-wrap items-center justify-between gap-5 overflow-hidden rounded-3xl p-6 sm:p-8">
+<x-app-layout panel>
+    <div id="beranda" class="mx-auto max-w-6xl space-y-5 px-4 pb-28 pt-5 sm:px-6 lg:pb-12">
+        <header class="portal-hero flex flex-wrap items-center justify-between gap-5 overflow-hidden rounded-3xl p-5 shadow-lg shadow-indigo-950/10 sm:p-8">
             <div class="min-w-0 break-words">
                 <h1 class="text-xl font-bold">Halo, {{ auth()->user()->name }}</h1>
-                <p class="mt-5 text-sm text-indigo-100">Saldo tersedia</p>
-                <p class="mt-1 text-3xl font-bold tabular-nums">Rp{{ number_format($balance, 0, ',', '.') }}</p>
+                <p class="mt-5 text-sm font-medium text-teal-100">Saldo tersedia</p>
+                <p class="mt-1 text-3xl font-bold tabular-nums tracking-tight">Rp{{ number_format($balance, 0, ',', '.') }}</p>
             </div>
-            <div class="flex flex-wrap gap-3">
+            <div class="flex flex-wrap gap-2 sm:gap-3">
                 <x-portal-action href="#deposit" icon="saldo">Isi saldo</x-portal-action>
                 <x-portal-action href="#riwayat" icon="panel" tone="putih">Riwayat</x-portal-action>
             </div>
         </header>
-        <nav aria-label="Pintasan member" class="grid grid-cols-4 gap-2 rounded-2xl border border-slate-200 bg-white p-3 sm:grid-cols-8 sm:p-5">
+        <nav aria-label="Pintasan member" class="portal-shortcuts grid grid-cols-4 gap-2 rounded-2xl p-2 sm:grid-cols-8 sm:p-4">
             @foreach ([['game', 'Top up game', route('dashboard', ['layanan' => 'game']).'#pesan'], ['pulsa', 'Pulsa', route('dashboard', ['layanan' => 'pulsa']).'#pesan'], ['dompet', 'Deposit', '#deposit'], ['data', 'Harga', '#harga'], ['voucher', 'Mutasi', '#mutasi'], ['streaming', 'Riwayat', '#riwayat'], ['api', 'API H2H', route('credentials.index')], ['listrik', 'Panduan', route('docs')]] as [$icon, $label, $url])
-                <a href="{{ $url }}" class="flex flex-col items-center gap-2 rounded-xl py-3 text-center text-xs font-semibold hover:bg-indigo-50 sm:text-sm"><x-category-icon :type="$icon" :size="36" />{{ $label }}</a>
+                <a href="{{ $url }}" class="portal-service flex flex-col items-center gap-2 rounded-xl border border-indigo-100 bg-white py-3 text-center text-xs font-semibold hover:text-indigo-800 lg:text-sm"><x-category-icon :type="$icon" :size="36" />{{ $label }}</a>
             @endforeach
         </nav>
         @if ($mode !== 'live')
@@ -62,19 +62,21 @@
                             </div>
                         </fieldset>
                         <label class="flex items-start gap-3 text-sm text-slate-700"><input required type="checkbox" class="mt-0.5 rounded text-indigo-700">Saya sudah memeriksa tujuan dan nominal pesanan.</label>
-                        <button type="submit" disabled :disabled="!chosen || sent || chosen.price > {{ $balance }}" class="min-h-12 w-full rounded-xl bg-indigo-700 px-5 py-3 font-bold text-white hover:bg-indigo-800 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-600" x-text="sent ? 'Mengirim pesanan…' : !chosen ? 'Pilih nominal' : chosen.price > {{ $balance }} ? 'Saldo tidak cukup' : 'Bayar Rp' + chosen.price.toLocaleString('id-ID')">Pilih nominal</button>
+                        <x-portal-action icon="saldo" class="w-full" disabled x-bind:disabled="!chosen || sent || chosen.price > {{ $balance }}">
+                            <span aria-live="polite" x-text="sent ? 'Mengirim pesanan…' : !chosen ? 'Pilih nominal' : chosen.price > {{ $balance }} ? 'Saldo tidak cukup' : 'Bayar Rp' + chosen.price.toLocaleString('id-ID')">Pilih nominal</span>
+                        </x-portal-action>
                     </form>
                 @endif
             </section>
             <aside id="deposit" class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-                <div class="bg-[#0A1938] p-6 text-white">
+                <div class="portal-api break-words p-6 text-white">
                     <p class="text-sm text-slate-200">Saldo tersedia</p>
                     <p class="mt-2 text-3xl font-bold tabular-nums">Rp{{ number_format($balance, 0, ',', '.') }}</p>
-                    <a href="#mutasi" class="mt-3 inline-block text-sm font-semibold text-teal-200 hover:underline">Lihat mutasi saldo →</a>
+                    <a href="#mutasi" class="mt-3 inline-block text-sm font-semibold text-teal-200 hover:underline">Lihat mutasi saldo</a>
                 </div>
                 <form method="POST" action="{{ route('deposits.store') }}" class="space-y-4 p-6" x-data="{ sent: false }" @submit="sent = true">
-                    @csrf
                     <h2 class="text-lg font-bold">Isi saldo</h2>
+                    @csrf
                     <label class="block text-sm font-semibold">Metode pembayaran
                         <select name="method" required class="mt-2 min-h-11 w-full rounded-lg border-slate-300 text-base font-normal">
                             @foreach (config('h2h.tripay.methods') as $code => $label)
@@ -83,22 +85,30 @@
                         </select>
                     </label>
                     <label class="block text-sm font-semibold">Nominal (rupiah)
-                        <x-text-input name="amount" type="number" class="mt-2 min-h-11 w-full" :min="config('h2h.tripay.minimum')" max="10000000" required :value="old('amount', 50000)" />
+                        <x-text-input name="amount" type="number" class="mt-2 min-h-11 w-full" :min="$minimum" max="10000000" required :value="old('amount', 50000)" />
                     </label>
-                    <p class="text-sm text-slate-600">Minimal Rp{{ number_format(config('h2h.tripay.minimum'), 0, ',', '.') }}. {{ $mode === 'mock' ? 'Simulasi tanpa biaya.' : 'Periksa biaya sebelum membayar di halaman pembayaran.' }}</p>
-                    <button :disabled="sent" class="min-h-11 w-full rounded-xl border border-indigo-600 px-4 py-3 text-sm font-semibold text-indigo-700 hover:bg-indigo-50 disabled:opacity-60">{{ $mode === 'mock' ? 'Tambah saldo simulasi' : 'Lanjut ke pembayaran' }}</button>
+                    <p class="text-sm text-slate-600">Minimal Rp{{ number_format($minimum, 0, ',', '.') }}. {{ $mode === 'mock' ? 'Simulasi tanpa biaya.' : 'Periksa biaya sebelum membayar di halaman pembayaran.' }}</p>
+                    <x-portal-action icon="saldo" class="w-full text-sm" x-bind:disabled="sent">
+                        {{ $mode === 'mock' ? 'Tambah saldo simulasi' : 'Lanjut ke pembayaran' }}
+                    </x-portal-action>
                 </form>
             </aside>
         </div>
         <section id="harga" class="scroll-mt-5">
             <div class="flex flex-wrap items-end justify-between gap-3">
                 <div><p class="text-xs font-bold uppercase tracking-widest text-indigo-700">Daftar harga</p><h2 class="mt-1 text-xl font-bold">Layanan tersedia</h2></div>
-                <a href="#pesan" class="py-3 text-sm font-semibold text-indigo-700 hover:underline">Pesan produk →</a>
+                <a href="#pesan" class="py-3 text-sm font-semibold text-indigo-700 hover:underline">Pesan produk</a>
             </div>
             <div class="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
                 @forelse ($products as $product)
                     @if ($product['status'] === 'active')
-                        <a href="{{ route('dashboard', ['sku' => $product['sku']]) }}#pesan" class="flex min-h-[78px] items-center gap-3 rounded-2xl border border-slate-200 bg-white p-3 transition hover:border-indigo-300 hover:shadow-sm"><x-category-icon :type="$product['category'] === 'pulsa' ? 'pulsa' : 'game'" :size="36" /><span class="min-w-0"><strong class="block truncate text-sm">{{ $product['name'] }}</strong><span class="text-xs text-slate-600">Rp{{ number_format($product['price'], 0, ',', '.') }}</span></span></a>
+                        <a href="{{ route('dashboard', ['sku' => $product['sku']]) }}#pesan" class="portal-service flex min-h-[78px] items-center gap-2 rounded-2xl border border-slate-200 bg-white p-3 sm:gap-3">
+                            <x-category-icon :type="$product['category'] === 'pulsa' ? 'pulsa' : 'game'" :size="36" class="w-7 shrink-0 sm:w-9" />
+                            <span class="min-w-0 break-words">
+                                <strong class="block text-sm">{{ $product['name'] }}</strong>
+                                <span class="text-xs text-slate-600">Rp{{ number_format($product['price'], 0, ',', '.') }}</span>
+                            </span>
+                        </a>
                     @endif
                 @empty
                     <p class="col-span-2 rounded-2xl border border-dashed p-5 text-sm text-slate-600 sm:col-span-3 lg:col-span-4">Produk akan muncul di sini saat katalog aktif.</p>
@@ -117,7 +127,12 @@
                         <p class="mt-1 text-slate-600">{{ $order->created_at->timezone('Asia/Jakarta')->format('d/m/Y H:i') }} WIB · {{ $order->mode === 'sandbox' ? 'Sandbox' : strtoupper($order->channel) }}</p>
                     </div>
                     <div class="min-w-0 break-all sm:text-right"><strong>Rp{{ number_format($order->price, 0, ',', '.') }}</strong>
-                        <p>{{ ['pending' => 'Sedang diproses', 'success' => 'Berhasil', 'failed' => 'Gagal'][$order->status] }}</p>
+                        <p @class([
+                            'mt-1 inline-block rounded-lg px-2 py-1 text-xs font-semibold',
+                            'bg-teal-50 text-teal-900' => $order->status === 'success',
+                            'bg-amber-50 text-amber-900' => $order->status === 'pending',
+                            'bg-rose-50 text-rose-900' => $order->status === 'failed',
+                        ])>{{ ['pending' => 'Sedang diproses', 'success' => 'Berhasil', 'failed' => 'Gagal'][$order->status] }}</p>
                         @if ($order->sn)<p>SN: {{ $order->sn }}</p>@endif
                     </div>
                 </div>
@@ -128,7 +143,7 @@
         </section>
         <nav aria-label="Navigasi panel seluler" class="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] text-xs font-semibold text-slate-700 shadow-lg lg:hidden">
             @foreach (['#beranda' => 'Beranda', '#riwayat' => 'Riwayat', '#deposit' => 'Deposit', '#mutasi' => 'Mutasi', route('profile.edit') => 'Profil'] as $href => $name)
-                <a href="{{ $href }}" @class(['py-5 text-center hover:text-indigo-800', 'rounded-t-xl bg-indigo-700 text-white hover:bg-indigo-800 hover:!text-white' => $href === '#deposit'])>{{ $name }}</a>
+                <a href="{{ $href }}" @class(['py-5 text-center hover:text-indigo-800', 'rounded-t-xl bg-gradient-to-b from-[#83e4d5] to-[#31c1ae] text-[#0a1938] shadow-[inset_0_-3px_0_#097c76]' => $href === '#deposit'])>{{ $name }}</a>
             @endforeach
         </nav>
         <div id="mutasi" class="grid gap-6 md:grid-cols-2">

@@ -34,6 +34,11 @@ class User extends Authenticatable implements MustVerifyEmail
         return $this->hasOne(Balance::class);
     }
 
+    public function isAdmin(): bool
+    {
+        return $this->role === 'admin' && ! $this->isFrozen() && $this->hasVerifiedEmail();
+    }
+
     public function isFrozen(): bool
     {
         return ($this->status ?? 'active') !== 'active';

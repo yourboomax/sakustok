@@ -34,13 +34,18 @@ class WalletService
         $this->change($userId, $amount, 'deposit', 'deposit', $depositId);
     }
 
-    public function adjust(User $actor, User $member, int $amount, string $reason): void
+    public function adjust(User $actor, User $member, int $amount, string $reason, ?string $requestId = null): void
     {
-        if ($actor->role !== 'admin' || $actor->isFrozen() || trim($reason) === '' || mb_strlen($reason) > 200) {
+        if (! $actor->isAdmin() || $actor->id === $member->id || ($member->role ?? 'member') !== 'member' || trim($reason) === '' || mb_strlen($reason) > 200) {
             throw new H2hException('13', 'Koreksi memerlukan admin aktif dan alasan.', 403);
         }
-        DB::transaction(function () use ($actor, $member, $amount, $reason) {
+        DB::transaction(function () use ($actor, $member, $amount, $reason, $requestId) {
+            User::where('role', 'member')->lockForUpdate()->findOrFail($member->id);
+            if ($requestId && DB::table('audit_logs')->where('request_id', $requestId)->exists()) {
+                throw new H2hException('24', 'Koreksi sudah diproses. Muat ulang halaman.', 409);
+            }
             $id = DB::table('audit_logs')->insertGetId([
+                'request_id' => $requestId,
                 'actor_id' => $actor->id, 'action' => 'balance.adjusted', 'subject_type' => 'user',
                 'subject_id' => $member->id, 'after' => json_encode(compact('amount', 'reason'), JSON_THROW_ON_ERROR),
                 'ip' => request()->ip(), 'created_at' => now(),

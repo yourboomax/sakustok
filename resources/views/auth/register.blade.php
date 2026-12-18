@@ -1,5 +1,5 @@
-<x-guest-layout>
-    <h1 class="text-2xl font-bold">Buat akun reseller</h1>
+<x-guest-layout title="Daftar reseller">
+    <h1 class="text-2xl font-bold tracking-tight">Buat akun reseller</h1>
     <p class="mb-5 mt-2 text-sm text-slate-600">Gunakan alamat email aktif untuk verifikasi akun.</p>
     <form method="POST" action="{{ route('register') }}" class="space-y-4">
         @csrf
@@ -11,7 +11,7 @@
                 <x-input-error :messages="$errors->get($name)" class="mt-1" />
             </div>
         @endforeach
-        <button type="submit" class="min-h-12 w-full rounded-xl bg-indigo-700 font-bold text-white hover:bg-indigo-800">Daftar gratis</button>
+        <x-portal-action icon="daftar" class="w-full">Daftar gratis</x-portal-action>
     </form>
     <p class="mt-5 text-center text-sm">Sudah punya akun? <a class="font-bold text-indigo-700 hover:underline" href="{{ route('login') }}">Masuk</a></p>
 </x-guest-layout>

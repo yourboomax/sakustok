@@ -1,0 +1,177 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Actions\AdminPanel;
+use App\Http\Requests\Admin\CatalogRequest;
+use App\Http\Requests\Admin\CompanySettingsRequest;
+use App\Http\Requests\Admin\MemberActionRequest;
+use App\Http\Requests\Admin\MemberIndexRequest;
+use App\Http\Requests\Admin\ReconcileRequest;
+use App\Http\Requests\Admin\RestoreSellerRequest;
+use App\Http\Requests\Admin\ReviewRequest;
+use App\Http\Requests\Admin\SellerRequest;
+use App\Http\Requests\Admin\SettingRequest;
+use App\Models\Category;
+use App\Models\Deposit;
+use App\Models\Product;
+use App\Models\SupplierProduct;
+use App\Models\Transaction;
+use App\Models\User;
+use App\Services\AdminCatalog;
+use App\Services\AdminOperations;
+use App\Services\AdminReconciliationService;
+use App\Services\AdminTransactionService;
+use App\Services\Suppliers\SupplierDriver;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\View\View;
+
+class AdminController
+{
+    public function __construct(private AdminPanel $panel, private AdminOperations $operations) {}
+
+    public function index(): View
+    {
+        return view('admin.index', $this->panel->dashboard());
+    }
+
+    public function refresh(Request $request, SupplierDriver $driver): RedirectResponse
+    {
+        $this->operations->refresh($request->user(), $driver);
+
+        return back()->with('notice', 'Saldo pemasok diperbarui.');
+    }
+
+    public function members(MemberIndexRequest $request): View
+    {
+        return view('admin.members', $this->panel->members($request->validated()));
+    }
+
+    public function member(User $member): View
+    {
+        return view('admin.member', $this->panel->member($member));
+    }
+
+    public function updateMember(MemberActionRequest $request, User $member): RedirectResponse
+    {
+        $this->operations->member($request->user(), $member, $request->safe()->except('password'));
+
+        return back()->with('notice', 'Perubahan member sudah tercatat.');
+    }
+
+    public function transactions(MemberIndexRequest $request): View
+    {
+        return view('admin.transactions', $this->panel->orders($request->validated()));
+    }
+
+    public function transaction(Transaction $transaction): View
+    {
+        return view('admin.transaction', $this->panel->order($transaction));
+    }
+
+    public function updateTransaction(ReviewRequest $request, Transaction $transaction, AdminTransactionService $service): RedirectResponse
+    {
+        $service->handle($request->user(), $transaction, $request->validated('action'), $request->validated('reason'));
+
+        return back()->with('notice', 'Tindakan transaksi tercatat.');
+    }
+
+    public function deposits(MemberIndexRequest $request): View
+    {
+        return view('admin.deposits', $this->panel->deposits($request->validated()));
+    }
+
+    public function updateDeposit(ReviewRequest $request, Deposit $deposit, AdminTransactionService $service): RedirectResponse
+    {
+        $service->reviewDeposit($request->user(), $deposit, $request->validated('action'), $request->validated('reason'));
+
+        return back()->with('notice', 'Tinjauan deposit disimpan tanpa perubahan saldo.');
+    }
+
+    public function products(MemberIndexRequest $request): View
+    {
+        return view('admin.products', $this->panel->products($request->validated()));
+    }
+
+    public function product(?Product $product = null): View
+    {
+        return view('admin.product', $this->panel->product($product));
+    }
+
+    public function saveProduct(CatalogRequest $request, AdminCatalog $catalog, ?Product $product = null): RedirectResponse
+    {
+        $product = $catalog->product($request->user(), $request->validated(), $product);
+
+        return redirect()->route('admin.products.show', $product)->with('notice', 'Produk dan harga disimpan.');
+    }
+
+    public function restoreSeller(RestoreSellerRequest $request, AdminCatalog $catalog, Product $product): RedirectResponse
+    {
+        $catalog->restore($request->user(), $product, (int) $request->validated('log'), $request->validated('reason'), $request->validated('request_id'));
+
+        return back()->with('notice', 'Urutan prioritas seller sebelumnya telah dipulihkan dan dicatat.');
+    }
+
+    public function saveSeller(SellerRequest $request, AdminCatalog $catalog, Product $product, ?SupplierProduct $seller = null): RedirectResponse
+    {
+        $catalog->seller($request->user(), $product, $request->safe()->except('password'), $seller);
+
+        return back()->with('notice', 'Pemetaan seller disimpan.');
+    }
+
+    public function saveCategory(CatalogRequest $request, AdminCatalog $catalog, ?Category $category = null): RedirectResponse
+    {
+        $catalog->category($request->user(), $request->validated(), $category);
+
+        return back()->with('notice', 'Kategori disimpan.');
+    }
+
+    public function reconciliation(AdminReconciliationService $service): View
+    {
+        return view('admin.reconciliation', $this->panel->reconcile($service));
+    }
+
+    public function report(ReconcileRequest $request, AdminReconciliationService $service): RedirectResponse
+    {
+        $service->record($request->validated('day'), $request->user(), (int) $request->validated('reported'));
+
+        return back()->with('notice', 'Rekonsiliasi diperbarui.');
+    }
+
+    public function settings(): View
+    {
+        return view('admin.settings', $this->operations->settings());
+    }
+
+    public function configure(SettingRequest $request): RedirectResponse
+    {
+        $this->operations->configure($request->user(), $request->safe()->except('password'));
+
+        return back()->with('notice', 'Pengaturan disimpan.');
+    }
+
+    public function audit(MemberIndexRequest $request): View
+    {
+        return view('admin.audit', $this->panel->audit($request->validated()));
+    }
+
+    public function inbox(): View
+    {
+        return view('admin.inbox', $this->panel->inbox());
+    }
+
+    public function company(CompanySettingsRequest $request): RedirectResponse
+    {
+        $this->operations->company($request->user(), $request->validated());
+
+        return back()->with('notice', 'Kontak publik diperbarui.');
+    }
+
+    public function moderate(Request $request, string $action, int $id): RedirectResponse
+    {
+        $this->operations->moderate($request->user(), $action, $id);
+
+        return back()->with('notice', 'Perubahan tersimpan.');
+    }
+}

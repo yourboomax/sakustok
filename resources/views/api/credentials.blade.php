@@ -1,29 +1,132 @@
-<!DOCTYPE html>
-<html lang="id">
-<head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Kredensial API · SakuStok</title>
-    <x-site-icons />
-    @vite(['resources/css/app.css', 'resources/js/app.js'])
-</head>
-<body class="min-h-screen bg-slate-50 text-[#0a1938] antialiased">
-    <nav class="mx-auto flex max-w-4xl items-center justify-between gap-3 px-5 py-6"><a href="{{ route('dashboard') }}"><x-application-logo class="h-auto w-44" /></a><a href="{{ route('docs') }}" class="text-sm font-bold text-indigo-800 hover:underline">Dokumentasi API →</a></nav>
-    <main class="mx-auto max-w-4xl space-y-6 px-5 pb-16">
-        <header><p class="text-sm font-bold uppercase tracking-widest text-indigo-700">Pengaturan / Integrasi</p><h1 class="mt-2 text-3xl font-bold">API H2H</h1><p class="mt-2 text-slate-600">Kredensial sandbox dan produksi tidak dapat saling menggantikan.</p></header>
-        @if (!empty($issued))<section role="alert" class="rounded-2xl border border-amber-300 bg-amber-50 p-5"><h2 class="font-bold text-amber-950">Simpan secret sekarang</h2><p class="my-2 text-sm text-amber-950">Secret hanya ditampilkan satu kali. Letakkan di server, jangan masukkan ke aplikasi publik atau kirim lewat surel.</p><dl class="space-y-3 break-all font-mono text-sm"><div><dt class="font-sans font-semibold">API key</dt><dd class="rounded-lg bg-white p-3" data-sensitive>{{ $issued['key'] }}</dd></div><div><dt class="font-sans font-semibold">Secret</dt><dd class="rounded-lg bg-white p-3" data-sensitive>{{ $issued['secret'] }}</dd></div></dl></section>@endif
-        @if (session('status'))<p role="status" class="rounded-xl bg-teal-50 p-4 font-semibold">{{ session('status') }}</p>@endif
-        @if ($errors->any())<div role="alert" class="rounded-xl bg-red-50 p-4 text-red-900">{{ $errors->first() }}</div>@endif
-        <section class="grid gap-4 md:grid-cols-2">
+<x-app-layout panel title="Integrasi API">
+    <div class="mx-auto max-w-6xl space-y-5 px-4 pb-12 pt-5 sm:px-6">
+        <header class="portal-hero flex flex-wrap items-center justify-between gap-5 rounded-3xl p-5 shadow-lg shadow-indigo-950/10 sm:p-8">
+            <div>
+                <h1 class="text-2xl font-bold tracking-tight sm:text-3xl">Integrasi API H2H</h1>
+                <p class="mt-2 text-indigo-50">Gunakan API key yang berbeda untuk sandbox dan produksi.</p>
+            </div>
+            <x-portal-action :href="route('docs')" icon="panduan" tone="putih">Dokumentasi API</x-portal-action>
+        </header>
+
+        @if (!empty($issued))
+            <section role="alert" class="rounded-2xl border border-amber-300 bg-amber-50 p-5 text-amber-950">
+                <h2 class="text-lg font-bold">Simpan secret sekarang</h2>
+                <p class="mt-1 text-sm leading-6">Secret {{ $issued['mode'] === 'sandbox' ? 'sandbox' : 'produksi' }} hanya ditampilkan satu kali. Simpan di server Anda. Jangan masukkan ke aplikasi publik atau kirim lewat email.</p>
+                <dl class="mt-4 grid gap-4 text-sm md:grid-cols-2">
+                    @foreach (['key' => 'API key', 'secret' => 'Secret'] as $field => $label)
+                        <div class="min-w-0">
+                            <dt class="font-semibold">{{ $label }}</dt>
+                            <dd data-sensitive class="mt-1 select-all break-all rounded-xl bg-white p-3 font-mono text-slate-900">{{ $issued[$field] }}</dd>
+                        </div>
+                    @endforeach
+                </dl>
+            </section>
+        @endif
+
+        @if (session('status'))
+            <p role="status" class="rounded-xl bg-teal-50 p-4 font-semibold text-teal-900">{{ session('status') }}</p>
+        @endif
+        @if ($errors->any())
+            <div role="alert" class="rounded-xl border border-rose-200 bg-rose-50 p-4 text-rose-900">
+                @if (in_array(old('mode'), ['sandbox', 'production'], true))
+                    <strong>{{ old('mode') === 'sandbox' ? 'Sandbox' : 'Produksi' }}</strong>
+                @endif
+                @foreach ($errors->all() as $error)
+                    <p class="text-sm">{{ $error }}</p>
+                @endforeach
+            </div>
+        @endif
+
+        <div class="grid gap-5 md:grid-cols-2 md:gap-y-0">
             @foreach (['sandbox' => 'Sandbox', 'production' => 'Produksi'] as $mode => $label)
-                <article class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-                    <h2 class="text-lg font-bold">{{ $label }}</h2><p class="mb-4 mt-1 text-sm text-slate-600">{{ $mode === 'sandbox' ? 'Untuk pengembangan tanpa saldo asli.' : 'Menggunakan saldo panel. IP server wajib terdaftar. Jika panel demo, semua transaksi tetap simulasi.' }}</p>
-                    @if ($credentials->has($mode))<p class="rounded-lg bg-slate-50 p-3 font-mono text-sm">{{ $credentials[$mode]->api_key_prefix }}••••••••</p><p class="mt-2 text-xs text-slate-500">Secret disimpan terenkripsi. Buat ulang untuk mengganti key.</p>@else<p class="rounded-lg bg-slate-50 p-3 text-sm text-slate-600">Belum ada kredensial.</p>@endif
-                    <form method="POST" action="{{ route('credentials.store') }}" class="mt-5 space-y-4">@csrf<input type="hidden" name="mode" value="{{ $mode }}"><label class="block text-sm font-semibold">Kata sandi saat ini<x-text-input type="password" name="password" autocomplete="current-password" required class="mt-1.5 min-h-11 w-full" /></label>@if ($mode === 'production')<label class="block text-sm font-semibold">IP server produksi <span class="font-normal text-slate-600">(satu per baris atau koma)</span><textarea name="ip_whitelist" rows="3" required class="mt-1.5 w-full rounded-xl border-slate-300 font-mono text-sm" aria-describedby="ip-help">{{ implode("\n", (array) old('ip_whitelist', $credentials->get($mode)?->ip_whitelist ?? [])) }}</textarea><span id="ip-help" class="mt-1 block text-xs font-normal text-slate-600">Jangan masukkan IP perangkat pengguna.</span></label>@endif<label class="block text-sm font-semibold">URL webhook HTTPS, opsional<x-text-input name="webhook_url" type="url" :value="$credentials->get($mode)?->webhook_url" placeholder="https://example.com/callback" class="mt-1.5 min-h-11 w-full font-normal" /></label><button class="min-h-11 w-full rounded-xl bg-indigo-700 px-4 font-semibold text-white hover:bg-indigo-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-700">{{ $credentials->has($mode) ? 'Buat ulang API key' : 'Buat API key' }}</button></form>
+                @php
+                    $credential = $credentials->get($mode);
+                    $production = $mode === 'production';
+                    $retry = old('mode') === $mode;
+                @endphp
+                <article class="member-card flex flex-col md:row-span-4 md:grid md:grid-rows-subgrid">
+                    <header class="flex flex-wrap items-center justify-between gap-2">
+                        <h2 class="text-xl font-bold">{{ $label }}</h2>
+                        <span @class(['rounded-lg px-3 py-1 text-xs font-bold', 'bg-indigo-100 text-indigo-900' => $production, 'bg-teal-100 text-teal-900' => !$production])>
+                            {{ $production ? 'IP server wajib' : 'Tanpa potongan saldo' }}
+                        </span>
+                    </header>
+                    <p class="mt-2 text-sm leading-6 text-slate-600">
+                        {{ $production ? 'Transaksi memakai saldo panel. Jika panel dalam mode demo, transaksi tetap berupa simulasi.' : 'Uji pesanan dan webhook tanpa mengurangi saldo. Gunakan SKU uji dari dokumentasi API.' }}
+                    </p>
+                    <div class="my-4 rounded-xl bg-slate-50 px-4 py-3 text-sm">
+                        @if ($credential)
+                            <p class="break-all font-mono">{{ $credential->api_key_prefix }}••••••••</p>
+                            <p class="mt-1 text-slate-600">Membuat ulang kunci akan menonaktifkan API key dan secret lama.</p>
+                        @else
+                            <p class="font-semibold">Belum ada kredensial.</p>
+                            <p class="mt-1 text-slate-600">Salin API key dan secret saat pertama kali ditampilkan.</p>
+                        @endif
+                    </div>
+                    <form method="POST" action="{{ route('credentials.store') }}" aria-label="API {{ $label }}" class="flex flex-1 flex-col gap-4">
+                        @csrf
+                        <input type="hidden" name="mode" value="{{ $mode }}">
+                        <label class="block text-sm font-semibold">Kata sandi saat ini
+                            <x-text-input type="password" name="password" autocomplete="current-password" required class="mt-2 block w-full" />
+                        </label>
+                        <label class="block text-sm font-semibold">URL webhook HTTPS <span class="font-normal text-slate-600">(opsional)</span>
+                            <x-text-input name="webhook_url" type="url" maxlength="255"
+                                :value="$retry && is_string(old('webhook_url')) ? old('webhook_url') : $credential?->webhook_url"
+                                placeholder="https://example.com/callback" class="mt-2 block w-full" />
+                        </label>
+                        @if ($production)
+                            <label class="block text-sm font-semibold">IP server produksi
+                                <textarea name="ip_whitelist" rows="3" required class="mt-2 block w-full font-mono" aria-describedby="ip-help">{{ implode("\n", array_filter((array) ($retry ? old('ip_whitelist') : $credential?->ip_whitelist), 'is_string')) }}</textarea>
+                                <span id="ip-help" class="mt-2 block text-sm font-normal text-slate-600">Pisahkan dengan koma atau baris baru. Gunakan IP server, bukan IP perangkat pengguna.</span>
+                            </label>
+                        @else
+                            <div class="rounded-xl bg-teal-50 p-4 text-sm text-teal-950">
+                                <p class="font-semibold">Contoh SKU uji</p>
+                                <dl class="mt-2 space-y-1">
+                                    @foreach (['TEST-SUCCESS' => 'Berhasil', 'TEST-PENDING' => 'Tertunda', 'TEST-FAILED' => 'Gagal'] as $sku => $result)
+                                        <div class="flex flex-wrap justify-between gap-1">
+                                            <dt class="font-mono">{{ $sku }}</dt>
+                                            <dd>{{ $result }}</dd>
+                                        </div>
+                                    @endforeach
+                                </dl>
+                            </div>
+                        @endif
+                        <x-portal-action icon="kunci" class="mt-auto w-full" :aria-label="($credential ? 'Buat ulang API key ' : 'Buat API key ').$label">
+                            {{ $credential ? 'Buat ulang API key' : 'Buat API key' }}
+                        </x-portal-action>
+                    </form>
                 </article>
             @endforeach
-        </section>
-        <section class="rounded-2xl border border-slate-200 bg-white p-5"><h2 class="font-bold">Log API terkini</h2><div class="mt-3 divide-y">@forelse ($requests as $log)<p class="py-3 text-sm">{{ $log->method }} /{{ $log->path }} <span class="text-slate-600">· HTTP {{ $log->status_code }} · {{ $log->created_at }}</span></p>@empty<p class="py-3 text-sm text-slate-600">Belum ada permintaan.</p>@endforelse</div><h2 class="mt-5 font-bold">Pengiriman webhook</h2>@forelse ($deliveries as $delivery)<p class="border-t py-3 text-sm">{{ $delivery->ref_id }} · percobaan {{ $delivery->attempt }} · HTTP {{ $delivery->http_status ?? 'menunggu' }}</p>@empty<p class="py-3 text-sm text-slate-600">Belum ada webhook.</p>@endforelse</section>
-    </main>
-</body>
-</html>
+        </div>
+
+        <div class="grid gap-5 md:grid-cols-2">
+            <section class="member-card">
+                <h2 class="text-lg font-bold">Log API terkini</h2>
+                <ul class="mt-3 divide-y text-sm">
+                    @forelse ($requests as $log)
+                        <li class="break-all py-3">
+                            <p class="font-mono">{{ $log->method }} /{{ $log->path }}</p>
+                            <p class="mt-1 text-slate-600">HTTP {{ $log->status_code }} · {{ $log->created_at }}</p>
+                        </li>
+                    @empty
+                        <li class="text-slate-600">Belum ada permintaan.</li>
+                    @endforelse
+                </ul>
+            </section>
+            <section class="member-card">
+                <h2 class="text-lg font-bold">Pengiriman webhook</h2>
+                <ul class="mt-3 divide-y text-sm">
+                    @forelse ($deliveries as $delivery)
+                        <li class="py-3">
+                            <p class="break-all font-mono">{{ $delivery->ref_id }}</p>
+                            <p class="mt-1 text-slate-600">Percobaan {{ $delivery->attempt }} · {{ $delivery->http_status ? 'HTTP '.$delivery->http_status : 'Menunggu' }}</p>
+                        </li>
+                    @empty
+                        <li class="text-slate-600">Belum ada webhook.</li>
+                    @endforelse
+                </ul>
+            </section>
+        </div>
+    </div>
+</x-app-layout>
