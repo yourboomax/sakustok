@@ -48,15 +48,22 @@ class TransactionProcessor
 
         // Callback dapat menyimpan bukti selama HTTP, tetapi hanya pemegang izin boleh menyelesaikan pesanan.
         $raw = null;
+        $expiredBeforeSend = false;
         try {
             $order = Transaction::findOrFail($id);
             if ($order->send_token === $token && $order->status === 'pending' && $attempt->refresh()->result === 'pending'
                 && $this->sameBuyer($order) && ! $this->hasConflict($order)) {
                 $driver = $order->mode === 'sandbox' ? app(MockDriver::class) : $this->driver;
-                $raw = $driver->transact($attempt->request);
+                // Worker bisa terhenti sesudah komit pemilihan. Periksa lagi tepat sebelum I/O.
+                $expiredBeforeSend = $checkAttemptId
+                    ? $order->created_at->lte(now()->subDays(89))
+                    : $order->created_at->lt(now()->subMinutes(15));
+                if (! $expiredBeforeSend) {
+                    $raw = $driver->transact($attempt->request);
+                }
             }
         } finally {
-            $this->receive($attempt, $raw, $token);
+            $this->receive($attempt, $raw, $token, $expiredBeforeSend);
         }
     }
 
@@ -75,8 +82,6 @@ class TransactionProcessor
         if ($this->recoverLocked($order)) {
             if ($checkAttemptId && ($confirmed = $this->confirmedPending($order)) && $confirmed->id === $checkAttemptId
                 && TradingMode::ordersEnabled() && TradingMode::guard() === $order->environment) {
-                $confirmed->touch();
-
                 return $confirmed;
             }
 
@@ -100,7 +105,6 @@ class TransactionProcessor
             if ($pending->updated_at->gt(now()->subMinute())) {
                 return null;
             }
-            $pending->touch();
 
             return $pending;
         }
@@ -165,9 +169,9 @@ class TransactionProcessor
             && $this->matches($order, $attempt, $raw);
     }
 
-    private function receive(TransactionAttempt $attempt, ?array $raw, ?string $token = null): void
+    private function receive(TransactionAttempt $attempt, ?array $raw, ?string $token = null, bool $expiredBeforeSend = false): void
     {
-        DB::transaction(function () use ($attempt, $raw, $token) {
+        DB::transaction(function () use ($attempt, $raw, $token, $expiredBeforeSend) {
             $order = Transaction::lockForUpdate()->findOrFail($attempt->transaction_id);
             $attempt->refresh();
             if ($token !== null) {
@@ -175,6 +179,16 @@ class TransactionProcessor
                     return;
                 }
                 $order->update(['send_token' => null]);
+                if ($expiredBeforeSend && $attempt->result === 'pending') {
+                    // Hanya reservasi baru milik pengirim ini yang pasti belum pernah dikirim.
+                    $unsent = $attempt->wasRecentlyCreated && $attempt->raw_response === null;
+                    if ($unsent) {
+                        $attempt->update(['result' => 'unsent']);
+                    }
+                    $this->recoverExpiredLocked($order, $unsent ? $attempt->id : null);
+
+                    return;
+                }
             }
 
             if ($raw !== null) {
@@ -187,7 +201,11 @@ class TransactionProcessor
                     $timeout = ($token !== null && $raw === ['error' => 'network'])
                         || (($raw['status'] ?? null) === 'Gagal' && in_array($raw['rc'] ?? null, ['01', '70'], true)
                             && $this->matches($order, $attempt, $raw));
-                    if ($attempt->result !== $status && ! $ack && ! $timeout) {
+                    // Penolakan sinkron cek ulang hanya menjelaskan POST cek, bukan transaksi asal.
+                    $rejectedCheck = $token !== null && ! $attempt->wasRecentlyCreated
+                        && ($raw['status'] ?? null) === 'Gagal' && in_array($raw['rc'] ?? null, self::REJECTED, true)
+                        && $this->matches($order, $attempt, $raw);
+                    if ($attempt->result !== $status && ! $ack && ! $timeout && ! $rejectedCheck) {
                         $order->update(['needs_review' => true]);
                         DB::table('audit_logs')->insert([
                             'action' => 'transaction.conflict', 'subject_type' => 'transaction', 'subject_id' => $order->id,
@@ -205,6 +223,10 @@ class TransactionProcessor
                         'initial_rejection' => $initialRejection && $status === 'failed',
                     ]);
                 }
+            }
+            if ($token !== null && $attempt->result === 'pending') {
+                // Jeda dihitung dari akhir I/O, termasuk timeout yang mempertahankan bukti 03.
+                $attempt->update(['updated_at' => now()->ceilSecond()]);
             }
             if ($order->send_token === null && $order->status === 'pending') {
                 $this->settleLocked($order, $attempt);
@@ -356,10 +378,15 @@ class TransactionProcessor
             return true;
         }
 
+        return $this->recoverExpiredLocked($order);
+    }
+
+    private function recoverExpiredLocked(Transaction $order, ?int $unsentId = null): bool
+    {
         $attempts = $order->attempts()->get();
         $safe = $attempts->isEmpty()
             ? $order->supplier_product_id === null
-            : $this->allFailed($order, $attempts);
+            : $this->allFailed($order, $attempts->reject(fn ($attempt) => $attempt->id === $unsentId));
         if (! $safe || ! $this->debitMatches($order) || $this->hasConflict($order)) {
             $order->update(['needs_review' => true]);
 

@@ -31,11 +31,9 @@ class AdminOperations
     {
         $values = DB::table('settings')->whereIn('key', ['min_deposit', 'default_margin'])->pluck('value', 'key');
 
-        $margin = app(ImportAllCatalogOffers::class)->parseMargin($values->get('default_margin', 500));
-
         return [
             'min_deposit' => (int) ($values['min_deposit'] ?? config('h2h.tripay.minimum')),
-            'default_margin' => $margin !== null && $margin <= 10000000 ? $margin : null,
+            'default_margin' => app(ImportAllCatalogOffers::class)->parseDefaultMargin($values->get('default_margin', 500)),
         ];
     }
 

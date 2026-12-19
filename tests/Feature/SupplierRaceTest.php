@@ -61,15 +61,15 @@ class SupplierRaceTest extends TestCase
         $this->travelTo($this->order->created_at->addSeconds($seconds));
     }
 
-    private function supplier(callable $reply): void
+    private function supplier(callable $reply, int $checkHttpStatus = 200): void
     {
-        Http::fake(['https://api.digiflazz.com/v1/transaction' => function (Request $request) use ($reply) {
+        Http::fake(['https://api.digiflazz.com/v1/transaction' => function (Request $request) use ($reply, $checkHttpStatus) {
             $this->assertSame(0, DB::transactionLevel());
             $this->assertSame('POST', $request->method());
             $this->posts[] = $request['ref_id'];
             $data = $reply(count($this->posts), $this->order->attempts()->latest('id')->firstOrFail()->request);
 
-            return $data === null ? Http::failedConnection()($request) : Http::response(['data' => $data]);
+            return $data === null ? Http::failedConnection()($request) : Http::response(['data' => $data], count($this->posts) === 1 ? 200 : $checkHttpStatus);
         }]);
     }
 
@@ -211,6 +211,154 @@ class SupplierRaceTest extends TestCase
         $this->processor->process($this->order->id, $attempt->id);
         $this->outcome('success', 4);
         $this->assertSame([$attempt->supplier_ref_id], array_unique($this->posts));
+    }
+
+    private function adminCheck(): void
+    {
+        Queue::fake();
+        app(AdminTransactionService::class)->handle(User::factory()->create(['role' => 'admin']), $this->order, 'check', 'Periksa');
+        Queue::pushed(ProcessTransaction::class)->sole()->handle($this->processor);
+    }
+
+    #[TestWith(['54', true])]
+    #[TestWith(['54', false])]
+    #[TestWith(['02', true])]
+    #[TestWith(['02', false])]
+    #[TestWith(['00', true])]
+    #[TestWith(['00', false])]
+    public function test_final_callback_and_matching_check_rejection(string $rc, bool $callbackFirst): void
+    {
+        $this->supplier(function ($n, $request) use ($rc, $callbackFirst) {
+            if ($n === 1) {
+                return [...$request, 'status' => 'Pending', 'rc' => '03'];
+            }
+            if ($callbackFirst) {
+                $this->sendCallback($request, $rc);
+                $this->outcome('pending', 2);
+            }
+
+            return [...$request, 'status' => 'Gagal', 'rc' => '43'];
+        });
+        $this->processor->process($this->order->id);
+        $attempt = $this->order->attempts()->sole();
+        $this->atSecond(901);
+        $this->adminCheck();
+        if (! $callbackFirst) {
+            $this->outcome('pending', 2);
+            $this->assertSame('03', $attempt->refresh()->raw_response['rc']);
+            $this->sendCallback($attempt->request, $rc);
+        }
+        $this->sendCallback($attempt->request, $rc);
+        $this->processor->poll();
+        $this->processor->poll();
+        $this->processor->process($this->order->id, $attempt->id);
+        $this->assertSame([$attempt->supplier_ref_id, $attempt->supplier_ref_id], $this->posts);
+        $this->assertSame($rc, $attempt->refresh()->raw_response['rc']);
+        $this->assertDatabaseMissing('audit_logs', ['action' => 'transaction.conflict']);
+        $this->outcome($rc === '00' ? 'success' : 'failed', 2);
+    }
+
+    #[TestWith(['http400'])]
+    #[TestWith(['customer_no'])]
+    #[TestWith(['ref_id'])]
+    #[TestWith(['buyer_sku_code'])]
+    #[TestWith(['initial'])]
+    #[TestWith(['opposite'])]
+    #[TestWith(['callback'])]
+    public function test_ambiguous_or_conflicting_response_after_final_stays_in_review(string $case): void
+    {
+        $this->supplier(function ($n, $request) use ($case) {
+            if ($n === 1 && $case !== 'initial') {
+                return [...$request, 'status' => 'Pending', 'rc' => '03'];
+            }
+            $this->sendCallback($request, '54');
+            if ($case === 'callback') {
+                $this->sendCallback($request, '43');
+
+                return [...$request, 'status' => 'Pending', 'rc' => '03'];
+            }
+
+            return match ($case) {
+                'http400' => ['rc' => '43'],
+                'opposite' => [...$request, 'status' => 'Sukses', 'rc' => '00'],
+                'initial' => [...$request, 'status' => 'Gagal', 'rc' => '43'],
+                default => [...$request, $case => 'mismatch', 'status' => 'Gagal', 'rc' => '43'],
+            };
+        }, $case === 'http400' ? 400 : 200);
+        $this->processor->process($this->order->id);
+        $this->atSecond(901);
+        if ($case !== 'initial') {
+            $this->adminCheck();
+        }
+        $this->processor->poll();
+        $this->outcome('pending', $case === 'initial' ? 1 : 2);
+        $this->assertTrue($this->order->needs_review);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'transaction.conflict']);
+    }
+
+    private function pauseAfterSelection(int $until): void
+    {
+        $paused = false;
+        Event::listen(TransactionCommitted::class, function () use (&$paused, $until) {
+            if (! $paused && $this->order->refresh()->send_token !== null) {
+                $paused = true;
+                $this->atSecond($until);
+            }
+        });
+    }
+
+    public function test_delayed_post_timeout_preserves_ack_and_actual_interval(): void
+    {
+        $this->supplier(function ($n, $request) {
+            if ($n === 2) {
+                $this->assertTrue(now()->eq($this->order->created_at->addSeconds(65)));
+
+                return null;
+            }
+
+            return [...$request, 'status' => 'Pending', 'rc' => '03'];
+        });
+        $this->processor->process($this->order->id);
+        $this->atSecond(60);
+        $this->pauseAfterSelection(65);
+        $this->processor->process($this->order->id);
+        $this->outcome('pending', 2);
+        $this->assertSame('03', $this->order->attempts()->sole()->raw_response['rc']);
+        foreach ([120, 124, 125] as $second) {
+            $this->atSecond($second);
+            $this->processor->process($this->order->id);
+            $this->outcome('pending', $second === 125 ? 3 : 2);
+        }
+        $this->assertCount(1, array_unique($this->posts));
+    }
+
+    public function test_expired_before_first_post_recovers_unsent_order(): void
+    {
+        $this->supplier(fn ($n, $request) => [...$request, 'status' => 'Pending', 'rc' => '03']);
+        $this->atSecond(900);
+        $this->pauseAfterSelection(901);
+        $this->processor->process($this->order->id);
+        $this->processor->poll();
+        $this->processor->process($this->order->id);
+        $this->outcome('failed', 0);
+        $this->assertSame('unsent', $this->order->attempts()->sole()->result);
+        $this->assertNull($this->order->send_token);
+    }
+
+    #[TestWith([900, 901])]
+    #[TestWith([89 * 86400 - 1, 89 * 86400])]
+    public function test_delayed_check_revalidates_age_before_http(int $selected, int $send): void
+    {
+        $this->supplier(fn ($n, $request) => [...$request, 'status' => 'Pending', 'rc' => '03']);
+        $this->processor->process($this->order->id);
+        $this->atSecond($selected);
+        $this->pauseAfterSelection($send);
+        $this->adminCheck();
+        $this->assertTrue(now()->eq($this->order->created_at->addSeconds($send)));
+        $this->outcome('pending', 1);
+        $this->assertNull($this->order->send_token);
+        $this->sendCallback($this->order->attempts()->sole()->request, '00');
+        $this->outcome('success', 1);
     }
 
     public function test_rejection_alone_cannot_reverse_an_acknowledged_purchase(): void

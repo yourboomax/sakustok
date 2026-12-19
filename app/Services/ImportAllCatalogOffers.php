@@ -21,6 +21,13 @@ class ImportAllCatalogOffers
         return (int) $value <= 1000000000 ? (int) $value : null;
     }
 
+    public function parseDefaultMargin(mixed $value): ?int
+    {
+        $margin = $this->parseMargin($value);
+
+        return $margin !== null && $margin <= 10000000 ? $margin : null;
+    }
+
     public function import(?User $actor, int $margin): array
     {
         abort_if($actor && ! $actor->isAdmin(), 403);

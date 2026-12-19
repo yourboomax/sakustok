@@ -17,6 +17,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 class AdminPanelTest extends TestCase
@@ -76,6 +77,38 @@ class AdminPanelTest extends TestCase
         $this->assertDatabaseCount('balance_mutations', 1);
         $this->assertDatabaseCount('audit_logs', 1);
         $this->get('/admin/audit')->assertSee('Koreksi transfer')->assertDontSee('password');
+    }
+
+    #[TestWith(['+500'])]
+    #[TestWith([' 500 '])]
+    #[TestWith(['-1'])]
+    #[TestWith([''])]
+    #[TestWith(['abc'])]
+    #[TestWith(['1.000'])]
+    #[TestWith(['1e3'])]
+    #[TestWith([true])]
+    #[TestWith([10000001])]
+    public function test_invalid_default_margin_json_never_breaks_cli_import(mixed $margin): void
+    {
+        DB::table('settings')->updateOrInsert(['key' => 'default_margin'], ['value' => '700']);
+        $this->actingAs($this->admin)->postJson('/admin/pengaturan', [
+            'min_deposit' => 30000, 'default_margin' => $margin, 'password' => 'password',
+        ])->assertUnprocessable()->assertJsonValidationErrors('default_margin');
+        $this->assertDatabaseHas('settings', ['key' => 'default_margin', 'value' => '700']);
+        $this->assertDatabaseMissing('audit_logs', ['action' => 'settings.updated']);
+    }
+
+    #[TestWith([0])]
+    #[TestWith(['0'])]
+    #[TestWith(['500'])]
+    public function test_valid_default_margin_json_round_trips_through_import(int|string $margin): void
+    {
+        $this->actingAs($this->admin)->postJson('/admin/pengaturan', [
+            'min_deposit' => 30000, 'default_margin' => $margin, 'password' => 'password',
+        ])->assertSessionHas('notice');
+        $this->artisan('h2h:sync')->assertSuccessful();
+        $this->artisan('h2h:import-all')->assertSuccessful();
+        $this->assertSame((int) $margin, Product::where('sku', 'DEMO-TSEL20')->firstOrFail()->price->min_margin);
     }
 
     public function test_freeze_and_settings_affect_member_operations(): void

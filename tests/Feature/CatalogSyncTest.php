@@ -132,7 +132,7 @@ class CatalogSyncTest extends TestCase
     public function test_corrupt_saved_margin_stops_both_commands_before_side_effects(): void
     {
         $this->artisan('h2h:sync')->assertSuccessful();
-        foreach (['1.000', '1e3', '', '-1', 'abc', '10000001'] as $value) {
+        foreach (['+500', '1.000', '1e3', '', '-1', 'abc', '10000001'] as $value) {
             DB::table('settings')->updateOrInsert(['key' => 'default_margin'], ['value' => $value]);
             foreach (['h2h:import-all', 'sakustok:digiflazz'] as $command) {
                 $this->artisan($command)->expectsOutputToContain('Margin')->assertFailed();
@@ -148,7 +148,7 @@ class CatalogSyncTest extends TestCase
     public function test_invalid_margin_stops_before_import_or_setup(): void
     {
         foreach (['h2h:import-all', 'sakustok:digiflazz'] as $command) {
-            foreach (['abc', '1.000', '1.5', '1e3', '-1', '', '1000000001', ' 1'] as $value) {
+            foreach (['+500', 'abc', '1.000', '1.5', '1e3', '-1', '', '1000000001', ' 1'] as $value) {
                 $this->artisan($command, ['--margin' => $value])->expectsOutputToContain('Margin')->assertFailed();
             }
         }

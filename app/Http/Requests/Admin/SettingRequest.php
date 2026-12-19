@@ -2,15 +2,21 @@
 
 namespace App\Http\Requests\Admin;
 
+use App\Services\ImportAllCatalogOffers;
+use Closure;
 use Illuminate\Foundation\Http\FormRequest;
 
 class SettingRequest extends FormRequest
 {
-    public function rules(): array
+    public function rules(ImportAllCatalogOffers $importer): array
     {
         return [
             'min_deposit' => ['required', 'integer', 'between:10000,10000000'],
-            'default_margin' => ['required', 'integer', 'between:0,10000000'],
+            'default_margin' => ['required', function (string $attribute, mixed $value, Closure $fail) use ($importer) {
+                if ($importer->parseDefaultMargin($value) === null) {
+                    $fail('Margin awal harus berupa digit rupiah dari 0 sampai 10000000 tanpa pemisah.');
+                }
+            }],
             'password' => ['required', 'current_password'],
         ];
     }
