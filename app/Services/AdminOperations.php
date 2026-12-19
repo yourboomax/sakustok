@@ -33,12 +33,15 @@ class AdminOperations
 
         return [
             'min_deposit' => (int) ($values['min_deposit'] ?? config('h2h.tripay.minimum')),
-            'default_margin' => (int) ($values['default_margin'] ?? 500),
+            'default_margin' => app(ImportAllCatalogOffers::class)->parseDefaultMargin($values->get('default_margin', 500)),
         ];
     }
 
     public function configure(User $actor, array $values): void
     {
+        $values['default_margin'] = app(ImportAllCatalogOffers::class)->parseDefaultMargin($values['default_margin'] ?? null)
+            ?? throw new H2hException('23', 'Margin awal tidak valid.');
+
         DB::transaction(function () use ($actor, $values) {
             $before = $this->settings();
             foreach (array_keys($before) as $key) {

@@ -20,6 +20,8 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->prepend(ForceHttps::class);
+        // Pertahankan input asli agar aturan digit margin sama dengan CLI.
+        $middleware->trimStrings(except: ['default_margin']);
         $middleware->append(SecurityHeaders::class);
         $middleware->alias(['bot' => GuardAgainstBots::class]);
     })
