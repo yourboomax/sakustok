@@ -18,23 +18,42 @@ class TransactionProcessor
 
     public function __construct(private WalletService $wallet, private SupplierDriver $driver, private WebhookService $webhooks) {}
 
-    public function process(int $id): void
+    public function process(int $id, ?int $checkAttemptId = null): void
     {
-        $attempt = DB::transaction(function () use ($id) {
+        $attempt = DB::transaction(function () use ($id, $checkAttemptId) {
             $order = Transaction::lockForUpdate()->find($id);
             if (! $order || $order->status !== 'pending') {
                 return null;
             }
-            if ($order->created_at->lt(now()->subMinutes(15))) {
-                $order->update(['needs_review' => true]);
+            if ($this->recoverLocked($order)) {
+                if ($checkAttemptId && ($confirmed = $this->confirmedPending($order)) && $confirmed->id === $checkAttemptId
+                    && TradingMode::ordersEnabled() && TradingMode::guard() === $order->environment) {
+                    $confirmed->touch();
 
+                    return $confirmed;
+                }
+
+                return null;
+            }
+            if ($checkAttemptId) {
                 return null;
             }
             if ($order->mode !== 'sandbox' && (! TradingMode::ordersEnabled() || TradingMode::guard() !== $order->environment)) {
                 throw new H2hException('99', 'Mode transaksi berubah.', 503);
             }
             $last = $order->attempts()->latest('id')->first();
+            if ($this->hasConflict($order) || ($last && $order->attempts()->where('id', '!=', $last->id)->where('result', '!=', 'failed')->exists())
+                || $last?->result === 'success') {
+                $order->update(['needs_review' => true]);
+
+                return null;
+            }
             if ($last && $last->result === 'pending') {
+                if ($last->updated_at->gt(now()->subMinute())) {
+                    return null;
+                }
+                $last->touch();
+
                 return $last;
             }
             $seller = SupplierProduct::available()->where('product_id', $order->product_id)
@@ -98,6 +117,14 @@ class TransactionProcessor
             }
             $attempt->update(['raw_response' => $raw, 'result' => $status]);
             if ($status === 'failed') {
+                if ($this->recoverLocked($order)) {
+                    return;
+                }
+                if ($this->hasConflict($order) || $order->attempts()->where('result', '!=', 'failed')->exists()) {
+                    $order->update(['needs_review' => true]);
+
+                    return;
+                }
                 if (in_array($raw['rc'], ['51', '52', '54', '57', '59', '72', '73', '84'], true)) {
                     $this->finish($order, 'failed');
                 } else {
@@ -134,10 +161,83 @@ class TransactionProcessor
         $this->webhooks->schedule($order);
     }
 
+    private function hasConflict(Transaction $order): bool
+    {
+        return DB::table('audit_logs')->where('subject_type', 'transaction')->where('subject_id', $order->id)
+            ->where('action', 'transaction.conflict')->exists();
+    }
+
+    // Cek prabayar adalah topup ulang. Wajib ada bukti pemasok menerima referensi ini.
+    public function confirmedPending(Transaction $order): ?TransactionAttempt
+    {
+        $attempt = $order->attempts()->latest('id')->first();
+        if ($order->mode !== 'production' || $order->status !== 'pending' || $order->created_at->lte(now()->subDays(89))
+            || $this->hasConflict($order) || $attempt?->result !== 'pending'
+            || $order->attempts()->where('id', '!=', $attempt->id)->where('result', '!=', 'failed')->exists()
+            || $attempt->updated_at->gt(now()->subMinute())) {
+            return null;
+        }
+        $request = $attempt->request;
+        $raw = $attempt->raw_response;
+
+        return ($raw['status'] ?? null) === 'Pending' && ($raw['rc'] ?? null) === '03'
+            && ($raw['ref_id'] ?? null) === $attempt->supplier_ref_id && $request['ref_id'] === $attempt->supplier_ref_id
+            && ($raw['customer_no'] ?? null) === $request['customer_no'] && $request['customer_no'] === $order->destination.$order->zone
+            && ($raw['buyer_sku_code'] ?? null) === $request['buyer_sku_code']
+            && ($request['max_price'] ?? null) === $order->cost && $order->cost <= $order->max_cost
+            ? $attempt : null;
+    }
+
+    // Pemanggil harus memegang kunci baris pesanan.
+    public function recoverLocked(Transaction $order): bool
+    {
+        if ($order->status !== 'pending' || ! $order->created_at->lt(now()->subMinutes(15))) {
+            return false;
+        }
+
+        $attempts = $order->attempts()->get();
+        $safe = $attempts->isEmpty()
+            ? $order->supplier_product_id === null
+            : $attempts->every(function ($attempt) {
+                $raw = $attempt->raw_response;
+
+                return $attempt->result === 'failed' && ($raw['status'] ?? null) === 'Gagal'
+                    && in_array($raw['rc'] ?? null, self::FAILED, true)
+                    && ($raw['ref_id'] ?? null) === $attempt->supplier_ref_id
+                    && ($attempt->request['ref_id'] ?? null) === $attempt->supplier_ref_id
+                    && ($raw['customer_no'] ?? null) === ($attempt->request['customer_no'] ?? false)
+                    && ($raw['buyer_sku_code'] ?? null) === ($attempt->request['buyer_sku_code'] ?? false);
+            });
+        if ($order->mode === 'production') {
+            $entries = DB::table('balance_mutations')->where('reference_type', 'transaction')->where('reference_id', $order->id);
+            $safe = $safe && $order->environment === TradingMode::guard() && $order->price > 0
+                && ! (clone $entries)->where('type', 'refund')->exists()
+                && $entries->where('user_id', $order->user_id)->where('type', 'purchase')->where('amount', -$order->price)->exists();
+        }
+        if (! $safe || $this->hasConflict($order)) {
+            $order->update(['needs_review' => true]);
+
+            return true;
+        }
+
+        $this->finish($order, 'failed');
+        DB::table('audit_logs')->insert([
+            'action' => 'transaction.expired', 'subject_type' => 'transaction', 'subject_id' => $order->id,
+            'after' => json_encode(['attempts' => $attempts->count()]), 'created_at' => now(),
+        ]);
+
+        return true;
+    }
+
     public function poll(): void
     {
         Transaction::where('status', 'pending')->where('created_at', '<', now()->subMinutes(15))
-            ->where('needs_review', false)->update(['needs_review' => true]);
+            ->eachById(function ($candidate) {
+                DB::transaction(function () use ($candidate) {
+                    $order = Transaction::lockForUpdate()->findOrFail($candidate->id);
+                    $this->recoverLocked($order);
+                }, 3);
+            });
         Transaction::where('status', 'pending')->where('created_at', '>=', now()->subMinutes(15))
             ->where('created_at', '<=', now()->subMinute())->eachById(function ($order) {
                 ProcessTransaction::dispatch($order->id)->onQueue('poller');

@@ -26,7 +26,14 @@ Artisan::command('h2h:sync', function (CatalogSyncService $sync) {
 })->purpose('Tarik katalog prabayar dan perbarui harga SKU terkurasi');
 
 Artisan::command('h2h:import-all {--margin= : Margin rupiah per produk}', function (ImportAllCatalogOffers $importer, AdminOperations $operations) {
-    $margin = $this->option('margin') !== null ? (int) $this->option('margin') : $operations->settings()['default_margin'];
+    $margin = $this->input->hasParameterOption('--margin')
+        ? $importer->parseMargin($this->option('margin'))
+        : $operations->settings()['default_margin'];
+    if ($margin === null) {
+        $this->error(ImportAllCatalogOffers::INVALID_MARGIN);
+
+        return 1;
+    }
     $result = $importer->import(null, $margin);
     $this->info("{$result['created']} produk diimpor, {$result['skipped']} kode dilewati.");
 })->purpose('Jadikan semua penawaran Digiflazz yang tersedia sebagai produk aktif');
