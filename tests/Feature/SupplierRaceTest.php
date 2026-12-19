@@ -16,7 +16,6 @@ use App\Services\TransactionService;
 use App\Services\WalletService;
 use Illuminate\Database\Events\TransactionCommitted;
 use Illuminate\Database\Events\TransactionRolledBack;
-use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Http\Client\Events\RequestSending;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\DB;
@@ -27,13 +26,10 @@ use PDOException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
 use Symfony\Component\Process\Process;
-use Tests\TestCase;
+use Tests\RaceTestCase;
 
-class SupplierRaceTest extends TestCase
+class SupplierRaceTest extends RaceTestCase
 {
-    // Komit nyata agar koneksi callback dapat melihat hasil pemilihan upaya.
-    use DatabaseMigrations;
-
     private Transaction $order;
 
     private TransactionProcessor $processor;
@@ -121,7 +117,7 @@ class SupplierRaceTest extends TestCase
         $child = new Process([PHP_BINARY, base_path('tests/supplier-process.php')], base_path(), [
             'APP_ENV' => 'testing', 'CACHE_STORE' => 'array', 'QUEUE_CONNECTION' => 'sync',
         ]);
-        $child->setInput(json_encode([DB::connection()->getConfig(), now()->toDateTimeString(), $request, $rc])."\n");
+        $child->setInput(json_encode([$this->race->target(), now()->toDateTimeString(), $request, $rc])."\n");
 
         return $child->setTimeout(30);
     }
