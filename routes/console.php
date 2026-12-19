@@ -38,10 +38,12 @@ Artisan::command('h2h:monitor', function (FraudMonitor $monitor) {
 
 Schedule::command('h2h:monitor')->everyMinute()->withoutOverlapping(5);
 
+// Cron hosting berjalan tiap 5 atau 6 menit, jadi jadwal harus jatuh di menit kelipatan 30
+// (00:20 tidak pernah terpanggil oleh cron */6).
 Schedule::call(fn () => app(AdminReconciliationService::class)->record(now('Asia/Jakarta')->subDay()->toDateString()))
-    ->name('h2h:reconcile')->timezone('Asia/Jakarta')->dailyAt('00:20')->withoutOverlapping();
+    ->name('h2h:reconcile')->timezone('Asia/Jakarta')->dailyAt('00:30')->withoutOverlapping();
 
 Schedule::call(fn () => app(TransactionProcessor::class)->poll())->name('h2h:poll')->everyMinute()->withoutOverlapping(5);
 Schedule::call(fn () => app(DepositService::class)->expire())->name('h2h:expire')->everyMinute()->withoutOverlapping(5);
-Schedule::command('h2h:sync')->everyTenMinutes()->withoutOverlapping(10)
+Schedule::command('h2h:sync')->everyThirtyMinutes()->withoutOverlapping(10)
     ->when(fn () => CatalogSyncService::source() === 'digiflazz' && CatalogSyncService::ready());
