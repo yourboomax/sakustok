@@ -1,16 +1,31 @@
 <x-guest-layout title="Daftar reseller">
     <h1 class="text-2xl font-bold tracking-tight">Buat akun reseller</h1>
-    <p class="mb-5 mt-2 text-sm text-slate-600">Gunakan alamat email aktif untuk verifikasi akun.</p>
+    <p class="mb-5 mt-2 text-sm text-slate-600">Gunakan email dan nomor WhatsApp aktif. Tautan verifikasi dikirim ke email Anda.</p>
     <form method="POST" action="{{ route('register') }}" class="space-y-4">
         @csrf
-        @foreach (['name' => ['Nama lengkap', 'text', 'name'], 'email' => ['Email', 'email', 'username'], 'password' => ['Kata sandi', 'password', 'new-password'], 'password_confirmation' => ['Ulangi kata sandi', 'password', 'new-password']] as $name => [$label, $type, $autocomplete])
+        <x-bot-guard form="register" />
+        @foreach ([
+            'name' => ['Nama lengkap', 'text', 'name', null],
+            'email' => ['Email', 'email', 'username', null],
+            'whatsapp' => ['Nomor WhatsApp', 'tel', 'tel', 'Contoh: 081234567890'],
+            'password' => ['Kata sandi', 'password', 'new-password', null],
+            'password_confirmation' => ['Ulangi kata sandi', 'password', 'new-password', null],
+        ] as $name => [$label, $type, $autocomplete, $placeholder])
             <div>
                 <label class="block text-sm font-semibold">{{ $label }}
-                    <x-text-input :name="$name" :type="$type" :autocomplete="$autocomplete" :value="$type === 'password' ? null : old($name)" class="mt-2 min-h-11 w-full" required />
+                    <x-text-input :name="$name" :type="$type" :autocomplete="$autocomplete" :value="$type === 'password' ? null : old($name)" :placeholder="$placeholder" class="mt-2 min-h-11 w-full" required :inputmode="$type === 'tel' ? 'tel' : null" />
                 </label>
                 <x-input-error :messages="$errors->get($name)" class="mt-1" />
             </div>
         @endforeach
+        <p class="text-xs leading-5 text-slate-600">Kata sandi minimal 10 karakter berisi huruf dan angka, serta tidak termasuk sandi yang pernah bocor.</p>
+        <div>
+            <label class="flex items-start gap-3 text-sm text-slate-700">
+                <input type="checkbox" name="terms" value="1" required @checked(old('terms')) class="mt-0.5 rounded text-indigo-700">
+                <span>Saya menyetujui <a href="{{ route('company.page', 'ketentuan') }}" class="font-semibold text-indigo-700 hover:underline" target="_blank" rel="noopener">Ketentuan Layanan</a> dan <a href="{{ route('company.page', 'privasi') }}" class="font-semibold text-indigo-700 hover:underline" target="_blank" rel="noopener">Kebijakan Privasi</a>.</span>
+            </label>
+            <x-input-error :messages="$errors->get('terms')" class="mt-1" />
+        </div>
         <x-portal-action icon="daftar" class="w-full">Daftar gratis</x-portal-action>
     </form>
     <p class="mt-5 text-center text-sm">Sudah punya akun? <a class="font-bold text-indigo-700 hover:underline" href="{{ route('login') }}">Masuk</a></p>

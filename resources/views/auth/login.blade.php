@@ -3,6 +3,7 @@
     <x-auth-session-status class="mb-4" :status="session('status')" />
     <form method="POST" action="{{ route('login') }}" class="space-y-4">
         @csrf
+        <x-bot-guard form="login" />
         <label class="block text-sm font-semibold">Email
             <x-text-input class="mt-2 min-h-11 w-full" type="email" name="email" :value="old('email')" autofocus autocomplete="username" required />
         </label>

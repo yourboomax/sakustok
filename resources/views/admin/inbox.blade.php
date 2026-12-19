@@ -34,7 +34,7 @@
         @forelse ($subscribers as $subscriber)
             <form method="POST" action="{{ route('admin.moderate', ['unsubscribe', $subscriber->id]) }}" class="flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm">
                 @csrf<span class="break-all">{{ $subscriber->email }}</span>
-                <button class="min-h-11 font-semibold text-rose-800" onclick="return confirm('Hentikan langganan alamat ini?')">Hentikan langganan</button>
+                <button class="min-h-11 font-semibold text-rose-800" x-data x-on:click="if (! confirm('Hentikan langganan alamat ini?')) $event.preventDefault()">Hentikan langganan</button>
             </form>
         @empty<p>Belum ada pendaftar.</p>@endforelse
         {{ $subscribers->links() }}

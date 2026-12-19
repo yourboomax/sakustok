@@ -17,6 +17,7 @@
             <p class="mb-4 mt-3 text-sm leading-6 text-slate-300">Daftarkan email untuk informasi produk dan pembaruan API SakuStok.</p>
             <form method="POST" action="{{ route('company.subscribe') }}" class="space-y-3">
                 @csrf
+        <x-bot-guard form="newsletter" />
                 <label class="block"><span class="sr-only">Email newsletter</span><input name="newsletter_email" type="email" required autocomplete="email" maxlength="254" placeholder="Alamat email" class="min-h-11 w-full rounded-xl border-slate-500 bg-white/10 text-white placeholder:text-slate-300 focus:ring-teal-300"></label>
                 @error('newsletter_email')<p role="alert" class="text-sm text-amber-200">{{ $message }}</p>@enderror
                 @if (session('subscribed'))<p role="status" class="text-sm text-teal-200">{{ session('subscribed') }}</p>@endif

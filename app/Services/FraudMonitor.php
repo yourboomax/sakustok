@@ -13,6 +13,7 @@ class FraudMonitor
         'api' => ['warning', 'Akses API ditolak', 'Minimal 10 respons 401 atau 403 dari satu IP dalam 5 menit.'],
         'callback' => ['critical', 'Callback tidak sah', 'Minimal 3 callback ditolak (403) dari satu IP dalam 5 menit.'],
         'admin' => ['critical', 'Akses admin ditolak', 'Minimal 3 penolakan akses admin dari satu IP dalam 5 menit.'],
+        'bot' => ['warning', 'Bot formulir', 'Minimal 5 kiriman formulir yang tertahan pengaman bot dari satu IP dalam 5 menit.'],
         'velocity' => ['warning', 'Lonjakan pesanan', 'Minimal 10 pesanan berbeda per akun dalam 5 menit.'],
         'destination' => ['warning', 'Tujuan lintas akun', 'Minimal 3 akun memesan SKU yang sama ke tujuan dan zona yang sama dalam 15 menit.'],
         'deposit' => ['critical', 'Deposit perlu verifikasi', 'Pembayaran bertanda tinjauan, termasuk nominal tidak sesuai, konflik atau pembayaran terlambat.'],
@@ -38,6 +39,7 @@ class FraudMonitor
             $sources = [
                 'login' => [(clone $security)->where('event', 'login.failed'), 5],
                 'admin' => [(clone $security)->where('event', 'admin.denied'), 3],
+                'bot' => [(clone $security)->where('event', 'bot.blocked'), 5],
                 'callback' => [(clone $security)->whereIn('event', ['callback.tripay', 'callback.digiflazz'])->where('http_status', 403), 3],
                 'api' => [DB::table('api_logs')->where('created_at', '>=', $since)->whereNotNull('ip')->whereIn('status_code', [401, 403]), 10],
             ];
