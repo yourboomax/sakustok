@@ -22,7 +22,10 @@
             <x-admin.field name="reason" label="Alasan atau hasil pemeriksaan" minlength="5" maxlength="200" />
             <div class="flex flex-wrap gap-2">
                 <x-admin.button name="action" value="flag">Tandai untuk ditinjau</x-admin.button>
-                @if ($order->status === 'pending' && $order->attempts->last()?->result === 'pending' && $order->created_at->gte(now()->subMinutes(15)))
+                @if ($order->status === 'pending' && $order->created_at->lt(now()->subMinutes(15)))
+                    <x-admin.button name="action" value="check">Evaluasi bukti dan pulihkan pesanan</x-admin.button>
+                    <p>Referensi yang diakui tertunda oleh pemasok dapat dicek ulang. Hasil tidak pasti tetap menunggu konfirmasi.</p>
+                @elseif ($order->status === 'pending' && $order->attempts->last()?->result === 'pending' && $order->created_at->gte(now()->subMinutes(15)))
                     <x-admin.button name="action" value="check">Cek referensi yang sama</x-admin.button>
                 @elseif ($order->status !== 'pending' && $order->needs_review)
                     <x-admin.button name="action" value="resolve">Selesaikan tinjauan</x-admin.button>

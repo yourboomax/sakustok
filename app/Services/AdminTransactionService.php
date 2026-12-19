@@ -27,6 +27,11 @@ class AdminTransactionService
                     throw new H2hException('24', 'Refund hanya untuk pesanan gagal yang sudah didebit dan belum dikembalikan.', 409);
                 }
                 $this->wallet->refund($order);
+            } elseif ($action === 'check' && app(TransactionProcessor::class)->recoverLocked($order)) {
+                $order->refresh();
+                if ($confirmed = app(TransactionProcessor::class)->confirmedPending($order)) {
+                    ProcessTransaction::dispatch($order->id, $confirmed->id)->onQueue('poller')->afterCommit();
+                }
             } elseif ($action === 'check') {
                 $attempt = $order->attempts()->latest('id')->first();
                 if ($order->status !== 'pending' || $attempt?->result !== 'pending' || $order->created_at->lt(now()->subMinutes(15))) {

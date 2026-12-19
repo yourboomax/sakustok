@@ -13,7 +13,7 @@ class ProcessTransaction implements ShouldQueue
 
     public int $tries = 3;
 
-    public function __construct(public int $transactionId) {}
+    public function __construct(public int $transactionId, public ?int $checkAttemptId = null) {}
 
     public function middleware(): array
     {
@@ -22,6 +22,6 @@ class ProcessTransaction implements ShouldQueue
 
     public function handle(TransactionProcessor $processor): void
     {
-        $processor->process($this->transactionId);
+        $processor->process($this->transactionId, $this->checkAttemptId ?? null);
     }
 }

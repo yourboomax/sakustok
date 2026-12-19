@@ -28,6 +28,92 @@ class H2hTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_overdue_unsent_orders_recover_once(): void
+    {
+        $this->fund();
+        $processor = app(TransactionProcessor::class);
+        ApiCredential::query()->update(['webhook_url' => 'https://example.org/hook']);
+        foreach (['api', 'panel', 'admin'] as $path) {
+            $order = app(TransactionService::class)->create($this->user, [...$this->input, 'ref_id' => $path], 'production', $path === 'panel' ? 'panel' : 'api');
+            $order->update(['needs_review' => true]);
+            $this->travelTo($order->created_at->addSeconds(901));
+            if ($path === 'panel') {
+                $processor->poll();
+            } elseif ($path === 'admin') {
+                app(\App\Services\AdminTransactionService::class)->handle(User::factory()->create(['role' => 'admin']), $order, 'check', 'Antrean macet');
+            }
+            $processor->process($order->id);
+            $processor->poll();
+            $this->assertSame('failed', $order->refresh()->status);
+            $this->assertSame(20000, Balance::first()->amount);
+            $this->assertDatabaseCount('transaction_attempts', 0);
+        }
+        $this->assertDatabaseCount('webhook_deliveries', 3);
+        $this->assertSame(3, BalanceMutation::where('type', 'refund')->count());
+        Http::assertNothingSent();
+    }
+
+    public function test_admin_checks_only_acknowledged_pending_reference(): void
+    {
+        $this->fund();
+        Product::where('sku', 'ML86')->firstOrFail()->sellers()->firstOrFail()->update(['buyer_sku_code' => 'TEST-PENDING']);
+        $order = app(TransactionService::class)->create($this->user, $this->input);
+        $processor = app(TransactionProcessor::class);
+        $processor->process($order->id);
+        $attempt = $order->attempts()->firstOrFail();
+        $this->travel(16)->minutes();
+        app(\App\Services\AdminTransactionService::class)->handle(User::factory()->create(['role' => 'admin']), $order, 'check', 'Periksa bukti');
+        Queue::assertPushed(ProcessTransaction::class, fn ($job) => $job->checkAttemptId === $attempt->id);
+        $processor->process($order->id, $attempt->id);
+        $this->assertDatabaseCount('transaction_attempts', 1);
+        $this->sendCallback([...$attempt->request, 'status' => 'Sukses', 'rc' => '00', 'sn' => 'OK'])->assertOk();
+        $processor->process($order->id, $attempt->id);
+        $this->assertSame('success', $order->refresh()->status);
+        $this->assertSame(500, Balance::first()->amount);
+    }
+
+    public function test_failure_cannot_refund_another_uncertain_attempt(): void
+    {
+        $this->fund();
+        Product::where('sku', 'ML86')->firstOrFail()->sellers()->firstOrFail()->update(['buyer_sku_code' => 'TEST-TIMEOUT']);
+        $order = app(TransactionService::class)->create($this->user, $this->input);
+        $processor = app(TransactionProcessor::class);
+        $this->travelTo($order->created_at->addSeconds(899));
+        $processor->process($order->id);
+        $first = $order->attempts()->firstOrFail();
+        $next = $first->replicate();
+        $next->supplier_ref_id = 'S'.\Illuminate\Support\Str::ulid();
+        $next->request = [...$first->request, 'ref_id' => $next->supplier_ref_id];
+        $next->save();
+        $this->travel(3)->seconds();
+        $this->sendCallback([...$next->request, 'status' => 'Gagal', 'rc' => '02'])->assertOk();
+        $processor->poll();
+        $processor->process($order->id);
+        $this->assertSame('pending', $order->refresh()->status);
+        $this->assertSame(500, Balance::first()->amount);
+        $this->sendCallback([...$first->request, 'status' => 'Gagal', 'rc' => '02'])->assertOk();
+        $this->assertSame('failed', $order->refresh()->status);
+        $this->assertSame(20000, Balance::first()->amount);
+    }
+
+    public function test_late_failure_after_uncertain_delivery(): void
+    {
+        $this->fund();
+        Product::where('sku', 'ML86')->firstOrFail()->sellers()->firstOrFail()->update(['buyer_sku_code' => 'TEST-TIMEOUT']);
+        $order = app(TransactionService::class)->create($this->user, $this->input);
+        $processor = app(TransactionProcessor::class);
+        $this->travelTo($order->created_at->addMinutes(15));
+        $processor->process($order->id);
+        $data = [...$order->attempts()->firstOrFail()->request, 'status' => 'Gagal', 'rc' => '02'];
+        $this->travel(2)->seconds();
+        $processor->poll();
+        $this->assertSame(500, Balance::first()->amount);
+        $this->sendCallback($data)->assertOk();
+        $this->sendCallback($data)->assertOk();
+        $this->assertSame('failed', $order->refresh()->status);
+        $this->assertSame(20000, Balance::first()->amount);
+    }
+
     private User $user;
 
     private array $keys;
