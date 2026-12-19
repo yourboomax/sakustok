@@ -28,7 +28,8 @@ class DigiflazzDriver implements SupplierDriver
 
     public function pricelist(): array
     {
-        return $this->post('price-list', 'pricelist', ['cmd' => 'prepaid'], self::readKey());
+        // Daftar harga penuh berukuran beberapa MB; unduhannya bisa melewati batas 12 detik untuk transaksi.
+        return $this->post('price-list', 'pricelist', ['cmd' => 'prepaid'], self::readKey(), 60);
     }
 
     public static function readKey(): ?string
@@ -36,14 +37,14 @@ class DigiflazzDriver implements SupplierDriver
         return config('h2h.catalog_key') ?: config('h2h.key');
     }
 
-    private function post(string $path, string $suffix, array $payload, ?string $key): array
+    private function post(string $path, string $suffix, array $payload, ?string $key, int $timeout = 12): array
     {
         $username = config('h2h.username');
         if (! $username || ! $key) {
             throw new H2hException('99', 'Konfigurasi transaksi belum lengkap.', 503);
         }
         try {
-            $response = Http::withoutRedirecting()->connectTimeout(3)->timeout(12)
+            $response = Http::withoutRedirecting()->connectTimeout(3)->timeout($timeout)
                 ->post('https://api.digiflazz.com/v1/'.$path, [
                     ...$payload, 'username' => $username, 'sign' => md5($username.$key.$suffix),
                 ]);
