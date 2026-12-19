@@ -13,8 +13,8 @@ use Tests\RaceDatabase;
 require __DIR__.'/../vendor/autoload.php';
 
 [$target, $time, $request, $rc] = json_decode(fgets(STDIN), true, flags: JSON_THROW_ON_ERROR);
-$app = require __DIR__.'/../bootstrap/app.php';
 $race = RaceDatabase::child($target, webhooks: false);
+$app = require __DIR__.'/../bootstrap/app.php';
 $race->configure($app);
 $kernel = $app->make(Kernel::class);
 $kernel->bootstrap();

@@ -19,6 +19,7 @@ abstract class RaceTestCase extends TestCase
 
     public function createApplication()
     {
+        RaceDatabase::assertSerial();
         // Baca target eksplisit dari proses tes sebelum dotenv aplikasi dimuat.
         $database = getenv('DB_DATABASE');
         if (getenv('DB_CONNECTION') === 'sqlite') {
@@ -32,8 +33,8 @@ abstract class RaceTestCase extends TestCase
             }
         }
 
-        $app = require __DIR__.'/../bootstrap/app.php';
         $this->race = new RaceDatabase(getenv('DB_CONNECTION'), $database, static::WEBHOOK_QUEUE);
+        $app = require __DIR__.'/../bootstrap/app.php';
         $this->race->configure($app);
         $app->make(Kernel::class)->bootstrap();
 

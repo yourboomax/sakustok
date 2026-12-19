@@ -13,8 +13,8 @@ use Tests\RaceDatabase;
 require __DIR__.'/../vendor/autoload.php';
 
 [$target, $time, $status, $stop] = json_decode(stream_get_contents(STDIN), true, flags: JSON_THROW_ON_ERROR);
-$app = require __DIR__.'/../bootstrap/app.php';
 $race = RaceDatabase::child($target, webhooks: true);
+$app = require __DIR__.'/../bootstrap/app.php';
 $race->configure($app);
 $app->make(Kernel::class)->bootstrap();
 Carbon::setTestNow(Carbon::createFromTimestamp($time, config('app.timezone')));

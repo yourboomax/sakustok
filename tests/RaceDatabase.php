@@ -12,12 +12,51 @@ use RuntimeException;
 
 final class RaceDatabase
 {
+    private readonly ?array $endpoint;
+
     public function __construct(
         private readonly string $driver,
         private readonly string $database,
         private readonly bool $webhooks,
         private ?string $server = null,
-    ) {}
+    ) {
+        $this->endpoint = $driver === 'mysql' ? self::mysqlEnvironment() : null;
+    }
+
+    public static function assertSerial(): void
+    {
+        foreach (['LARAVEL_PARALLEL_TESTING', 'TEST_TOKEN'] as $key) {
+            if (isset($_SERVER[$key]) || isset($_ENV[$key]) || getenv($key) !== false) {
+                throw new RuntimeException('Jalankan tes konkurensi secara serial tanpa pengelolaan DB paralel.');
+            }
+        }
+    }
+
+    public static function mysqlEnvironment(): array
+    {
+        $socket = getenv('DB_SOCKET');
+
+        return self::mysqlEndpoint([
+            'host' => getenv('DB_HOST'), 'port' => getenv('DB_PORT'),
+            'unix_socket' => $socket === false ? '' : $socket,
+        ]);
+    }
+
+    // Validasi tanpa membuka PDO. Jangan mengubah localhost (socket) menjadi alamat TCP.
+    public static function mysqlEndpoint(array $connection): array
+    {
+        $host = $connection['host'] ?? null;
+        $port = $connection['port'] ?? null;
+        if (! in_array($host, ['127.0.0.1', '::1'], true)
+            || (! is_int($port) && ! is_string($port))
+            || ! preg_match('/^[1-9][0-9]{0,4}$/D', (string) $port) || (int) $port > 65535
+            || ($connection['unix_socket'] ?? '') !== '' || isset($connection['read']) || isset($connection['write'])
+            || isset($connection['url']) || ! empty($connection['options'])) {
+            throw new RuntimeException('Gunakan alamat loopback TCP dan port eksplisit untuk MySQL uji.');
+        }
+
+        return [$host, (int) $port];
+    }
 
     public function configure(Application $app): void
     {
@@ -28,27 +67,25 @@ final class RaceDatabase
             }
         });
         $app->afterBootstrapping(LoadConfiguration::class, function (Application $app) {
+            self::assertSerial();
             $driver = config('database.default');
             if (! $app->environment('testing') || $driver !== $this->driver || ! in_array($driver, ['sqlite', 'mysql'], true)
                 || $app->configurationIsCached() || $app->resolved('db') || $app->resolved('queue')) {
                 throw new RuntimeException('Lingkungan tes konkurensi tidak terisolasi.');
             }
             $connection = config("database.connections.$driver");
+            $connection['url'] = null;
+            if ($connection['driver'] !== $driver || isset($connection['read']) || isset($connection['write'])) {
+                throw new RuntimeException('Gunakan satu koneksi uji tanpa pemisahan baca dan tulis.');
+            }
             if ($driver === 'mysql') {
-                if (! in_array($connection['host'], ['127.0.0.1', 'localhost', '::1'], true)
-                    || $connection['unix_socket'] || ! $this->database || $this->database === ':memory:'
-                    || $connection['database'] !== $this->database || ! ctype_digit((string) $connection['port'])
+                if (self::mysqlEndpoint($connection) !== $this->endpoint || $connection['database'] !== $this->database
                     || ! preg_match('/^[A-Za-z0-9_-]+$/D', $this->database)) {
                     throw new RuntimeException('Gunakan MySQL lokal khusus tes.');
-                }
-                // localhost dapat memilih socket lokal dan mengabaikan port TCP.
-                if ($connection['host'] === 'localhost') {
-                    $connection['host'] = '127.0.0.1';
                 }
             } elseif ($this->database !== ':memory:' && (is_link($this->database) || realpath($this->database) !== $this->database)) {
                 throw new RuntimeException('Berkas SQLite uji tidak sesuai.');
             }
-            $connection['url'] = null;
             $connection['database'] = $this->database;
             config([
                 'database.connections' => [$driver => $connection],
@@ -65,7 +102,8 @@ final class RaceDatabase
     public function verify(): void
     {
         $config = config("database.connections.$this->driver");
-        if (DB::getDefaultConnection() !== $this->driver || $config['database'] !== $this->database || $config['url'] !== null) {
+        if (DB::getDefaultConnection() !== $this->driver || $config['database'] !== $this->database || $config['url'] !== null
+            || ($this->driver === 'mysql' && self::mysqlEndpoint($config) !== $this->endpoint)) {
             throw new RuntimeException('Konfigurasi database uji berubah.');
         }
         $db = DB::connection();
@@ -110,16 +148,22 @@ final class RaceDatabase
     {
         $this->verify();
 
-        return [$this->driver, $this->database, $this->server];
+        return [$this->driver, $this->database, $this->server, $this->endpoint];
     }
 
     public static function child(array $target, bool $webhooks): self
     {
-        [$driver, $database, $server] = $target;
+        self::assertSerial();
+        [$driver, $database, $server, $endpoint] = $target;
         if ($driver === 'mysql' && ! $server) {
             throw new RuntimeException('Identitas server induk wajib tersedia.');
         }
 
-        return new self($driver, $database, $webhooks, $server);
+        $child = new self($driver, $database, $webhooks, $server);
+        if ($child->endpoint !== $endpoint) {
+            throw new RuntimeException('Alamat DB anak berbeda dari induk.');
+        }
+
+        return $child;
     }
 }

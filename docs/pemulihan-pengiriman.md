@@ -52,7 +52,7 @@ Rujukan Digiflazz mengenai [cek status prabayar](https://developer.digiflazz.com
 
 ## Uji terisolasi
 
-Jalankan `php vendor/bin/phpunit --filter SupplierRaceTest` dalam lingkungan testing. SQLite memori memakai satu koneksi. Untuk tes lintas proses gunakan MySQL InnoDB khusus uji yang boleh dikosongkan dan arahkan variabel DB testing ke sana. Tes menjalankan migrasi ulang dan memerlukan PHP CLI dengan `proc_open` serta akses ke daftar proses milik akun DB uji. HTTP pemasok dipalsukan dan antrean webhook hanya dicatat.
+Jalankan `php vendor/bin/phpunit --filter SupplierRaceTest` secara serial dalam lingkungan testing. Ikuti [prasyarat isolasi tes konkurensi](webhook-reseller.md#regresi), termasuk alamat loopback TCP dan port eksplisit untuk MySQL. SQLite memori memakai satu koneksi. Untuk tes lintas proses gunakan MySQL InnoDB khusus uji yang boleh dikosongkan dan arahkan variabel DB testing ke sana. Tes menjalankan migrasi ulang dan memerlukan PHP CLI dengan `proc_open` serta akses ke daftar proses milik akun DB uji. HTTP pemasok dipalsukan dan antrean webhook hanya dicatat.
 
 - Filter `callback_wins_before_transport` menyisipkan callback bertanda tangan sesudah pembacaan konflik dan pada `RequestSending`. Sesudah callback komit, total tetap satu POST awal dan satu debit. RC 54 menghasilkan satu refund dan RC 00 tanpa refund. Keduanya menjadwalkan satu webhook.
 - Filter `sender_holds_lock` mengamati proses callback MySQL menunggu kunci sesudah SELECT terakhir. Progres unggahan nol belum membuka kunci. Sesudah progres positif, callback komit sebelum respons palsu dikembalikan. Total dua POST dengan referensi sama termasuk POST awal.
