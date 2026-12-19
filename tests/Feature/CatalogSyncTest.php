@@ -70,6 +70,64 @@ class CatalogSyncTest extends TestCase
         Http::assertNothingSent();
     }
 
+    #[\PHPUnit\Framework\Attributes\DataProvider('validMargins')]
+    public function test_setup_margin_for_new_sku(array $options, int $margin): void
+    {
+        $dir = sys_get_temp_dir().'/sakustok-margin-'.bin2hex(random_bytes(4));
+        mkdir($dir, 0700);
+        $this->app->useEnvironmentPath($dir);
+        $this->app->loadEnvironmentFrom('.env');
+        Http::fake(['https://api.digiflazz.com/v1/price-list' => Http::response(['data' => [$this->offer('ML-NEW', '15000')]])]);
+        try {
+            $this->artisan('sakustok:digiflazz', $options)
+                ->expectsQuestion('Username Buyer Digiflazz', 'buyer-cli')
+                ->expectsQuestion('API key Digiflazz (tidak ditampilkan)', 'dummy-test')
+                ->assertSuccessful();
+            $this->assertSame(15000 + $margin, Product::where('sku', 'ML-NEW')->firstOrFail()->price->price);
+        } finally {
+            if (file_exists($dir.'/.env')) {
+                unlink($dir.'/.env');
+            }
+            rmdir($dir);
+        }
+    }
+
+    public static function validMargins(): array
+    {
+        return [[[], 500], [['--margin' => '0'], 0], [['--margin' => '1000'], 1000], [['--margin' => '1000000000'], 1000000000]];
+    }
+
+    public function test_zero_margin_for_new_sku_survives_reimport(): void
+    {
+        $this->artisan('h2h:sync')->assertSuccessful();
+        $this->artisan('h2h:import-all', ['--margin' => '0'])->assertSuccessful();
+        $this->artisan('h2h:import-all', ['--margin' => '1000'])->assertSuccessful();
+        $this->artisan('h2h:sync')->assertSuccessful();
+        $this->assertSame(20200, Product::where('sku', 'DEMO-TSEL20')->firstOrFail()->price->price);
+    }
+
+    public function test_default_margin_and_explicit_zero_survive_sync(): void
+    {
+        $this->artisan('h2h:sync')->assertSuccessful();
+        $this->artisan('h2h:import-all')->assertSuccessful();
+        $existing = Product::where('sku', 'DEMO-TSEL20')->firstOrFail();
+        $this->assertSame(500, $existing->price->min_margin);
+        $this->artisan('h2h:import-all', ['--margin' => '0'])->assertSuccessful();
+        $this->artisan('h2h:sync')->assertSuccessful();
+        $this->assertSame(500, $existing->refresh()->price->min_margin);
+    }
+
+    public function test_invalid_margin_stops_before_import_or_setup(): void
+    {
+        foreach (['h2h:import-all', 'sakustok:digiflazz'] as $command) {
+            foreach (['abc', '1.000', '1.5', '1e3', '-1', '', '1000000001', ' 1'] as $value) {
+                $this->artisan($command, ['--margin' => $value])->expectsOutputToContain('Margin')->assertFailed();
+            }
+        }
+        Http::assertNothingSent();
+        $this->assertDatabaseMissing('audit_logs', ['action' => 'catalog.imported_all']);
+    }
+
     public function test_import_all_turns_every_available_offer_into_a_visible_product_once(): void
     {
         $this->artisan('h2h:sync')->assertSuccessful();

@@ -10,6 +10,17 @@ use Illuminate\Support\Str;
 
 class ImportAllCatalogOffers
 {
+    public const INVALID_MARGIN = 'Margin harus berupa digit rupiah dari 0 sampai 1000000000 tanpa pemisah.';
+
+    public function parseMargin(mixed $value): ?int
+    {
+        if ((! is_string($value) && ! is_int($value)) || ! preg_match('/\A[0-9]+\z/', (string) $value)) {
+            return null;
+        }
+
+        return (int) $value <= 1000000000 ? (int) $value : null;
+    }
+
     public function import(?User $actor, int $margin): array
     {
         abort_if($actor && ! $actor->isAdmin(), 403);

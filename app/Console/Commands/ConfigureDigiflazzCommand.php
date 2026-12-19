@@ -19,6 +19,14 @@ class ConfigureDigiflazzCommand extends Command
 
     public function handle(ImportAllCatalogOffers $importer, AdminOperations $operations): int
     {
+        $margin = $this->input->hasParameterOption('--margin')
+            ? $importer->parseMargin($this->option('margin'))
+            : $operations->settings()['default_margin'];
+        if ($margin === null) {
+            $this->error(ImportAllCatalogOffers::INVALID_MARGIN);
+
+            return 1;
+        }
         if (! $this->input->isInteractive()) {
             $this->error('Gunakan terminal interaktif agar kredensial tidak tersimpan di riwayat perintah.');
 
@@ -54,7 +62,6 @@ class ConfigureDigiflazzCommand extends Command
 
             return self::FAILURE;
         }
-        $margin = $this->option('margin') !== null ? (int) $this->option('margin') : $operations->settings()['default_margin'];
         $result = $importer->import(null, $margin);
         $this->info("{$result['created']} produk diimpor dengan margin Rp".number_format($margin, 0, ',', '.').". {$result['skipped']} kode dilewati.");
         if ($refreshCache) {
