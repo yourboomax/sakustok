@@ -284,9 +284,19 @@ class H2hTest extends TestCase
         app(TransactionProcessor::class)->process($order->id);
         Queue::assertPushed(DispatchMemberWebhook::class, 1);
         $service = app(WebhookService::class);
-        $service->deliver(1);
+        $first = Queue::pushed(DispatchMemberWebhook::class)->sole()->deliveryId;
+        $service->deliver($first);
         $this->travel(1)->minute();
-        $service->deliver(2);
+        $second = DB::table('webhook_deliveries')->where('transaction_id', $order->id)->where('attempt', 2)->sole();
+        $service->deliver($second->id);
+        Http::assertSentCount(2);
+        $this->assertNotEmpty($second->event_id);
+        foreach (Http::recorded() as [$request]) {
+            $this->assertTrue($request->hasHeader('X-SakuStok-Event', 'transaction.updated'));
+            $this->assertTrue($request->hasHeader('X-SakuStok-Event-Id', $second->event_id));
+            $this->assertSame(json_encode(['data' => $order->refresh()->memberData()]), $request->body());
+            $this->assertTrue($request->hasHeader('X-SakuStok-Signature', hash_hmac('sha256', $request->body(), $this->keys['secret'])));
+        }
         Http::assertSent(fn (Request $request) => $request->hasHeader('X-SakuStok-Signature', hash_hmac('sha256', $request->body(), $this->keys['secret']))
             && ! str_contains($request->body(), 'cost') && $request['data']['status'] === 'success');
         $this->assertDatabaseHas('webhook_deliveries', ['attempt' => 2, 'http_status' => 204]);
