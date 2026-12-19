@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\User;
+use App\Services\AdminOperations;
 use App\Services\CatalogService;
 use App\Services\CatalogSyncService;
 use App\Services\Suppliers\DigiflazzDriver;
@@ -15,6 +16,7 @@ use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class CatalogSyncTest extends TestCase
@@ -70,7 +72,7 @@ class CatalogSyncTest extends TestCase
         Http::assertNothingSent();
     }
 
-    #[\PHPUnit\Framework\Attributes\DataProvider('validMargins')]
+    #[DataProvider('validMargins')]
     public function test_setup_margin_for_new_sku(array $options, int $margin): void
     {
         $dir = sys_get_temp_dir().'/sakustok-margin-'.bin2hex(random_bytes(4));
@@ -115,6 +117,32 @@ class CatalogSyncTest extends TestCase
         $this->artisan('h2h:import-all', ['--margin' => '0'])->assertSuccessful();
         $this->artisan('h2h:sync')->assertSuccessful();
         $this->assertSame(500, $existing->refresh()->price->min_margin);
+    }
+
+    public function test_saved_margin_boundaries_apply_to_import(): void
+    {
+        $this->artisan('h2h:sync')->assertSuccessful();
+        DB::table('settings')->updateOrInsert(['key' => 'default_margin'], ['value' => '0']);
+        $this->assertSame(0, app(AdminOperations::class)->settings()['default_margin']);
+        DB::table('settings')->where('key', 'default_margin')->update(['value' => '10000000']);
+        $this->artisan('h2h:import-all')->assertSuccessful();
+        $this->assertSame(10000000, Product::where('sku', 'DEMO-TSEL20')->firstOrFail()->price->min_margin);
+    }
+
+    public function test_corrupt_saved_margin_stops_both_commands_before_side_effects(): void
+    {
+        $this->artisan('h2h:sync')->assertSuccessful();
+        foreach (['1.000', '1e3', '', '-1', 'abc', '10000001'] as $value) {
+            DB::table('settings')->updateOrInsert(['key' => 'default_margin'], ['value' => $value]);
+            foreach (['h2h:import-all', 'sakustok:digiflazz'] as $command) {
+                $this->artisan($command)->expectsOutputToContain('Margin')->assertFailed();
+            }
+        }
+        Http::assertNothingSent();
+        $this->assertDatabaseMissing('products', ['sku' => 'DEMO-TSEL20']);
+        $this->assertDatabaseMissing('audit_logs', ['action' => 'catalog.imported_all']);
+        $this->artisan('h2h:import-all', ['--margin' => '0'])->assertSuccessful();
+        $this->assertSame(0, Product::where('sku', 'DEMO-TSEL20')->firstOrFail()->price->min_margin);
     }
 
     public function test_invalid_margin_stops_before_import_or_setup(): void

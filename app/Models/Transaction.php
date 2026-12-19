@@ -10,7 +10,7 @@ class Transaction extends Model
 {
     protected $guarded = ['id'];
 
-    protected $hidden = ['request_hash', 'cost', 'max_cost', 'needs_review'];
+    protected $hidden = ['request_hash', 'buyer_hash', 'send_token', 'cost', 'max_cost', 'needs_review'];
 
     protected $casts = ['price' => 'integer', 'max_cost' => 'integer', 'needs_review' => 'boolean', 'finalized_at' => 'datetime'];
 

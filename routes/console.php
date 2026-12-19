@@ -38,6 +38,15 @@ Artisan::command('h2h:import-all {--margin= : Margin rupiah per produk}', functi
     $this->info("{$result['created']} produk diimpor, {$result['skipped']} kode dilewati.");
 })->purpose('Jadikan semua penawaran Digiflazz yang tersedia sebagai produk aktif');
 
+Artisan::command('h2h:settle-stopped {trx_id} {token} {--sender-stopped}', function (TransactionProcessor $processor) {
+    if (! $this->option('sender-stopped') || ! $processor->settleStoppedSend($this->argument('trx_id'), $this->argument('token'))) {
+        $this->error('Periksa penghentian worker, token, tenggat dan bukti final. Pesanan tidak diubah.');
+
+        return 1;
+    }
+    $this->info('Pesanan diselesaikan dari bukti final yang tersimpan.');
+})->purpose('Selesaikan satu pesanan setelah proses pengirim terbukti berhenti permanen');
+
 Artisan::command('h2h:monitor', function (FraudMonitor $monitor) {
     $count = $monitor->scan();
     $this->info("Pemindaian selesai: $count sinyal terdeteksi.");
