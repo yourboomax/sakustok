@@ -10,28 +10,170 @@ use App\Services\AdminOperations;
 use App\Services\CatalogService;
 use App\Services\TradingMode;
 use App\Services\WalletService;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 class MemberPanel
 {
-    public function overview(User $user, CatalogService $catalog, WalletService $wallet): array
+    /** Urutan kategori mengikuti panel reseller pada umumnya: game dulu, lalu pulsa dan PPOB. */
+    public const CATEGORIES = [
+        'game' => 'Top up game', 'pulsa' => 'Pulsa', 'data' => 'Paket data',
+        'voucher' => 'Voucher', 'ppob' => 'PPOB & tagihan', 'streaming' => 'Streaming',
+    ];
+
+    public const STATUSES = ['pending' => 'Diproses', 'success' => 'Berhasil', 'failed' => 'Gagal'];
+
+    public const PERIODS = ['today' => 'Hari ini', '7d' => '7 hari terakhir', '30d' => '30 hari terakhir', 'month' => 'Bulan ini'];
+
+    public function __construct(private CatalogService $catalog, private WalletService $wallet) {}
+
+    private function orders(User $user): Builder
     {
-        $products = $catalog->products('production');
-        $category = request()->query('layanan');
-        $selected = collect($products)->first(fn ($product) => $product['sku'] === request()->query('sku') && $product['status'] === 'active');
-        $initialBrand = $selected['brand'] ?? collect($products)->first(fn ($product) => $category && $product['category'] === $category && $product['status'] === 'active')['brand'] ?? '';
+        return Transaction::where('user_id', $user->id)->where('mode', 'production');
+    }
+
+    public function home(User $user): array
+    {
+        $today = now('Asia/Jakarta')->startOfDay()->utc();
+        $stats = $this->orders($user)->where('created_at', '>=', $today)
+            ->selectRaw("COUNT(*) AS total, SUM(CASE WHEN status = 'success' THEN 1 ELSE 0 END) AS success, SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pending, SUM(CASE WHEN status = 'success' THEN price ELSE 0 END) AS spent")
+            ->first();
+        $walletToday = BalanceMutation::where('user_id', $user->id)->where('created_at', '>=', $today)
+            ->selectRaw("SUM(CASE WHEN type = 'adjustment' THEN amount ELSE 0 END) AS adjustment, SUM(CASE WHEN type = 'refund' THEN amount ELSE 0 END) AS refund")->first();
+        $depositStats = Deposit::where('user_id', $user->id)->latest('id')->first();
+        $lastMutation = BalanceMutation::where('user_id', $user->id)->latest('id')->first();
+        $products = collect($this->catalog->products('production'));
+
+        return [
+            'balance' => $this->wallet->amount($user->id),
+            'ordersEnabled' => TradingMode::ordersEnabled(),
+            'depositsEnabled' => TradingMode::depositsEnabled(),
+            'today' => [
+                'total' => (int) $stats->total, 'success' => (int) $stats->success, 'pending' => (int) $stats->pending,
+                'spent' => (int) $stats->spent, 'refund' => (int) $walletToday->refund,
+                'adjustment' => (int) $walletToday->adjustment,
+            ],
+            'lastActivity' => $lastMutation?->created_at ?? $depositStats?->created_at ?? $user->created_at,
+            'hotProducts' => $products->where('status', 'active')->take(8)->values(),
+            'recent' => $this->orders($user)->with('product:id,name,brand')->latest('id')->limit(5)->get(),
+            'recentDeposits' => Deposit::where('user_id', $user->id)->latest('id')->limit(3)->get(),
+        ];
+    }
+
+    public function buy(User $user, array $filters): array
+    {
+        $products = $this->catalog->products('production');
+        $selected = collect($products)->first(fn ($product) => $product['sku'] === ($filters['sku'] ?? null) && $product['status'] === 'active');
+        $category = $selected['category'] ?? $filters['layanan'] ?? null;
+
+        return [
+            'balance' => $this->wallet->amount($user->id),
+            'ordersEnabled' => TradingMode::ordersEnabled(),
+            'products' => $products,
+            'initialCategory' => array_key_exists((string) $category, self::CATEGORIES) ? $category : array_key_first(self::CATEGORIES),
+            'initialBrand' => $selected['brand'] ?? '',
+            'initialSku' => $selected['sku'] ?? '',
+        ];
+    }
+
+    public function history(User $user, array $filters): LengthAwarePaginator
+    {
+        return $this->filteredOrders($user, $filters)->with('product:id,name,brand')->latest('id')->paginate(20)->withQueryString();
+    }
+
+    public function filteredOrders(User $user, array $filters): Builder
+    {
+        $query = $this->orders($user);
+        if (isset($filters['status'])) {
+            $query->where('status', $filters['status']);
+        }
+        if (isset($filters['from'])) {
+            $query->where('created_at', '>=', Carbon::parse($filters['from'], 'Asia/Jakarta')->startOfDay()->utc());
+        }
+        if (isset($filters['until'])) {
+            $query->where('created_at', '<', Carbon::parse($filters['until'], 'Asia/Jakarta')->startOfDay()->addDay()->utc());
+        }
+        if (filled($filters['q'] ?? null)) {
+            $search = '%'.$filters['q'].'%';
+            $query->where(fn ($q) => $q->where('ref_id', 'like', $search)->orWhere('trx_id', 'like', $search)
+                ->orWhere('destination', 'like', $search)->orWhere('sku', 'like', $search));
+        }
+
+        return $query;
+    }
+
+    public function deposit(User $user): array
+    {
+        $groups = [];
+        foreach (config('h2h.tripay.methods') as $code => $label) {
+            $groups[$code === 'QRIS' ? 'QRIS' : (str_ends_with($code, 'VA') ? 'Virtual Account' : 'Lainnya')][$code] = $label;
+        }
+
+        return [
+            'balance' => $this->wallet->amount($user->id),
+            'depositsEnabled' => TradingMode::depositsEnabled(),
+            'minimum' => app(AdminOperations::class)->settings()['min_deposit'],
+            'methodGroups' => $groups,
+            'recent' => Deposit::where('user_id', $user->id)->latest('id')->limit(5)->get(),
+        ];
+    }
+
+    public function deposits(User $user): LengthAwarePaginator
+    {
+        return Deposit::where('user_id', $user->id)->latest('id')->paginate(20);
+    }
+
+    public function mutations(User $user, array $filters): array
+    {
+        return [
+            'balance' => $this->wallet->amount($user->id),
+            'mutations' => BalanceMutation::where('user_id', $user->id)
+                ->when($filters['type'] ?? null, fn ($query, $type) => $query->where('type', $type))
+                ->latest('id')->paginate(25)->withQueryString(),
+        ];
+    }
+
+    public function prices(array $filters): array
+    {
+        $products = collect($this->catalog->products('production'));
+        $category = $filters['kategori'] ?? null;
+        $inCategory = $category ? $products->where('category', $category) : $products;
 
         return [
             'ordersEnabled' => TradingMode::ordersEnabled(),
-            'depositsEnabled' => TradingMode::depositsEnabled(),
-            'minimum' => app(AdminOperations::class)->settings()['min_deposit'],
-            'balance' => $wallet->amount($user->id),
-            'products' => $products,
-            'initialBrand' => $initialBrand,
-            'initialSku' => $selected['sku'] ?? '',
-            'orders' => Transaction::where('user_id', $user->id)->where('mode', 'production')->latest('id')->paginate(10),
-            'deposits' => Deposit::where('user_id', $user->id)->latest('id')->limit(10)->get(),
-            'mutations' => BalanceMutation::where('user_id', $user->id)->latest('id')->limit(10)->get(),
+            'brands' => $inCategory->pluck('brand')->unique()->sort()->values()->all(),
+            'products' => $inCategory->when($filters['brand'] ?? null, fn ($items, $brand) => $items->where('brand', $brand))->values(),
+            'counts' => $products->countBy('category')->all(),
+        ];
+    }
+
+    public function report(User $user, string $period): array
+    {
+        $now = now('Asia/Jakarta');
+        $start = match ($period) {
+            '7d' => $now->copy()->subDays(6)->startOfDay(),
+            '30d' => $now->copy()->subDays(29)->startOfDay(),
+            'month' => $now->copy()->startOfMonth(),
+            default => $now->copy()->startOfDay(),
+        };
+        $orders = $this->orders($user)->where('transactions.created_at', '>=', $start->copy()->utc());
+        $totals = (clone $orders)->selectRaw("COUNT(*) AS total, SUM(CASE WHEN status = 'success' THEN 1 ELSE 0 END) AS success, SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed, SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pending, SUM(CASE WHEN status = 'success' THEN price ELSE 0 END) AS spent")->first();
+        $byBrand = (clone $orders)->join('products', 'products.id', '=', 'transactions.product_id')
+            ->groupBy('products.brand')->orderByDesc('spent')->orderBy('products.brand')
+            ->selectRaw("products.brand AS brand, COUNT(*) AS total, SUM(CASE WHEN transactions.status = 'success' THEN 1 ELSE 0 END) AS success, SUM(CASE WHEN transactions.status = 'success' THEN transactions.price ELSE 0 END) AS spent")
+            ->limit(20)->get();
+        $total = (int) $totals->total;
+
+        return [
+            'period' => $period, 'start' => $start,
+            'totals' => [
+                'total' => $total, 'success' => (int) $totals->success, 'failed' => (int) $totals->failed,
+                'pending' => (int) $totals->pending, 'spent' => (int) $totals->spent,
+                'rate' => $total > 0 ? intdiv((int) $totals->success * 100, $total) : null,
+            ],
+            'byBrand' => $byBrand,
         ];
     }
 

@@ -1,104 +1,31 @@
-<nav x-data="{ open: false }" class="border-b border-gray-100 bg-white">
-    <!-- Primary Navigation Menu -->
-    <div @class(['mx-auto px-4 sm:px-6', 'max-w-6xl' => $panel, 'max-w-7xl lg:px-8' => !$panel])>
-        <div class="flex h-16 justify-between">
-            <div class="flex">
-                <!-- Logo -->
-                <div class="flex shrink-0 items-center">
-                    <a href="{{ route('dashboard') }}">
-                        <x-application-logo class="block h-8 w-auto sm:h-9" />
-                    </a>
-                </div>
-
-                <!-- Navigation Links -->
-                <div class="hidden space-x-5 sm:-my-px sm:ms-6 sm:flex lg:ms-10 lg:space-x-8">
-                    <x-nav-link :href="route('dashboard')" :active="request()->routeIs('dashboard')">
-                        Panel member
-                    </x-nav-link>
-                    <x-nav-link :href="route('credentials.index')" :active="request()->routeIs('credentials.*')">
-                        Integrasi API
-                    </x-nav-link>
-                </div>
-            </div>
-
-            <!-- Settings Dropdown -->
-            <div class="hidden sm:ms-6 sm:flex sm:items-center">
-                <x-dropdown align="right" width="48">
-                    <x-slot name="trigger">
-                        <button class="inline-flex items-center rounded-md border border-transparent bg-white px-3 py-2 text-sm font-medium leading-4 text-gray-500 transition duration-150 ease-in-out hover:text-gray-700 focus:outline-none">
-                            <div class="max-w-24 truncate md:max-w-40 lg:max-w-xs">{{ Auth::user()->name }}</div>
-
-                            <span class="ms-2 text-xs font-bold">Menu</span>
-                        </button>
-                    </x-slot>
-
-                    <x-slot name="content">
-                        @can('admin')<x-dropdown-link :href="route('admin.index')">Panel admin</x-dropdown-link>@endcan
-                        <x-dropdown-link :href="route('home')">Website publik</x-dropdown-link>
-                        <x-dropdown-link :href="route('profile.edit')">
-                            Profil
-                        </x-dropdown-link>
-
-                        <!-- Authentication -->
-                        <form method="POST" action="{{ route('logout') }}">
-                            @csrf
-
-                            <x-dropdown-link :href="route('logout')"
-                                    x-on:click.prevent="$el.closest('form').submit()">
-                                Keluar
-                            </x-dropdown-link>
-                        </form>
-                    </x-slot>
-                </x-dropdown>
-            </div>
-
-            <!-- Hamburger -->
-            <div class="-me-2 flex items-center sm:hidden">
-                <button type="button" aria-label="Menu member" :aria-expanded="open" aria-controls="menu-member" @click="open = ! open" class="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-indigo-50 text-indigo-800 hover:bg-indigo-100">
-                    <svg class="h-6 w-6" stroke="currentColor" fill="none" viewBox="0 0 24 24">
-                        <path :class="{'hidden': open, 'inline-flex': ! open }" class="inline-flex" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" />
-                        <path :class="{'hidden': ! open, 'inline-flex': open }" class="hidden" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
-                    </svg>
-                </button>
-            </div>
+<header class="sticky top-0 z-30 border-b border-indigo-100 bg-white/95 backdrop-blur">
+    <div class="mx-auto flex h-16 max-w-screen-2xl items-center justify-between gap-3 px-4 sm:px-6">
+        <div class="flex items-center gap-2">
+            <button type="button" @click="menu = true" :aria-expanded="menu" aria-controls="menu-member" aria-label="Buka menu" class="inline-flex h-11 w-11 items-center justify-center rounded-xl text-indigo-800 hover:bg-indigo-50 lg:hidden">
+                <svg class="h-6 w-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+            </button>
+            <a href="{{ route('dashboard') }}" aria-label="Beranda panel"><x-application-logo class="block h-8 w-auto sm:h-9" /></a>
+        </div>
+        <div class="flex items-center gap-2 text-sm font-semibold">
+            <a href="{{ route('deposits.create') }}" class="hidden min-h-11 items-center gap-2 rounded-xl bg-indigo-50 px-3 text-indigo-900 hover:bg-indigo-100 sm:inline-flex">
+                <img src="{{ asset('images/sakustok/services/tombol/ikon-saldo.svg') }}" alt="" width="18" height="18">Isi saldo
+            </a>
+            <a href="{{ route('profile.edit') }}" class="inline-flex min-h-11 max-w-44 items-center gap-2 rounded-xl px-3 text-slate-700 hover:bg-indigo-50">
+                <span class="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-indigo-700 text-xs font-bold uppercase text-white" aria-hidden="true">{{ mb_substr(Auth::user()->name, 0, 1) }}</span>
+                <span class="hidden truncate md:inline">{{ Auth::user()->name }}</span>
+            </a>
         </div>
     </div>
-
-    <!-- Responsive Navigation Menu -->
-    <div id="menu-member" :class="{'block': open, 'hidden': ! open}" class="hidden sm:hidden">
-        <div class="space-y-1 pb-3 pt-2">
-            @can('admin')<x-responsive-nav-link :href="route('admin.index')">Panel admin</x-responsive-nav-link>@endcan
-            <x-responsive-nav-link :href="route('home')">Website publik</x-responsive-nav-link>
-            <x-responsive-nav-link :href="route('dashboard')" :active="request()->routeIs('dashboard')">
-                Panel member
-            </x-responsive-nav-link>
-            <x-responsive-nav-link :href="route('credentials.index')" :active="request()->routeIs('credentials.*')">
-                Integrasi API
-            </x-responsive-nav-link>
+</header>
+<div x-cloak x-show="menu" class="fixed inset-0 z-40 lg:hidden" role="dialog" aria-modal="true" aria-label="Menu reseller">
+    <button type="button" class="absolute inset-0 h-full w-full bg-slate-950/50" @click="menu = false" aria-label="Tutup menu"></button>
+    <div id="menu-member" class="absolute inset-y-0 left-0 w-72 max-w-[85vw] overflow-y-auto bg-white p-4 shadow-xl">
+        <div class="mb-3 flex items-center justify-between">
+            <x-application-logo class="h-8 w-auto" />
+            <button type="button" @click="menu = false" class="inline-flex h-11 w-11 items-center justify-center rounded-xl hover:bg-indigo-50" aria-label="Tutup menu">
+                <svg class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+            </button>
         </div>
-
-        <!-- Responsive Settings Options -->
-        <div class="border-t border-gray-200 pb-1 pt-4">
-            <div class="break-words px-4">
-                <div class="text-base font-medium text-gray-800">{{ Auth::user()->name }}</div>
-                <div class="text-sm font-medium text-gray-500">{{ Auth::user()->email }}</div>
-            </div>
-
-            <div class="mt-3 space-y-1">
-                <x-responsive-nav-link :href="route('profile.edit')" :active="request()->routeIs('profile.edit')">
-                    Profil
-                </x-responsive-nav-link>
-
-                <!-- Authentication -->
-                <form method="POST" action="{{ route('logout') }}">
-                    @csrf
-
-                    <x-responsive-nav-link :href="route('logout')"
-                            x-on:click.prevent="$el.closest('form').submit()">
-                        Keluar
-                    </x-responsive-nav-link>
-                </form>
-            </div>
-        </div>
+        <x-member-menu />
     </div>
-</nav>
+</div>

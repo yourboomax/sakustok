@@ -3,25 +3,73 @@
 namespace App\Http\Controllers;
 
 use App\Actions\MemberPanel;
+use App\Http\Requests\Member\CatalogFilterRequest;
+use App\Http\Requests\Member\HistoryRequest;
 use App\Http\Requests\OrderRequest;
-use App\Services\CatalogService;
 use App\Services\TransactionService;
-use App\Services\WalletService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class MemberController
 {
-    public function index(Request $request, MemberPanel $panel, CatalogService $catalog, WalletService $wallet): View
+    public function __construct(private MemberPanel $panel) {}
+
+    public function index(Request $request): View
     {
-        return view('dashboard', $panel->overview($request->user(), $catalog, $wallet));
+        return view('member.home', $this->panel->home($request->user()));
+    }
+
+    public function buy(CatalogFilterRequest $request): View
+    {
+        return view('member.buy', $this->panel->buy($request->user(), $request->validated()));
     }
 
     public function order(OrderRequest $request, TransactionService $transactions): RedirectResponse
     {
         $order = $transactions->create($request->user(), $request->validated(), 'production', 'panel');
 
-        return redirect()->route('dashboard')->with('notice', 'Pesanan '.$order->ref_id.' tercatat. Periksa status di riwayat.');
+        return redirect()->route('orders.history')->with('notice', 'Pesanan '.$order->ref_id.' tercatat. Status diperbarui otomatis di halaman ini.');
+    }
+
+    public function history(HistoryRequest $request): View
+    {
+        return view('member.history', [
+            'orders' => $this->panel->history($request->user(), $request->validated()),
+            'statuses' => MemberPanel::STATUSES,
+        ]);
+    }
+
+    public function export(HistoryRequest $request): StreamedResponse
+    {
+        $orders = $this->panel->filteredOrders($request->user(), $request->validated())->with('product:id,name')->latest('id');
+
+        return response()->streamDownload(function () use ($orders) {
+            $stream = fopen('php://output', 'w');
+            fputcsv($stream, ['tanggal', 'trx_id', 'ref_id', 'sku', 'produk', 'tujuan', 'zona', 'harga', 'status', 'sn'], ',', '"', '');
+            foreach ($orders->lazyById(500) as $order) {
+                $row = [$order->created_at->timezone('Asia/Jakarta')->format('Y-m-d H:i:s'), $order->trx_id, $order->ref_id, $order->sku,
+                    $order->product?->name, $order->destination, $order->zone, $order->price, MemberPanel::STATUSES[$order->status], $order->sn];
+                // Cegah spreadsheet menjalankan isi kolom sebagai formula.
+                fputcsv($stream, array_map(fn ($field) => is_string($field) && preg_match('/^\s*[=+@-]/u', $field) ? "'".$field : $field, $row), ',', '"', '');
+            }
+            fclose($stream);
+        }, 'riwayat-transaksi-sakustok.csv', ['Content-Type' => 'text/csv; charset=UTF-8', 'Cache-Control' => 'private, no-store']);
+    }
+
+    public function mutations(CatalogFilterRequest $request): View
+    {
+        return view('member.mutations', $this->panel->mutations($request->user(), $request->validated()));
+    }
+
+    public function prices(CatalogFilterRequest $request): View
+    {
+        return view('member.prices', $this->panel->prices($request->validated()));
+    }
+
+    public function report(CatalogFilterRequest $request): View
+    {
+        return view('member.report', $this->panel->report($request->user(), $request->validated('periode') ?? 'today'));
     }
 }
