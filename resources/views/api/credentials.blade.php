@@ -133,7 +133,16 @@
                     @forelse ($deliveries as $delivery)
                         <li class="py-3">
                             <p class="break-all font-mono">{{ $delivery->ref_id }}</p>
-                            <p class="mt-1 text-slate-600">Percobaan {{ $delivery->attempt }} · {{ $delivery->http_status ? 'HTTP '.$delivery->http_status : 'Menunggu' }}</p>
+                            <p class="mt-1 text-slate-600">
+                                Percobaan {{ $delivery->attempt }} ·
+                                @if ($delivery->http_status)
+                                    HTTP {{ $delivery->http_status }}
+                                @elseif ($delivery->delivered_at)
+                                    Penerimaan dikonfirmasi pada {{ $delivery->delivered_at }} UTC
+                                @else
+                                    Menunggu
+                                @endif
+                            </p>
                         </li>
                     @empty
                         <li class="text-slate-600">Belum ada webhook.</li>

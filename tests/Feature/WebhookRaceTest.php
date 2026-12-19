@@ -12,6 +12,7 @@ use App\Services\TransactionProcessor;
 use App\Services\TransactionService;
 use App\Services\WalletService;
 use App\Services\WebhookService;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use PDO;
@@ -126,6 +127,22 @@ class WebhookRaceTest extends RaceTestCase
         $this->assertSame($before, DB::table('jobs')->get()->toJson());
     }
 
+    public function test_operator_can_requeue_a_due_delivery_without_a_job(): void
+    {
+        $this->race->popWebhook()->delete();
+        $this->assertNull($this->race->popWebhook());
+        $id = DB::table('webhook_deliveries')->whereNull('claim_token')->where('next_retry_at', '<=', now())->sole()->id;
+        $this->race->verify();
+        $jobId = Bus::dispatch((new DispatchMemberWebhook($id))->onQueue('webhooks'));
+        $this->assertDatabaseHas('jobs', ['id' => $jobId, 'queue' => 'webhooks', 'attempts' => 0, 'reserved_at' => null]);
+
+        Http::fake(fn () => Http::response('', 204));
+        $this->race->popWebhook()->fire();
+        Http::assertSentCount(1);
+        $this->assertDatabaseHas('webhook_deliveries', ['id' => $id, 'http_status' => 204]);
+        $this->actingAs(User::sole())->get('/integrasi')->assertOk()->assertSeeText('HTTP 204');
+    }
+
     public function test_serial_control(): void
     {
         Http::fake(fn () => Http::response('', 200));
@@ -163,7 +180,11 @@ class WebhookRaceTest extends RaceTestCase
         $this->assertSame(['decision' => $sent ? ($received ? 'confirmed' : 'unknown') : 'unsent'], json_decode($audit->after, true));
         if ($received) {
             $this->assertDatabaseHas('webhook_deliveries', ['outcome' => 'confirmed', 'http_status' => null]);
-            $this->assertNotNull(DB::table('webhook_deliveries')->sole()->delivered_at);
+            $confirmed = DB::table('webhook_deliveries')->sole();
+            $this->assertNotNull($confirmed->delivered_at);
+            $this->actingAs(User::sole())->get('/integrasi')->assertOk()
+                ->assertSeeText('WEB-1')->assertSeeText('Penerimaan dikonfirmasi pada '.$confirmed->delivered_at.' UTC')
+                ->assertDontSeeText('Menunggu');
             $this->assertNull($this->race->popWebhook());
 
             return;
