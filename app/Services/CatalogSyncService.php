@@ -24,7 +24,7 @@ class CatalogSyncService
 
     public static function ready(): bool
     {
-        return self::source() === 'mock' ? app()->runningUnitTests() : (filled(config('h2h.username')) && filled(config('h2h.key')));
+        return self::source() === 'mock' ? app()->runningUnitTests() : (filled(config('h2h.username')) && filled(DigiflazzDriver::readKey()));
     }
 
     public function run(?User $actor = null): array
@@ -35,7 +35,7 @@ class CatalogSyncService
             abort_unless($actor->isAdmin(), 403);
         }
         if (! self::ready()) {
-            throw new H2hException('99', 'Lengkapi DIGIFLAZZ_USERNAME dan DIGIFLAZZ_API_KEY di server sebelum sinkronisasi.');
+            throw new H2hException('99', 'Lengkapi DIGIFLAZZ_USERNAME dan DIGIFLAZZ_CATALOG_KEY (atau DIGIFLAZZ_API_KEY) di server sebelum sinkronisasi.');
         }
         $lock = Cache::lock('catalog:sync', 600);
         if (! $lock->get()) {
@@ -85,7 +85,7 @@ class CatalogSyncService
     {
         if (! array_is_list($rows) || ! $rows) {
             $message = match ($rows['rc'] ?? $rows['error'] ?? null) {
-                '41' => 'Signature ditolak. Periksa pasangan username dan kunci Development.',
+                '41' => 'Signature ditolak. Pastikan key yang dipasang sesuai mode koneksi aktif di Digiflazz (Development atau Production).',
                 '42' => 'Username Buyer belum sesuai dengan pengaturan koneksi.',
                 '45' => 'IP server ditolak. Periksa whitelist IP pada mode kunci yang digunakan.',
                 '83' => 'Batas permintaan daftar harga tercapai. Tunggu minimal lima menit.',

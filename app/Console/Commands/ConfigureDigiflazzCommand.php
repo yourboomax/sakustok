@@ -11,7 +11,9 @@ use Illuminate\Support\Facades\Artisan;
 
 class ConfigureDigiflazzCommand extends Command
 {
-    protected $signature = 'sakustok:digiflazz {--margin= : Margin rupiah untuk produk yang diimpor}';
+    protected $signature = 'sakustok:digiflazz
+        {--margin= : Margin rupiah untuk produk yang diimpor}
+        {--catalog-key : Simpan key baca-saja khusus daftar harga dan cek saldo, bukan key transaksi}';
 
     protected $description = 'Simpan username dan API key Digiflazz di .env server, tarik katalog, lalu impor semua produk.';
 
@@ -22,8 +24,9 @@ class ConfigureDigiflazzCommand extends Command
 
             return self::FAILURE;
         }
+        $catalogOnly = (bool) $this->option('catalog-key');
         $username = trim((string) $this->ask('Username Buyer Digiflazz'));
-        $key = trim((string) $this->secret('API key Digiflazz (tidak ditampilkan)'));
+        $key = trim((string) $this->secret($catalogOnly ? 'Key katalog Digiflazz (tidak ditampilkan)' : 'API key Digiflazz (tidak ditampilkan)'));
         foreach (['username' => $username, 'API key' => $key] as $label => $value) {
             if (! preg_match('/\A[A-Za-z0-9_-]{3,128}\z/', $value)) {
                 $this->error("Format $label tidak valid. Tidak ada perubahan.");
@@ -31,9 +34,10 @@ class ConfigureDigiflazzCommand extends Command
                 return self::FAILURE;
             }
         }
-        $this->writeEnv(['DIGIFLAZZ_USERNAME' => $username, 'DIGIFLAZZ_API_KEY' => $key, 'DIGIFLAZZ_CATALOG_DRIVER' => 'digiflazz']);
+        [$envName, $configName] = $catalogOnly ? ['DIGIFLAZZ_CATALOG_KEY', 'h2h.catalog_key'] : ['DIGIFLAZZ_API_KEY', 'h2h.key'];
+        $this->writeEnv(['DIGIFLAZZ_USERNAME' => $username, $envName => $key, 'DIGIFLAZZ_CATALOG_DRIVER' => 'digiflazz']);
         // Proses ini memakai konfigurasi yang sudah dimuat, jadi nilai baru dipasang langsung untuk sinkronisasi pertama.
-        $this->laravel['config']->set(['h2h.username' => $username, 'h2h.key' => $key, 'h2h.catalog_driver' => 'digiflazz']);
+        $this->laravel['config']->set(['h2h.username' => $username, $configName => $key, 'h2h.catalog_driver' => 'digiflazz']);
         unset($key);
         // Web server membaca cache konfigurasi; perbarui agar kredensial baru dipakai tanpa restart.
         $refreshCache = $this->laravel->configurationIsCached();

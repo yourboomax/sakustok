@@ -39,7 +39,7 @@ Daftar di `/register`. Jika `MAIL_MAILER=log`, buka tautan verifikasi dari log *
 
 ## Sinkronisasi katalog prabayar
 
-Untuk membaca [daftar harga resmi Buyer](https://developer.digiflazz.com/api/buyer/daftar-harga/), atur `DIGIFLAZZ_CATALOG_DRIVER=digiflazz` lalu isi `DIGIFLAZZ_USERNAME` dan `DIGIFLAZZ_API_KEY` dengan kredensial Development di `.env`. Katalog menggunakan API resmi dan terpisah dari transaksi. Endpoint `price-list` mengikuti izin kunci Buyer dan batas lima menit. Konfigurasi transaksi lokal default memilih driver resmi dalam mode pengujian tanpa kredensial, sehingga tidak memesan produk atau mengisi saldo simulasi. Mock pemasok hanya dipakai suite tes otomatis.
+Untuk membaca [daftar harga resmi Buyer](https://developer.digiflazz.com/api/buyer/daftar-harga/), atur `DIGIFLAZZ_CATALOG_DRIVER=digiflazz` lalu isi `DIGIFLAZZ_USERNAME` dan `DIGIFLAZZ_API_KEY` di `.env`. Bila Digiflazz menolak key Development untuk daftar harga (rc 41), simpan Production Key sebagai `DIGIFLAZZ_CATALOG_KEY` lewat `php artisan sakustok:digiflazz --catalog-key`. Key ini hanya dipakai untuk daftar harga dan cek saldo, sedangkan transaksi tetap memakai `DIGIFLAZZ_API_KEY`. Katalog menggunakan API resmi dan terpisah dari transaksi. Endpoint `price-list` mengikuti izin kunci Buyer dan batas lima menit. Konfigurasi transaksi lokal default memilih driver resmi dalam mode pengujian tanpa kredensial, sehingga tidak memesan produk atau mengisi saldo simulasi. Mock pemasok hanya dipakai suite tes otomatis.
 
 ```sh
 /Applications/XAMPP/xamppfiles/bin/php artisan config:clear

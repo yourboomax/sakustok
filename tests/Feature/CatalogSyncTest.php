@@ -7,6 +7,7 @@ use App\Models\Product;
 use App\Models\User;
 use App\Services\CatalogService;
 use App\Services\CatalogSyncService;
+use App\Services\Suppliers\DigiflazzDriver;
 use App\Services\Suppliers\MockDriver;
 use App\Services\Suppliers\SupplierDriver;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -121,6 +122,50 @@ class CatalogSyncTest extends TestCase
         rmdir($dir);
     }
 
+    public function test_catalog_key_is_saved_separately_without_touching_the_transaction_key(): void
+    {
+        $dir = sys_get_temp_dir().'/sakustok-env-'.bin2hex(random_bytes(4));
+        mkdir($dir, 0700);
+        file_put_contents($dir.'/.env', "APP_NAME=SakuStok\nDIGIFLAZZ_API_KEY=dev-key-lama\n");
+        $this->app->useEnvironmentPath($dir);
+        $this->app->loadEnvironmentFrom('.env');
+        config(['h2h.key' => 'dev-key-lama']);
+        Http::fake(['https://api.digiflazz.com/v1/price-list' => Http::response(['data' => [$this->offer('ML-NEW', '15000')]])]);
+        $this->artisan('sakustok:digiflazz', ['--margin' => 1000, '--catalog-key' => true])
+            ->expectsQuestion('Username Buyer Digiflazz', 'buyer-cli')
+            ->expectsQuestion('Key katalog Digiflazz (tidak ditampilkan)', 'prod-key-123')
+            ->assertSuccessful();
+        $env = file_get_contents($dir.'/.env');
+        $this->assertStringContainsString("DIGIFLAZZ_CATALOG_KEY=prod-key-123\n", $env);
+        $this->assertStringContainsString("DIGIFLAZZ_API_KEY=dev-key-lama\n", $env);
+        $this->assertSame('dev-key-lama', config('h2h.key'));
+        $this->assertSame('600', substr(sprintf('%o', fileperms($dir.'/.env')), -3));
+        Http::assertSent(fn (Request $sent) => $sent['sign'] === md5('buyer-cliprod-key-123pricelist'));
+        unlink($dir.'/.env');
+        rmdir($dir);
+    }
+
+    public function test_catalog_key_signs_read_only_calls_but_never_transactions(): void
+    {
+        config(['h2h.catalog_driver' => 'digiflazz', 'h2h.username' => 'buyer-test', 'h2h.key' => 'dev-key',
+            'h2h.catalog_key' => 'prod-key', 'h2h.testing' => false]);
+        Http::fake([
+            'https://api.digiflazz.com/v1/price-list' => Http::response(['data' => [$this->offer()]]),
+            'https://api.digiflazz.com/v1/cek-saldo' => Http::response(['data' => ['deposit' => 5000]]),
+            'https://api.digiflazz.com/v1/transaction' => Http::response(['data' => ['rc' => '41', 'message' => 'Signature Anda salah']], 400),
+        ]);
+        $this->artisan('h2h:sync')->assertSuccessful();
+        $driver = app(DigiflazzDriver::class);
+        $this->assertSame(5000, $driver->balance());
+        $this->assertSame(['rc' => '41'], $driver->transact(['ref_id' => 'R1', 'buyer_sku_code' => 'D1', 'customer_no' => '0812']));
+        Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/price-list') && $r['sign'] === md5('buyer-testprod-keypricelist'));
+        Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/cek-saldo') && $r['sign'] === md5('buyer-testprod-keydepo'));
+        Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/transaction') && $r['sign'] === md5('buyer-testdev-keyR1'));
+        Http::assertNotSent(fn (Request $r) => str_ends_with($r->url(), '/transaction') && $r['sign'] === md5('buyer-testprod-keyR1'));
+        $this->assertDatabaseCount('transactions', 0);
+        $this->assertDatabaseCount('balance_mutations', 0);
+    }
+
     public function test_price_list_stays_visible_but_unorderable_until_orders_are_enabled(): void
     {
         $this->artisan('h2h:sync')->assertSuccessful();
@@ -223,6 +268,27 @@ class CatalogSyncTest extends TestCase
             $this->assertDatabaseHas('catalog_offers', ['catalog_sync_id' => $version, 'cost' => 12000, 'available' => true]);
         }
         $this->assertSame(6, DB::table('catalog_syncs')->where('status', 'failed')->count());
+        $this->assertStringNotContainsString('never expose this', DB::table('catalog_syncs')->get()->toJson());
+    }
+
+    public function test_rejection_sent_as_http_400_reports_the_supplier_code(): void
+    {
+        $this->development();
+        Http::fake(['*' => Http::sequence()
+            ->push(['data' => ['rc' => '41', 'message' => 'never expose this']], 400)
+            ->push(['data' => ['rc' => '45', 'message' => 'never expose this']], 400)
+            ->push(['data' => ['rc' => 'x"<b>', 'message' => 'never expose this']], 400)]);
+        $expected = [
+            'Signature ditolak. Pastikan key yang dipasang sesuai mode koneksi aktif di Digiflazz (Development atau Production).',
+            'IP server ditolak. Periksa whitelist IP pada mode kunci yang digunakan.',
+            'Katalog kosong atau tidak valid. Harga terakhir dipertahankan.',
+        ];
+        foreach ($expected as $message) {
+            $this->artisan('h2h:sync')->assertFailed();
+            $this->assertSame($message, DB::table('catalog_syncs')->latest('id')->value('message'));
+            $this->travel(6)->minutes();
+        }
+        $this->assertDatabaseCount('catalog_offers', 0);
         $this->assertStringNotContainsString('never expose this', DB::table('catalog_syncs')->get()->toJson());
     }
 
