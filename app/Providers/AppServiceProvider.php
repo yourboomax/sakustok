@@ -16,6 +16,7 @@ use Illuminate\Foundation\Http\Events\RequestHandled;
 use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -24,6 +25,9 @@ class AppServiceProvider extends ServiceProvider
     {
         Gate::define('admin', fn (User $user) => $user->isAdmin());
         Paginator::defaultView('components.pagination');
+        if ($this->app->isProduction()) {
+            URL::forceScheme('https');
+        }
         Event::listen([
             Login::class, Failed::class,
             Lockout::class, Logout::class,

@@ -69,6 +69,75 @@ class CatalogSyncTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_import_all_turns_every_available_offer_into_a_visible_product_once(): void
+    {
+        $this->artisan('h2h:sync')->assertSuccessful();
+        $this->post('/admin/katalog/impor-semua', ['margin' => 700, 'password' => 'password'])->assertRedirect('/login');
+        $this->actingAs(User::factory()->create())->post('/admin/katalog/impor-semua', ['margin' => 700, 'password' => 'password'])->assertForbidden();
+        $this->actingAs($this->admin)->get('/admin/katalog')->assertOk()->assertSee('Impor semua produk');
+        $this->post('/admin/katalog/impor-semua', ['margin' => 700, 'password' => 'salah'])->assertSessionHasErrors('password');
+        $this->assertDatabaseMissing('products', ['sku' => 'DEMO-TSEL20']);
+        $this->post('/admin/katalog/impor-semua', ['margin' => 700, 'password' => 'password'])->assertSessionHas('notice');
+        $product = Product::with(['price', 'sellers'])->where('sku', 'DEMO-TSEL20')->firstOrFail();
+        $this->assertSame('active', $product->status);
+        $this->assertFalse((bool) $product->locked);
+        $this->assertSame(20200 + 700, $product->price->price);
+        $this->assertSame('pulsa', $product->category->type);
+        $this->assertTrue((bool) Product::where('sku', 'DEMO-ML86-B')->value('needs_zone'));
+        $this->assertDatabaseHas('audit_logs', ['action' => 'catalog.imported_all']);
+        $count = Product::count();
+        $this->artisan('h2h:import-all', ['--margin' => 700])->assertSuccessful();
+        $this->assertSame($count, Product::count());
+        $this->get('/produk')->assertOk()->assertSee('Pulsa 20.000')->assertDontSee('Segera hadir')->assertDontSee('DEMO-TSEL20 ·');
+        $this->get('/')->assertOk()->assertDontSee('Segera hadir');
+        Http::assertNothingSent();
+    }
+
+    public function test_configure_command_saves_credentials_privately_then_syncs_and_imports(): void
+    {
+        $dir = sys_get_temp_dir().'/sakustok-env-'.bin2hex(random_bytes(4));
+        mkdir($dir, 0700);
+        file_put_contents($dir.'/.env', "APP_NAME=SakuStok\nDIGIFLAZZ_USERNAME=\n");
+        $this->app->useEnvironmentPath($dir);
+        $this->app->loadEnvironmentFrom('.env');
+        Http::fake(['https://api.digiflazz.com/v1/price-list' => Http::response(['data' => [$this->offer('ML-NEW', '15000')]])]);
+        $this->artisan('sakustok:digiflazz', ['--margin' => 1000])
+            ->expectsQuestion('Username Buyer Digiflazz', 'buyer-cli')
+            ->expectsQuestion('API key Digiflazz (tidak ditampilkan)', 'key-cli-123')
+            ->assertSuccessful();
+        $env = file_get_contents($dir.'/.env');
+        $this->assertStringContainsString("DIGIFLAZZ_USERNAME=buyer-cli\n", $env);
+        $this->assertStringContainsString("DIGIFLAZZ_API_KEY=key-cli-123\n", $env);
+        $this->assertSame(1, substr_count($env, 'DIGIFLAZZ_USERNAME='));
+        $this->assertSame('600', substr(sprintf('%o', fileperms($dir.'/.env')), -3));
+        $this->assertDatabaseHas('products', ['sku' => 'ML-NEW', 'status' => 'active']);
+        $this->assertSame(16000, Product::where('sku', 'ML-NEW')->firstOrFail()->price->price);
+        Http::assertSent(fn (Request $sent) => $sent['sign'] === md5('buyer-clikey-cli-123pricelist'));
+        $this->artisan('sakustok:digiflazz')
+            ->expectsQuestion('Username Buyer Digiflazz', 'bad user')
+            ->expectsQuestion('API key Digiflazz (tidak ditampilkan)', 'x')
+            ->assertFailed();
+        unlink($dir.'/.env');
+        rmdir($dir);
+    }
+
+    public function test_price_list_stays_visible_but_unorderable_until_orders_are_enabled(): void
+    {
+        $this->artisan('h2h:sync')->assertSuccessful();
+        $this->artisan('h2h:import-all', ['--margin' => 500])->assertSuccessful();
+        config(['h2h.driver' => 'digiflazz', 'h2h.testing' => false, 'h2h.username' => null, 'h2h.key' => null, 'h2h.callback_secret' => null]);
+        DB::table('settings')->where('key', 'trading_mode')->delete();
+        Product::query()->update(['environment' => 'live']);
+        $this->get('/produk')->assertOk()->assertSee('Pulsa 20.000');
+        $products = app(CatalogService::class)->products('production');
+        $this->assertNotEmpty($products);
+        $this->assertSame(['inactive'], array_values(array_unique(array_column($products, 'status'))));
+        $member = User::factory()->create();
+        $this->actingAs($member)->get('/dashboard')->assertOk()->assertSee('Pulsa 20.000')
+            ->assertSee('belum dapat dipesan')->assertSee('Pembelian belum tersedia');
+        Http::assertNothingSent();
+    }
+
     public function test_development_price_list_uses_official_signature_and_cannot_trigger_a_purchase(): void
     {
         $this->development();
@@ -86,7 +155,11 @@ class CatalogSyncTest extends TestCase
         $this->assertDatabaseCount('balance_mutations', 0);
         $this->assertInstanceOf(MockDriver::class, app(SupplierDriver::class));
         $this->get('/admin/katalog')->assertOk()->assertSee('Seller Khusus')->assertDontSee('kontak rahasia')->assertDontSee('key-test');
-        $this->get('/produk')->assertDontSee('Seller Khusus')->assertDontSee('Produk Pemasok');
+        $this->get('/produk')->assertOk()->assertDontSee('Produk Pemasok')->assertDontSee('Seller Khusus');
+        $this->post('/admin/katalog/impor-semua', ['margin' => 1000, 'password' => 'password'])->assertSessionHas('notice');
+        $this->get('/produk')->assertOk()->assertSee('Produk Pemasok')->assertDontSee('13.000')->assertDontSee('Seller Khusus');
+        $this->assertDatabaseCount('transactions', 0);
+        Http::assertSentCount(1);
     }
 
     public function test_reviewed_import_uses_database_cost_version_and_draft_then_syncs_margin_and_stock(): void

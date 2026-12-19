@@ -12,7 +12,7 @@
                                 {{ $name }}
                             @endif
                         </h3>
-                        <p class="mt-1 text-sm text-slate-600">{{ $url ? $description : 'Segera hadir' }}</p>
+                        <p class="mt-1 text-sm text-slate-600">{{ $description }}</p>
                     </article>
                 @endforeach
             </div>

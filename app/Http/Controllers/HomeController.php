@@ -50,8 +50,11 @@ class HomeController
         foreach (['game' => 'Top up game', 'pulsa' => 'Pulsa reguler', 'data' => 'Paket data', 'listrik' => 'PPOB', 'voucher' => 'Voucher', 'streaming' => 'Streaming'] as $icon => $title) {
             $key = $icon === 'listrik' ? 'ppob' : $icon;
             $items = $catalog[$key] ?? collect();
-            $services[$icon] = [$title, $items->pluck('brand')->unique()->take(3)->implode(', '),
-                $items->isEmpty() ? null : route('company.page', 'produk').'#'.$key];
+            // Kategori tanpa produk tidak ditampilkan agar tidak ada kartu kosong di beranda.
+            if ($items->isNotEmpty()) {
+                $services[$icon] = [$title, $items->pluck('brand')->unique()->take(3)->implode(', '),
+                    route('company.page', 'produk').'#'.$key];
+            }
         }
         $services['dompet'] = ['Saldo reseller', 'Pencatatan saldo dan transaksi setelah layanan aktif', route('docs')];
         $services['api'] = ['API H2H', 'Panduan integrasi', route('docs')];

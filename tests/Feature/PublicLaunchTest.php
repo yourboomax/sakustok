@@ -46,6 +46,19 @@ class PublicLaunchTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_production_redirects_http_to_https_so_session_cookies_survive(): void
+    {
+        $this->app->detectEnvironment(fn () => 'production');
+        $this->get('http://sakustok.id/register?ref=a')->assertStatus(301)->assertRedirect('https://sakustok.id/register?ref=a');
+        $this->post('http://sakustok.id/register', ['email' => 'x@example.test'])->assertStatus(301);
+        $this->assertDatabaseCount('users', 0);
+        $this->get('https://sakustok.id/register')->assertOk()
+            ->assertHeader('Strict-Transport-Security', 'max-age=31536000')
+            ->assertSee('action="https://sakustok.id/register"', false);
+        $this->app->detectEnvironment(fn () => 'local');
+        $this->get('http://localhost/register')->assertOk();
+    }
+
     public function test_without_supplier_credentials_the_staging_domain_is_unavailable(): void
     {
         config(['app.env' => 'production', 'app.debug' => false, 'app.url' => 'https://sakustok.id',

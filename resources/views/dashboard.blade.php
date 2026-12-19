@@ -105,15 +105,13 @@
             </div>
             <div class="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
                 @forelse ($products as $product)
-                    @if ($product['status'] === 'active')
-                        <a href="{{ route('dashboard', ['sku' => $product['sku']]) }}#pesan" class="portal-service flex min-h-[78px] items-center gap-2 rounded-2xl border border-slate-200 bg-white p-3 sm:gap-3">
-                            <x-category-icon :type="$product['category'] === 'pulsa' ? 'pulsa' : 'game'" :size="36" class="w-7 shrink-0 sm:w-9" />
-                            <span class="min-w-0 break-words">
-                                <strong class="block text-sm">{{ $product['name'] }}</strong>
-                                <span class="text-xs text-slate-600">Rp{{ number_format($product['price'], 0, ',', '.') }}</span>
-                            </span>
-                        </a>
-                    @endif
+                    <a href="{{ route('dashboard', ['sku' => $product['sku']]) }}#pesan" class="portal-service flex min-h-[78px] items-center gap-2 rounded-2xl border border-slate-200 bg-white p-3 sm:gap-3">
+                        <x-category-icon :type="in_array($product['category'], ['game', 'pulsa', 'data', 'voucher', 'streaming'], true) ? $product['category'] : 'listrik'" :size="36" class="w-7 shrink-0 sm:w-9" />
+                        <span class="min-w-0 break-words">
+                            <strong class="block text-sm">{{ $product['brand'] }} · {{ $product['name'] }}</strong>
+                            <span class="text-xs text-slate-600">Rp{{ number_format($product['price'], 0, ',', '.') }}{{ $product['status'] === 'active' ? '' : ' · belum dapat dipesan' }}</span>
+                        </span>
+                    </a>
                 @empty
                     <p class="col-span-2 rounded-2xl border border-dashed p-5 text-sm text-slate-600 sm:col-span-3 lg:col-span-4">Produk akan muncul di sini saat katalog aktif.</p>
                 @endforelse

@@ -1,10 +1,12 @@
 <?php
 
+use App\Services\AdminOperations;
 use App\Services\AdminReconciliationService;
 use App\Services\CatalogSyncService;
 use App\Services\Deposits\DepositService;
 use App\Services\FraudMonitor;
 use App\Services\H2hException;
+use App\Services\ImportAllCatalogOffers;
 use App\Services\TransactionProcessor;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
@@ -22,6 +24,12 @@ Artisan::command('h2h:sync', function (CatalogSyncService $sync) {
         return 1;
     }
 })->purpose('Tarik katalog prabayar dan perbarui harga SKU terkurasi');
+
+Artisan::command('h2h:import-all {--margin= : Margin rupiah per produk}', function (ImportAllCatalogOffers $importer, AdminOperations $operations) {
+    $margin = $this->option('margin') !== null ? (int) $this->option('margin') : $operations->settings()['default_margin'];
+    $result = $importer->import(null, $margin);
+    $this->info("{$result['created']} produk diimpor, {$result['skipped']} kode dilewati.");
+})->purpose('Jadikan semua penawaran Digiflazz yang tersedia sebagai produk aktif');
 
 Artisan::command('h2h:monitor', function (FraudMonitor $monitor) {
     $count = $monitor->scan();

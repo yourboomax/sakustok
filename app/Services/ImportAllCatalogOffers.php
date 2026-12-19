@@ -1,0 +1,105 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\Category;
+use App\Models\Product;
+use App\Models\User;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+
+class ImportAllCatalogOffers
+{
+    public function import(?User $actor, int $margin): array
+    {
+        abort_if($actor && ! $actor->isAdmin(), 403);
+        if ($margin < 0 || $margin > 1000000000) {
+            throw new H2hException('23', 'Margin tidak valid.');
+        }
+        $mode = TradingMode::guard();
+        $source = CatalogSyncService::source();
+        $stats = ['created' => 0, 'skipped' => 0];
+
+        DB::table('catalog_offers as o')->where('o.source', $source)->where('o.environment', $mode)
+            ->where('o.available', true)->where('o.cost', '>', 0)
+            ->whereNotExists(fn ($q) => $q->from('supplier_products as s')
+                ->whereColumn('s.buyer_sku_code', 'o.buyer_sku_code')->whereColumn('s.supplier', 'o.source'))
+            ->select('o.*')->orderBy('o.id')
+            ->chunkById(200, function ($offers) use ($mode, $source, $margin, &$stats) {
+                DB::transaction(function () use ($offers, $mode, $source, $margin, &$stats) {
+                    foreach ($offers as $offer) {
+                        $sku = $this->sku($offer->buyer_sku_code);
+                        if ($sku === null) {
+                            $stats['skipped']++;
+
+                            continue;
+                        }
+                        $product = Product::create([
+                            'sku' => $sku, 'environment' => $mode, 'category_id' => $this->category($offer->category)->id,
+                            'name' => Str::limit($offer->product_name, 120, ''), 'brand' => Str::limit($offer->brand, 100, ''),
+                            // Zona hanya otomatis untuk game yang memang memakai Zone ID; admin dapat mengubahnya.
+                            'needs_zone' => (bool) preg_match('/mobile\s*legends/i', $offer->brand),
+                            'status' => 'active', 'locked' => false,
+                        ]);
+                        $product->price()->create(['tier' => 'public', 'price' => (int) $offer->cost + $margin, 'min_margin' => $margin]);
+                        $product->sellers()->create([
+                            'supplier' => $source, 'buyer_sku_code' => $offer->buyer_sku_code, 'seller_name' => $offer->seller_name,
+                            'cost' => (int) $offer->cost, 'priority' => 1, 'is_active' => true, 'is_blocked' => false,
+                        ]);
+                        $stats['created']++;
+                    }
+                }, 3);
+            }, 'o.id', 'id');
+
+        $after = ['source' => $source, 'margin' => $margin, ...$stats];
+        if ($actor) {
+            AdminAudit::record($actor, 'catalog.imported_all', 'catalog', 0, [], $after);
+        } else {
+            DB::table('audit_logs')->insert([
+                'action' => 'catalog.imported_all', 'subject_type' => 'catalog', 'subject_id' => 0,
+                'after' => json_encode([...$after, 'via' => 'cli'], JSON_THROW_ON_ERROR), 'created_at' => now(),
+            ]);
+        }
+
+        return $stats;
+    }
+
+    private function sku(string $code): ?string
+    {
+        $base = strtoupper(preg_replace('/[^A-Za-z0-9_-]/', '', $code) ?? '');
+        if ($base === '') {
+            return null;
+        }
+        $base = substr($base, 0, 56);
+        $sku = $base;
+        for ($i = 2; Product::where('sku', $sku)->exists(); $i++) {
+            if ($i > 99) {
+                return null;
+            }
+            $sku = $base.'-'.$i;
+        }
+
+        return $sku;
+    }
+
+    private function category(string $name): Category
+    {
+        $label = trim($name) === '' ? 'Lainnya' : trim($name);
+        $type = match (true) {
+            (bool) preg_match('/game/i', $label) => 'game',
+            (bool) preg_match('/data|internet/i', $label) => 'data',
+            (bool) preg_match('/pulsa|sms|telp|masa aktif/i', $label) => 'pulsa',
+            (bool) preg_match('/stream|tv|video|musik|music/i', $label) => 'streaming',
+            (bool) preg_match('/voucher/i', $label) => 'voucher',
+            default => 'ppob',
+        };
+        $slug = Str::slug($label) ?: 'lainnya';
+        $existing = Category::where('slug', $slug)->first();
+        if ($existing && $existing->type !== 'sandbox') {
+            return $existing;
+        }
+        $slug = $existing ? $slug.'-produk' : $slug;
+
+        return Category::firstOrCreate(['slug' => $slug], ['name' => Str::limit($label, 60, ''), 'type' => $type]);
+    }
+}

@@ -43,6 +43,8 @@ class SupplierCatalog
 
         return [
             'source' => $source, 'ready' => CatalogSyncService::ready(),
+            'margin' => app(AdminOperations::class)->settings()['default_margin'],
+            'unmapped' => (clone $this->offers())->whereNull('s.id')->where('o.available', true)->where('o.cost', '>', 0)->count(),
             'offers' => $query->orderBy('o.brand')->orderBy('o.cost')->orderBy('o.id')->paginate(25)->withQueryString(),
             'categories' => DB::table('catalog_offers')->where('source', $source)->where('environment', $mode)
                 ->distinct()->orderBy('category')->pluck('category', 'category')->all(),
