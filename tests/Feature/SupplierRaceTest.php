@@ -17,6 +17,7 @@ use App\Services\WalletService;
 use Illuminate\Database\Events\TransactionCommitted;
 use Illuminate\Database\Events\TransactionRolledBack;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Illuminate\Http\Client\Events\RequestSending;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
@@ -25,6 +26,7 @@ use Illuminate\Support\Facades\Queue;
 use PDOException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
+use Symfony\Component\Process\Process;
 use Tests\TestCase;
 
 class SupplierRaceTest extends TestCase
@@ -64,9 +66,12 @@ class SupplierRaceTest extends TestCase
         $this->travelTo($this->order->created_at->addSeconds($seconds));
     }
 
-    private function supplier(callable $reply, int $checkHttpStatus = 200): void
+    private function supplier(callable $reply, int $checkHttpStatus = 200, bool $upload = true): void
     {
-        Http::fake(['https://api.digiflazz.com/v1/transaction' => function (Request $request) use ($reply, $checkHttpStatus) {
+        Http::fake(['https://api.digiflazz.com/v1/transaction' => function (Request $request, array $options) use ($reply, $checkHttpStatus, $upload) {
+            if ($upload && isset($options['progress'])) {
+                $options['progress'](0, 0, 1, 1);
+            }
             $this->assertSame(0, DB::transactionLevel());
             $this->assertSame('POST', $request->method());
             $this->posts[] = $request['ref_id'];
@@ -95,6 +100,30 @@ class SupplierRaceTest extends TestCase
             'CONTENT_TYPE' => 'application/json',
             'HTTP_X_HUB_SIGNATURE' => 'sha1='.hash_hmac('sha1', $body, 'test-only'),
         ], $body)->assertOk());
+    }
+
+    // MySQL: jalankan kernel callback dalam proses lain dan tunggu komit sebenarnya.
+    private function concurrentCallback(array $request, string $rc): void
+    {
+        if (DB::getDriverName() !== 'mysql') {
+            $this->sendCallback($request, $rc);
+
+            return;
+        }
+        $child = $this->supplierProcess($request, $rc);
+        $child->mustRun();
+        $this->assertNotSame((int) DB::selectOne('select connection_id() as id')->id, (int) $child->getOutput());
+    }
+
+    private function supplierProcess(array $request, string $rc): Process
+    {
+        $this->assertSame('InnoDB', DB::selectOne("select engine as engine from information_schema.tables where table_schema = database() and table_name = 'transactions'")->engine);
+        $child = new Process([PHP_BINARY, base_path('tests/supplier-process.php')], base_path(), [
+            'APP_ENV' => 'testing', 'CACHE_STORE' => 'array', 'QUEUE_CONNECTION' => 'sync',
+        ]);
+        $child->setInput(json_encode([DB::connection()->getConfig(), now()->toDateTimeString(), $request, $rc])."\n");
+
+        return $child->setTimeout(30);
     }
 
     private function outcome(string $status, int $posts): void
@@ -160,6 +189,105 @@ class SupplierRaceTest extends TestCase
     public static function checks(): array
     {
         return [['poll', '54'], ['admin', '54'], ['poll', '00'], ['admin', '00']];
+    }
+
+    public static function boundaries(): iterable
+    {
+        foreach (self::checks() as [$path, $rc]) {
+            foreach (['select', 'transport'] as $point) {
+                yield "$path $rc $point" => [$path, $rc, $point];
+            }
+        }
+    }
+
+    #[DataProvider('boundaries')]
+    public function test_callback_wins_before_transport(string $path, string $rc, string $point): void
+    {
+        $this->supplier(fn ($n, $request) => [...$request, 'status' => 'Pending', 'rc' => '03']);
+        $this->processor->process($this->order->id);
+        $attempt = $this->order->attempts()->sole();
+        $this->atSecond($path === 'admin' ? 901 : 60);
+        Queue::fake();
+        if ($path === 'admin') {
+            app(AdminTransactionService::class)->handle(User::factory()->create(['role' => 'admin']), $this->order, 'check', 'Periksa');
+        } else {
+            $this->processor->poll();
+        }
+        $job = Queue::pushed(ProcessTransaction::class)->sole();
+        $paused = false;
+        $pause = function () use (&$paused, $attempt, $rc) {
+            if ($paused) {
+                return;
+            }
+            $paused = true;
+            $this->concurrentCallback($attempt->request, $rc);
+            $this->assertSame($rc, $attempt->refresh()->raw_response['rc']);
+            $this->outcome('pending', 1);
+        };
+        if ($point === 'select') {
+            DB::listen(function ($query) use ($pause) {
+                if (! DB::transactionLevel() && str_contains($query->sql, 'audit_logs')
+                    && in_array('transaction.conflict', $query->bindings, true)) {
+                    $pause();
+                }
+            });
+        } else {
+            Event::listen(RequestSending::class, $pause);
+        }
+        $job->handle($this->processor);
+        $this->assertTrue($paused);
+        $this->sendCallback($attempt->request, $rc);
+        $job->handle($this->processor);
+        $this->outcome($rc === '54' ? 'failed' : 'success', 1);
+    }
+
+    #[DataProvider('checks')]
+    public function test_sender_holds_lock_until_upload_and_callback_commits_before_response(string $path, string $rc): void
+    {
+        Http::fake(['https://api.digiflazz.com/v1/transaction' => function (Request $request, array $options) use ($rc) {
+            $this->assertSame(0, DB::transactionLevel());
+            $attempt = $this->order->attempts()->sole();
+            $this->posts[] = $request['ref_id'];
+            if (count($this->posts) === 2) {
+                $options['progress'](0, 0, 1, 0);
+                if (DB::getDriverName() === 'mysql') {
+                    $child = $this->supplierProcess($attempt->request, $rc);
+                    $child->start();
+                    $this->assertTrue($child->waitUntil(fn ($type, $data) => $type === Process::OUT && str_contains($data, "\n")));
+                    $id = (int) $child->getOutput();
+                    // Sesudah SELECT terakhir, amati callback benar-benar menunggu GET_LOCK.
+                    $deadline = microtime(true) + 8;
+                    do {
+                        $waiting = DB::table('information_schema.processlist')->where('id', $id)
+                            ->where('info', 'like', '%get_lock(%')->exists();
+                        if (! $waiting) {
+                            usleep(10000);
+                        }
+                    } while (! $waiting && $child->isRunning() && microtime(true) < $deadline);
+                    $this->assertTrue($waiting, $child->getErrorOutput());
+                }
+                $this->assertSame('03', $attempt->refresh()->raw_response['rc']);
+                $options['progress'](0, 0, 1, 1);
+                if (isset($child)) {
+                    $this->assertSame(0, $child->wait(), $child->getErrorOutput());
+                } else {
+                    $this->sendCallback($attempt->request, $rc);
+                }
+                $this->assertSame($rc, $attempt->refresh()->raw_response['rc']);
+                $this->assertSame('pending', $this->order->refresh()->status);
+            }
+
+            return Http::response(['data' => [...$attempt->request, 'status' => 'Pending', 'rc' => '03']]);
+        }]);
+        $this->processor->process($this->order->id);
+        $this->atSecond($path === 'admin' ? 901 : 60);
+        if ($path === 'admin') {
+            $this->adminCheck();
+        } else {
+            $this->processor->process($this->order->id);
+        }
+        $this->outcome($rc === '54' ? 'failed' : 'success', 2);
+        $this->assertCount(1, array_unique($this->posts));
     }
 
     #[DataProvider('checks')]
@@ -463,7 +591,7 @@ class SupplierRaceTest extends TestCase
                     return;
                 }
                 $interrupted = true;
-                $this->sendCallback($request, $callback);
+                $this->concurrentCallback($request, $callback);
                 $this->outcome('pending', 2);
                 $this->assertNotNull($this->order->send_token);
             });
@@ -599,6 +727,44 @@ class SupplierRaceTest extends TestCase
         $this->outcome('pending', 2);
         $this->assertTrue($this->order->needs_review);
         $this->assertDatabaseHas('audit_logs', ['action' => 'transaction.conflict']);
+    }
+
+    public function test_check_interrupted_before_upload_releases_the_lock(): void
+    {
+        $this->supplier(function ($n, $request) {
+            if ($n > 1) {
+                throw new \RuntimeException('transport stopped');
+            }
+
+            return [...$request, 'status' => 'Pending', 'rc' => '03'];
+        }, upload: false);
+        $this->processor->process($this->order->id);
+        $attempt = $this->order->attempts()->sole();
+        $this->atSecond(60);
+        if (DB::getDriverName() === 'mysql') {
+            // exit di dalam handler melewati finally pengirim dan pelepasan kunci eksplisit.
+            $sender = $this->supplierProcess($attempt->request, 'stop');
+            $this->assertSame(88, $sender->run(), $sender->getErrorOutput());
+            $this->outcome('pending', 1);
+            $token = $this->order->send_token;
+            $this->assertNotNull($token);
+            $this->concurrentCallback($attempt->request, '54');
+            $this->atSecond(901);
+            $this->processor->process($this->order->id, $attempt->id);
+            $this->outcome('pending', 1);
+            $this->assertTrue($this->processor->settleStoppedSend($this->order->trx_id, $token));
+            $this->outcome('failed', 1);
+        } else {
+            try {
+                $this->processor->process($this->order->id);
+                $this->fail('Transport tidak terputus');
+            } catch (\RuntimeException $e) {
+                $this->assertSame('transport stopped', $e->getMessage());
+            }
+            $this->outcome('pending', 2);
+            $this->sendCallback($attempt->request, '54');
+            $this->outcome('failed', 2);
+        }
     }
 
     public static function interruptions(): array

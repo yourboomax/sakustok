@@ -2,6 +2,23 @@
 
 Saat memperbarui versi, hentikan dan pastikan seluruh pengirim, poller dan penangan callback lama sudah selesai sebelum menjalankan migrasi dan mengaktifkan versi baru. Kode lama tidak mengenali izin kirim. Jangan melakukan rollback skema selama ada pengiriman aktif.
 
+## Cek ulang Digiflazz dan callback
+
+Menurut [Cek Status](https://developer.digiflazz.com/api/buyer/cek-status/) dan [Topup](https://developer.digiflazz.com/api/buyer/topup/), cek prabayar mengirim topup dengan referensi semula. Digiflazz memperingatkan risiko duplikasi di bawah satu menit dan transaksi baru setelah 90 hari. Kedua halaman tidak menjanjikan pemrosesan tepat sekali per Buyer dan referensi. Pertahankan jeda sejak akhir I/O, batas umur lokal 89 hari untuk cek admin dan batas 15 menit untuk poll.
+
+Pengirim cek dan penangan callback mengambil kunci yang sama **per pesanan**, termasuk untuk callback seller sebelumnya.
+
+1. Pengirim menyimpan token dan melepas transaksi DB. Sesudah Laravel menyiapkan permintaan, pengirim mengambil kunci sesi, membaca ulang token, upaya, Buyer, konflik dan umur dari basis data utama. Bila callback sudah menyimpan hasil final, cek dibatalkan sebelum mencapai transport. Pemilik token menyelesaikan pesanan memakai bukti yang tersimpan.
+2. Bila pengirim memperoleh kunci dahulu, callback menunggu di luar transaksi DB. Pengirim mempertahankan kunci melewati pembacaan terakhir sampai transport melaporkan setidaknya satu byte terunggah. Callback kemudian dapat menyimpan bukti sebelum respons tiba. Bila transport tidak melaporkan progres, kunci dilepas saat keluar dari pengiriman, termasuk saat gagal. Tidak ada transaksi DB yang ditahan selama HTTP.
+3. Callback mengambil kunci sebelum memasuki transaksi penerimaan, menahannya selama retry dan melepasnya sesudah komit atau kegagalan. Waktu datangnya paket ke server tidak menentukan urutan. Permintaan yang sudah mulai diunggah tidak dapat ditarik kembali.
+
+### Operasi dan batas jaminan
+
+- Tidak ada migrasi baru. Gunakan skema dengan token pengiriman. Sebelum mengganti versi atau kembali ke versi sebelumnya, hentikan pengirim, pastikan proses lama selesai, dan periksa token tertinggal. Ganti semua penangan callback dan worker secara konsisten. Versi lama dapat melewati kunci ini.
+- MySQL/InnoDB dan MariaDB memerlukan satu server penulis dan koneksi sesi tetap dengan dukungan `GET_LOCK`. Batas tunggu 20 detik tidak menghapus kunci yang dipegang proses lain. Jika gagal mengambil kunci, permintaan gagal dan callback tidak diakui sukses. Pantau kegagalan callback, cocokkan dengan laporan pemasok dan jangan mengandalkan pengulangan dari pemasok. PostgreSQL memakai advisory lock sesi. Pool yang menukar sesi antarpernyataan tidak didukung.
+- SQLite berkas memerlukan satu jalur bersama yang dapat ditulis dan mendukung `flock`. Hingga 256 berkas kunci digunakan kembali di samping DB sehingga pesanan berbeda dapat saling menunggu. Jangan hapus berkas saat layanan aktif. SQLite memori hanya untuk satu koneksi uji.
+- Proses yang mati melepaskan kunci saat sesi atau berkas ditutup. Token tetap tersimpan. Kehilangan sesi secara paksa, failover DB atau partisi jaringan saat worker masih hidup dapat memutus eksklusi sebelum unggahan. Jangan memutus sesi untuk membuka kunci. Jika terjadi gangguan, hentikan pengirim dan rekonsiliasi setiap referensi yang terdampak sebelum melanjutkan. Tidak ada komit atomik bersama antara DB dan Digiflazz, dan progres unggahan tidak membuktikan penerimaan pemasok.
+
 ## Pesanan dengan izin kirim
 
 Pemilihan upaya dan pengisian `transactions.send_token` terjadi dalam satu transaksi. Callback dapat menyimpan hasil upaya selama pengiriman. Penyelesaian pesanan, refund dan penjadwalan webhook menunggu izin dilepas. Izin tidak kedaluwarsa otomatis. Worker yang tertunda masih dapat melanjutkan POST.
@@ -35,4 +52,8 @@ Rujukan Digiflazz mengenai [cek status prabayar](https://developer.digiflazz.com
 
 ## Uji terisolasi
 
-Jalankan `php vendor/bin/phpunit --filter SupplierRaceTest` dalam lingkungan testing. SQLite memori memakai satu koneksi. Untuk balapan dua koneksi, gunakan database MySQL khusus uji yang boleh dikosongkan dan arahkan variabel DB testing ke sana. Tes menjalankan migrasi ulang, menunda pengirim pada peristiwa komit, lalu memproses callback bertanda tangan melalui koneksi kedua. HTTP pemasok dipalsukan dan antrean webhook hanya dicatat.
+Jalankan `php vendor/bin/phpunit --filter SupplierRaceTest` dalam lingkungan testing. SQLite memori memakai satu koneksi. Untuk tes lintas proses gunakan MySQL InnoDB khusus uji yang boleh dikosongkan dan arahkan variabel DB testing ke sana. Tes menjalankan migrasi ulang dan memerlukan PHP CLI dengan `proc_open` serta akses ke daftar proses milik akun DB uji. HTTP pemasok dipalsukan dan antrean webhook hanya dicatat.
+
+- Filter `callback_wins_before_transport` menyisipkan callback bertanda tangan sesudah pembacaan konflik dan pada `RequestSending`. Sesudah callback komit, total tetap satu POST awal dan satu debit. RC 54 menghasilkan satu refund dan RC 00 tanpa refund. Keduanya menjadwalkan satu webhook.
+- Filter `sender_holds_lock` mengamati proses callback MySQL menunggu kunci sesudah SELECT terakhir. Progres unggahan nol belum membuka kunci. Sesudah progres positif, callback komit sebelum respons palsu dikembalikan. Total dua POST dengan referensi sama termasuk POST awal.
+- Filter `check_interrupted_before_upload` menghentikan proses pengirim MySQL di dalam transport palsu sebelum progres. Callback kemudian dapat menyimpan bukti. Poll dan cek admin tetap dibatasi token hingga pemulihan operator.
