@@ -39,6 +39,9 @@ class AdminOperations
 
     public function configure(User $actor, array $values): void
     {
+        $values['default_margin'] = app(ImportAllCatalogOffers::class)->parseDefaultMargin($values['default_margin'] ?? null)
+            ?? throw new H2hException('23', 'Margin awal tidak valid.');
+
         DB::transaction(function () use ($actor, $values) {
             $before = $this->settings();
             foreach (array_keys($before) as $key) {

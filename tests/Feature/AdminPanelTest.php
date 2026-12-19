@@ -88,6 +88,8 @@ class AdminPanelTest extends TestCase
     #[TestWith(['1e3'])]
     #[TestWith([true])]
     #[TestWith([10000001])]
+    #[TestWith(['00010000001'])]
+    #[TestWith(['000+500'])]
     public function test_invalid_default_margin_json_never_breaks_cli_import(mixed $margin): void
     {
         DB::table('settings')->updateOrInsert(['key' => 'default_margin'], ['value' => '700']);
@@ -95,17 +97,26 @@ class AdminPanelTest extends TestCase
             'min_deposit' => 30000, 'default_margin' => $margin, 'password' => 'password',
         ])->assertUnprocessable()->assertJsonValidationErrors('default_margin');
         $this->assertDatabaseHas('settings', ['key' => 'default_margin', 'value' => '700']);
+        $this->assertDatabaseMissing('settings', ['key' => 'min_deposit', 'value' => '30000']);
         $this->assertDatabaseMissing('audit_logs', ['action' => 'settings.updated']);
     }
 
     #[TestWith([0])]
     #[TestWith(['0'])]
     #[TestWith(['500'])]
-    public function test_valid_default_margin_json_round_trips_through_import(int|string $margin): void
+    #[TestWith(['0', 255])]
+    #[TestWith(['0', 256])]
+    #[TestWith(['10000000', 256])]
+    public function test_valid_default_margin_json_round_trips_through_import(int|string $margin, int $width = 0): void
     {
+        $this->withoutExceptionHandling();
+        $input = $width ? str_pad((string) $margin, $width, '0', STR_PAD_LEFT) : $margin;
         $this->actingAs($this->admin)->postJson('/admin/pengaturan', [
-            'min_deposit' => 30000, 'default_margin' => $margin, 'password' => 'password',
+            'min_deposit' => 30000, 'default_margin' => $input, 'password' => 'password',
         ])->assertSessionHas('notice');
+        $this->assertSame((string) $margin, DB::table('settings')->where('key', 'default_margin')->value('value'));
+        $this->assertDatabaseHas('settings', ['key' => 'min_deposit', 'value' => '30000']);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'settings.updated']);
         $this->artisan('h2h:sync')->assertSuccessful();
         $this->artisan('h2h:import-all')->assertSuccessful();
         $this->assertSame((int) $margin, Product::where('sku', 'DEMO-TSEL20')->firstOrFail()->price->min_margin);

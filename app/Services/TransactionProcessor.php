@@ -218,6 +218,10 @@ class TransactionProcessor
                 } elseif ($status === 'pending' && ! $ack && $this->acknowledged($order, $attempt, $attempt->raw_response ?? [])) {
                     $order->update(['needs_review' => true]);
                 } else {
+                    // Eloquent membuang pecahan detik. Jangan mundurkan batas kirim yang dibulatkan ke atas.
+                    if ($token === null && $attempt->updated_at?->gt(now())) {
+                        $attempt->timestamps = false;
+                    }
                     $attempt->update([
                         'raw_response' => $raw, 'result' => $status,
                         'initial_rejection' => $initialRejection && $status === 'failed',

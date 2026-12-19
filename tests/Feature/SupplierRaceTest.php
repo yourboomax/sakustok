@@ -75,7 +75,12 @@ class SupplierRaceTest extends TestCase
 
     private function sendCallback(array $request, string $rc): void
     {
-        $body = json_encode(['data' => [...$request, 'status' => $rc === '00' ? 'Sukses' : 'Gagal', 'rc' => $rc, 'sn' => 'OK']]);
+        $status = match ($rc) {
+            '00' => 'Sukses',
+            '03' => 'Pending',
+            default => 'Gagal',
+        };
+        $body = json_encode(['data' => [...$request, 'status' => $status, 'rc' => $rc, 'sn' => 'OK']]);
         $connection = DB::getDefaultConnection();
         $callback = $connection;
         if (DB::getDriverName() !== 'sqlite') {
@@ -305,6 +310,115 @@ class SupplierRaceTest extends TestCase
                 $this->atSecond($until);
             }
         });
+    }
+
+    #[TestWith(['poll'])]
+    #[TestWith(['admin'])]
+    public function test_fractional_callback_cannot_shorten_send_interval(string $path): void
+    {
+        $base = now()->startOfMinute();
+        $this->order->update(['created_at' => $base]);
+        $this->travelTo($base);
+        $this->supplier(function ($n, $request) use ($base) {
+            if ($n === 1) {
+                $this->assertSame('00.400000', now()->format('s.u'));
+                $this->travelTo($base->copy()->addMilliseconds(550));
+
+                return [...$request, 'status' => 'Gagal', 'rc' => '01'];
+            }
+
+            return [...$request, 'status' => 'Pending', 'rc' => '03'];
+        });
+        $this->travelTo($base->copy()->addMilliseconds(400));
+        $this->processor->process($this->order->id);
+        $attempt = $this->order->attempts()->sole();
+        $this->assertTrue($attempt->updated_at->eq($base->copy()->addSecond()));
+        $this->travelTo($base->copy()->addMilliseconds(800));
+        $this->sendCallback($attempt->request, '03');
+        $this->sendCallback([...$attempt->request, 'message' => 'Ulang'], '03');
+        $this->assertSame('Ulang', $attempt->refresh()->raw_response['message']);
+        $this->assertTrue($attempt->updated_at->eq($base->copy()->addSecond()));
+        $this->assertSame('03', $attempt->raw_response['rc']);
+        $this->assertNull($this->order->refresh()->send_token);
+
+        foreach ([60100, 61000] as $ms) {
+            $this->travelTo($base->copy()->addMilliseconds($ms));
+            if ($path === 'admin') {
+                $this->adminCheck();
+            } else {
+                Queue::fake();
+                $this->processor->poll();
+                Queue::pushed(ProcessTransaction::class)->sole()->handle($this->processor);
+            }
+            $this->outcome('pending', $ms === 60100 ? 1 : 2);
+        }
+        $this->assertSame([$attempt->supplier_ref_id, $attempt->supplier_ref_id], $this->posts);
+    }
+
+    public function test_fractional_callback_keeps_overdue_admin_check_throttled(): void
+    {
+        $base = now()->startOfMinute();
+        $this->order->update(['created_at' => $base]);
+        $this->travelTo($base);
+        $this->supplier(function ($n, $request) use ($base) {
+            if ($n === 2) {
+                $this->travelTo($base->copy()->addMilliseconds(901550));
+
+                return [...$request, 'status' => 'Gagal', 'rc' => '01'];
+            }
+
+            return [...$request, 'status' => 'Pending', 'rc' => '03'];
+        });
+        $this->processor->process($this->order->id);
+        $attempt = $this->order->attempts()->sole();
+        $this->travelTo($base->copy()->addMilliseconds(901400));
+        $this->adminCheck();
+        $this->travelTo($base->copy()->addMilliseconds(901800));
+        $this->sendCallback([...$attempt->request, 'message' => 'Ulang'], '03');
+        $this->travelTo($base->copy()->addMilliseconds(961100));
+        Queue::fake();
+        app(AdminTransactionService::class)->handle(User::factory()->create(['role' => 'admin']), $this->order, 'check', 'Periksa');
+        Queue::assertNotPushed(ProcessTransaction::class);
+        $this->processor->process($this->order->id, $attempt->id);
+        $this->outcome('pending', 2);
+        $this->atSecond(962);
+        $this->adminCheck();
+        $this->outcome('pending', 3);
+        $this->assertCount(1, array_unique($this->posts));
+    }
+
+    #[TestWith(['43', '54', 'failed'])]
+    #[TestWith(['43', '02', 'failed'])]
+    #[TestWith(['43', '00', 'success'])]
+    #[TestWith(['00', '54', 'pending'])]
+    public function test_callback_between_check_response_and_sender_relock(string $response, string $callback, string $expected): void
+    {
+        $interrupted = false;
+        $this->supplier(function ($n, $request) use ($response, $callback, &$interrupted) {
+            if ($n === 1) {
+                return [...$request, 'status' => 'Pending', 'rc' => '03'];
+            }
+            DB::connection()->beforeStartingTransaction(function () use ($request, $callback, &$interrupted) {
+                if ($interrupted) {
+                    return;
+                }
+                $interrupted = true;
+                $this->sendCallback($request, $callback);
+                $this->outcome('pending', 2);
+                $this->assertNotNull($this->order->send_token);
+            });
+
+            return [...$request, 'status' => $response === '00' ? 'Sukses' : 'Gagal', 'rc' => $response];
+        });
+        $this->processor->process($this->order->id);
+        $this->atSecond(901);
+        $this->adminCheck();
+        $this->assertTrue($interrupted);
+        $this->processor->poll();
+        $this->outcome($expected, 2);
+        $this->assertCount(1, array_unique($this->posts));
+        $this->assertNull($this->order->send_token);
+        $this->assertSame($expected === 'pending', DB::table('audit_logs')->where('action', 'transaction.conflict')->exists());
     }
 
     public function test_delayed_post_timeout_preserves_ack_and_actual_interval(): void
