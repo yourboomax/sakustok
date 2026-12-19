@@ -18,8 +18,16 @@ Route::post('/testimoni', [HomeController::class, 'testimonial'])->middleware(['
 
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/dashboard', [MemberController::class, 'index'])->name('dashboard');
+    Route::get('/beli', [MemberController::class, 'buy'])->name('orders.create');
     Route::post('/order', [MemberController::class, 'order'])->middleware('throttle:30,1')->name('orders.store');
+    Route::get('/riwayat', [MemberController::class, 'history'])->name('orders.history');
+    Route::get('/riwayat/unduh', [MemberController::class, 'export'])->middleware('throttle:10,1,history-csv')->name('orders.export');
+    Route::get('/deposit', [DepositController::class, 'create'])->name('deposits.create');
     Route::post('/deposit', [DepositController::class, 'store'])->middleware('throttle:5,1')->name('deposits.store');
+    Route::get('/deposit/riwayat', [DepositController::class, 'history'])->name('deposits.history');
+    Route::get('/mutasi', [MemberController::class, 'mutations'])->name('mutations.index');
+    Route::get('/daftar-harga', [MemberController::class, 'prices'])->name('prices.index');
+    Route::get('/laporan', [MemberController::class, 'report'])->name('reports.index');
     Route::get('/integrasi', [CredentialController::class, 'index'])->name('credentials.index');
     Route::get('/integrasi/sinkron-katalog', [ClientCatalogController::class, 'download'])->name('client.download');
     Route::get('/integrasi/produk.csv', [ClientCatalogController::class, 'csv'])->middleware('throttle:10,1,client-csv')->name('client.csv');

@@ -24,10 +24,9 @@ class BrandingTest extends TestCase
         }
 
         $this->actingAs(User::factory()->create())->get(route('dashboard'))->assertOk()
+            ->assertSeeInOrder(['<a href="'.route('deposits.create').'"', 'services/tombol/ikon-saldo.svg', '</a>'], false);
+        $this->get(route('deposits.create'))->assertOk()
             ->assertSeeInOrder([
-                '<a href="#deposit"',
-                'services/tombol/ikon-saldo.svg',
-                '</a>',
                 '<form method="POST" action="'.route('deposits.store').'"',
                 '<button type="submit"',
                 'services/tombol/ikon-saldo.svg',

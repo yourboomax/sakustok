@@ -36,9 +36,10 @@ class PublicLaunchTest extends TestCase
         ]);
         $response->assertOk()->assertJsonPath('meta.mode', 'production')->assertJsonPath('meta.count', 0);
         $this->get('/')->assertOk()->assertDontSee('Mode demo');
-        $this->actingAs($member)->get('/dashboard')->assertOk()
-            ->assertSee('Pembelian belum tersedia')->assertSee('Deposit belum tersedia')
-            ->assertDontSee('DEMO-ML86')->assertDontSee('86 Diamonds')->assertDontSee('Rp100.000');
+        $this->actingAs($member)->get('/beli')->assertOk()->assertSee('Pembelian belum tersedia')
+            ->assertDontSee('DEMO-ML86')->assertDontSee('86 Diamonds');
+        $this->get('/deposit')->assertOk()->assertSee('Deposit belum tersedia');
+        $this->get('/dashboard')->assertOk()->assertDontSee('Rp100.000')->assertDontSee('86 Diamonds');
         $this->get('/produk')->assertOk()->assertDontSee('86 Diamonds')->assertDontSee('TEST-SUCCESS');
         $this->assertDatabaseCount('transactions', 0);
         $this->assertDatabaseCount('deposits', 0);

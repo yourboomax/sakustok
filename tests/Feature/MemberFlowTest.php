@@ -41,12 +41,27 @@ class MemberFlowTest extends TestCase
     {
         $this->get('/dashboard')->assertRedirect('/login');
         $user = User::factory()->create();
-        $this->actingAs($user)->get('/dashboard?layanan=pulsa')->assertOk()->assertViewHas('initialBrand', 'Telkomsel');
+        $this->actingAs($user)->get('/dashboard')->assertOk()->assertSee('Beli produk')->assertSee('Mutasi saldo')->assertSee('Laporan transaksi')->assertSee('Transaksi terakhir');
+        $this->get('/beli?layanan=pulsa')->assertOk()->assertViewHas('initialCategory', 'pulsa');
+        $this->get('/beli?sku=ML86')->assertOk()->assertViewHas('initialBrand', 'Mobile Legends')->assertViewHas('initialCategory', 'game');
+        $this->get('/deposit')->assertOk()->assertSee('Top-up saldo')->assertSee('Virtual Account');
         $this->post('/deposit', ['method' => 'QRIS', 'amount' => 500])->assertSessionHasErrors('amount');
-        $this->post('/deposit', ['method' => 'QRIS', 'amount' => 100000])->assertRedirect('/dashboard');
-        $this->post('/order', ['sku' => 'ML86', 'destination' => '001234', 'zone' => '1200', 'max_price' => 19500, 'ref_id' => 'WEB-001'])->assertRedirect('/dashboard');
+        $this->post('/deposit', ['method' => 'QRIS', 'amount' => 100000])->assertRedirect('/deposit/riwayat');
+        $this->get('/deposit/riwayat')->assertOk()->assertSee('Rp100.000')->assertSee('Dibayar');
+        $this->post('/order', ['sku' => 'ML86', 'destination' => '001234', 'zone' => '1200', 'max_price' => 19500, 'ref_id' => 'WEB-001'])->assertRedirect('/riwayat');
         $this->assertSame('success', Transaction::firstOrFail()->status);
-        $this->get('/dashboard')->assertOk()->assertSee('Rp80.500')->assertSee('WEB-001');
+        $this->get('/dashboard')->assertOk()->assertSee('Rp80.500')->assertSee('86 Diamonds');
+        $this->get('/riwayat')->assertOk()->assertSee('WEB-001')->assertSee('Berhasil');
+        $this->get('/riwayat?status=failed')->assertOk()->assertDontSee('WEB-001');
+        $this->get('/riwayat?q=WEB-001&from=2000-01-01')->assertOk()->assertSee('WEB-001');
+        $csv = $this->get('/riwayat/unduh')->assertOk()->streamedContent();
+        $this->assertStringContainsString('WEB-001', $csv);
+        $this->assertStringNotContainsString('cost', $csv);
+        $this->get('/mutasi')->assertOk()->assertSee('Pembelian')->assertSee('Rp80.500');
+        $this->get('/mutasi?type=deposit')->assertOk()->assertDontSee('Pembelian</span>', false);
+        $this->get('/daftar-harga?kategori=pulsa')->assertOk()->assertSee('Pulsa 10.000')->assertDontSee('86 Diamonds');
+        $this->get('/laporan?periode=7d')->assertOk()->assertSee('Mobile Legends')->assertSee('Rp19.500');
+        $this->get('/riwayat?status=bukan')->assertSessionHasErrors('status');
         $this->get('/integrasi')->assertOk()->assertSee('Sandbox');
         $this->post('/integrasi', ['password' => 'password', 'mode' => 'production'])->assertSessionHasErrors('ip_whitelist');
         $issued = $this->post('/integrasi', ['password' => 'password', 'mode' => 'sandbox'])
@@ -63,10 +78,10 @@ class MemberFlowTest extends TestCase
         config(['h2h.driver' => 'digiflazz', 'h2h.testing' => true, 'h2h.username' => null, 'h2h.key' => null, 'h2h.callback_secret' => null]);
         DB::table('settings')->updateOrInsert(['key' => 'trading_mode'], ['value' => 'testing']);
         $user = User::factory()->create();
-        $this->actingAs($user)->get('/dashboard')->assertOk()
-            ->assertSee('Pembelian belum tersedia')
-            ->assertSee('Deposit belum tersedia')
+        $this->actingAs($user)->get('/beli')->assertOk()->assertSee('Pembelian belum tersedia')
             ->assertDontSee('Mode demo')->assertDontSee('DEMO-ML86');
+        $this->get('/deposit')->assertOk()->assertSee('Deposit belum tersedia')->assertDontSee('name="method"', false);
+        $this->get('/dashboard')->assertOk()->assertSee('Belum ada produk')->assertSee('Deposit tersedia setelah gateway pembayaran resmi dikonfigurasi.');
         try {
             app(TransactionService::class)->create($user, [
                 'ref_id' => 'LOCAL-FAIL-1', 'sku' => 'ML86', 'destination' => '123456', 'max_price' => 19500,

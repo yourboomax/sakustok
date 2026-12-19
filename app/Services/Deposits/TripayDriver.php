@@ -22,7 +22,7 @@ class TripayDriver
                     'amount' => $deposit->amount, 'customer_name' => $user->name,
                     'customer_email' => $user->email, 'order_items' => [[
                         'sku' => 'DEPOSIT', 'name' => 'Deposit saldo', 'price' => $deposit->amount, 'quantity' => 1,
-                    ]], 'callback_url' => route('callbacks.tripay'), 'return_url' => route('dashboard'),
+                    ]], 'callback_url' => route('callbacks.tripay'), 'return_url' => route('deposits.history'),
                     'expired_time' => $deposit->expired_at->timestamp, 'signature' => $signature,
                 ]);
         } catch (ConnectionException) {

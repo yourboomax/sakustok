@@ -133,8 +133,9 @@ class CatalogSyncTest extends TestCase
         $this->assertNotEmpty($products);
         $this->assertSame(['inactive'], array_values(array_unique(array_column($products, 'status'))));
         $member = User::factory()->create();
-        $this->actingAs($member)->get('/dashboard')->assertOk()->assertSee('Pulsa 20.000')
-            ->assertSee('belum dapat dipesan')->assertSee('Pembelian belum tersedia');
+        $this->actingAs($member)->get('/daftar-harga')->assertOk()->assertSee('Pulsa 20.000')
+            ->assertSee('Belum dapat dipesan')->assertSee('Pembelian belum tersedia');
+        $this->get('/beli')->assertOk()->assertSee('Pembelian belum tersedia');
         Http::assertNothingSent();
     }
 

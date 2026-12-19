@@ -31,7 +31,7 @@
                         <p class="my-3 text-sm text-slate-600">Harga tersedia di panel member.</p>
                         <div class="divide-y">
                             @foreach ($items as $item)
-                                <a class="flex flex-wrap items-center justify-between gap-3 py-4 text-sm hover:text-indigo-700" href="{{ route('dashboard', ['sku' => $item->sku]) }}#pesan">
+                                <a class="flex flex-wrap items-center justify-between gap-3 py-4 text-sm hover:text-indigo-700" href="{{ route('orders.create', ['sku' => $item->sku]) }}">
                                     <strong>{{ $item->brand }} · {{ $item->name }}</strong>
                                     <span class="font-semibold text-indigo-800">{{ auth()->check() ? 'Lihat harga' : 'Masuk untuk lihat harga' }}</span>
                                 </a>
