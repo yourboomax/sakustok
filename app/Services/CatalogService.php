@@ -11,16 +11,15 @@ class CatalogService
         if (! in_array($mode, ['production', 'sandbox'], true)) {
             throw new H2hException('13', 'Mode katalog tidak diizinkan.', 403);
         }
-        if ($mode === 'production' && ! TradingMode::ordersEnabled()) {
-            return [];
-        }
         $environment = $mode === 'sandbox' ? 'sandbox' : TradingMode::guard();
+        // Daftar harga tetap tampil, tetapi status 'active' hanya bila pesanan benar-benar bisa diproses.
+        $sellable = $mode === 'sandbox' || TradingMode::ordersEnabled();
 
         return Product::with(['category', 'price', 'sellers' => fn ($seller) => $seller->available()])
             ->where('environment', $environment)->orderBy('brand')->orderBy('sku')->get()
-            ->map(function (Product $product) {
+            ->map(function (Product $product) use ($sellable) {
                 $price = $product->price?->price ?? 0;
-                $available = $product->status === 'active' && $product->sellers->contains(
+                $available = $sellable && $product->status === 'active' && $product->sellers->contains(
                     fn ($seller) => $seller->cost <= $price - max(0, $product->price?->min_margin ?? 0)
                 );
 

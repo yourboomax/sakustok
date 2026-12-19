@@ -3,10 +3,12 @@
 namespace App\Http\Controllers;
 
 use App\Actions\SupplierCatalog;
+use App\Http\Requests\Admin\ImportAllOffersRequest;
 use App\Http\Requests\Admin\ImportOfferRequest;
 use App\Http\Requests\Admin\OffersRequest;
 use App\Services\AdminOperations;
 use App\Services\CatalogSyncService;
+use App\Services\ImportAllCatalogOffers;
 use App\Services\ImportCatalogOffer;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -24,6 +26,13 @@ class SupplierCatalogController
         $summary = $sync->run($request->user());
 
         return redirect()->route('admin.catalog.index')->with('notice', "Sinkronisasi selesai. {$summary['received']} penawaran diterima, {$summary['mapped']} terpetakan, {$summary['repriced']} harga jual berubah.");
+    }
+
+    public function importAll(ImportAllOffersRequest $request, ImportAllCatalogOffers $service): RedirectResponse
+    {
+        $result = $service->import($request->user(), (int) $request->validated('margin'));
+
+        return redirect()->route('admin.catalog.index')->with('notice', "{$result['created']} produk diimpor dan langsung tampil di katalog. {$result['skipped']} kode dilewati.");
     }
 
     public function show(int $offer, SupplierCatalog $catalog, AdminOperations $operations): View

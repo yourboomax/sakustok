@@ -33,7 +33,7 @@
                             @foreach ($items as $item)
                                 <a class="flex flex-wrap items-center justify-between gap-3 py-4 text-sm hover:text-indigo-700" href="{{ route('dashboard', ['sku' => $item->sku]) }}#pesan">
                                     <strong>{{ $item->brand }} · {{ $item->name }}</strong>
-                                    <span class="font-semibold text-indigo-800">{{ auth()->check() ? 'Pilih produk' : 'Masuk untuk pesan' }}</span>
+                                    <span class="font-semibold text-indigo-800">{{ auth()->check() ? 'Lihat harga' : 'Masuk untuk lihat harga' }}</span>
                                 </a>
                             @endforeach
                         </div>

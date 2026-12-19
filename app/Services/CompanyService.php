@@ -9,10 +9,6 @@ class CompanyService
 {
     public function catalog(): array
     {
-        if (! TradingMode::ordersEnabled()) {
-            return [];
-        }
-
         $rows = DB::table('products as p')->join('categories as c', 'c.id', '=', 'p.category_id')
             ->join('product_prices as prices', 'prices.product_id', '=', 'p.id')
             ->where('prices.tier', 'public')->where('p.environment', TradingMode::current())

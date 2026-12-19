@@ -18,6 +18,17 @@
     @else
         <p class="text-sm leading-6 text-slate-600">Penarikan resmi dibatasi satu kali per lima menit. Sinkronisasi otomatis dijadwalkan setiap sepuluh menit. Pembelian tetap nonaktif sampai konfigurasi transaksi dan callback resmi diverifikasi.</p>
     @endif
+    @if ($unmapped > 0)
+        <x-admin.card title="Impor semua produk">
+            <p class="text-sm leading-6 text-slate-600">{{ number_format($unmapped, 0, ',', '.') }} penawaran tersedia belum menjadi produk. Impor sekaligus: SKU, nama, merek dan kategori diambil dari katalog Digiflazz, harga jual = modal + margin, dan produk langsung tampil di katalog. Harga mengikuti sinkronisasi berikutnya.</p>
+            <form method="POST" action="{{ route('admin.catalog.import_all') }}" class="grid items-end gap-3 sm:grid-cols-[1fr_1fr_auto]" x-data="{ busy: false }" @submit="busy = true">
+                @csrf
+                <x-admin.field name="margin" label="Margin per produk (Rp)" type="number" min="0" max="1000000000" :value="old('margin', $margin)" />
+                <x-admin.field name="password" label="Kata sandi admin" type="password" />
+                <button type="submit" :disabled="busy" class="min-h-12 rounded-xl bg-indigo-700 px-5 font-bold text-white hover:bg-indigo-800 disabled:opacity-60" x-text="busy ? 'Mengimpor…' : 'Impor semua'">Impor semua</button>
+            </form>
+        </x-admin.card>
+    @endif
     <x-admin.card title="Penawaran prabayar">
         <x-admin.filter label="Cari produk, kode atau seller" :statuses="['new' => 'Belum dipetakan', 'mapped' => 'Sudah dipetakan', 'unavailable' => 'Tidak tersedia']">
             <x-admin.field name="category" label="Kategori" :options="['' => 'Semua'] + $categories" :value="request('category')" :required="false" />

@@ -10,8 +10,12 @@ class DigiflazzDriver implements SupplierDriver
 {
     public function transact(array $request): array
     {
+        if (config('h2h.testing') !== false) {
+            throw new H2hException('99', 'Pesanan ke Digiflazz diblokir saat DIGIFLAZZ_TESTING=true.', 503);
+        }
+
         return $this->post('transaction', $request['ref_id'], [
-            ...$request, 'testing' => config('h2h.testing') !== false,
+            ...$request, 'testing' => false,
         ]);
     }
 

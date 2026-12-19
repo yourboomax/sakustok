@@ -137,7 +137,15 @@ class MemberFlowTest extends TestCase
         config(['h2h.username' => 'buyer', 'h2h.key' => 'test-only', 'h2h.testing' => true]);
         Http::fake(['https://api.digiflazz.com/v1/transaction' => Http::response(['data' => ['status' => 'Pending']])]);
         $request = ['ref_id' => 'REF-A', 'customer_no' => '081234', 'buyer_sku_code' => 'TEST', 'max_price' => 10000];
+        try {
+            app(DigiflazzDriver::class)->transact($request);
+            $this->fail('Transaksi tidak boleh dikirim saat DIGIFLAZZ_TESTING aktif.');
+        } catch (H2hException $error) {
+            $this->assertSame(503, $error->http);
+        }
+        Http::assertNothingSent();
+        config(['h2h.testing' => false]);
         $this->assertSame(['status' => 'Pending'], app(DigiflazzDriver::class)->transact($request));
-        Http::assertSent(fn (Request $sent) => $sent['sign'] === md5('buyertest-onlyREF-A') && $sent['testing'] === true && $sent['max_price'] === 10000);
+        Http::assertSent(fn (Request $sent) => $sent['sign'] === md5('buyertest-onlyREF-A') && $sent['testing'] === false && $sent['max_price'] === 10000);
     }
 }

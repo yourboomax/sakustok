@@ -1,0 +1,78 @@
+<?php
+
+namespace App\Console\Commands;
+
+use App\Services\AdminOperations;
+use App\Services\CatalogSyncService;
+use App\Services\H2hException;
+use App\Services\ImportAllCatalogOffers;
+use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Artisan;
+
+class ConfigureDigiflazzCommand extends Command
+{
+    protected $signature = 'sakustok:digiflazz {--margin= : Margin rupiah untuk produk yang diimpor}';
+
+    protected $description = 'Simpan username dan API key Digiflazz di .env server, tarik katalog, lalu impor semua produk.';
+
+    public function handle(ImportAllCatalogOffers $importer, AdminOperations $operations): int
+    {
+        if (! $this->input->isInteractive()) {
+            $this->error('Gunakan terminal interaktif agar kredensial tidak tersimpan di riwayat perintah.');
+
+            return self::FAILURE;
+        }
+        $username = trim((string) $this->ask('Username Buyer Digiflazz'));
+        $key = trim((string) $this->secret('API key Digiflazz (tidak ditampilkan)'));
+        foreach (['username' => $username, 'API key' => $key] as $label => $value) {
+            if (! preg_match('/\A[A-Za-z0-9_-]{3,128}\z/', $value)) {
+                $this->error("Format $label tidak valid. Tidak ada perubahan.");
+
+                return self::FAILURE;
+            }
+        }
+        $this->writeEnv(['DIGIFLAZZ_USERNAME' => $username, 'DIGIFLAZZ_API_KEY' => $key, 'DIGIFLAZZ_CATALOG_DRIVER' => 'digiflazz']);
+        // Proses ini memakai konfigurasi yang sudah dimuat, jadi nilai baru dipasang langsung untuk sinkronisasi pertama.
+        $this->laravel['config']->set(['h2h.username' => $username, 'h2h.key' => $key, 'h2h.catalog_driver' => 'digiflazz']);
+        unset($key);
+        // Web server membaca cache konfigurasi; perbarui agar kredensial baru dipakai tanpa restart.
+        $refreshCache = $this->laravel->configurationIsCached();
+        $this->info('Kredensial tersimpan di .env server.');
+
+        try {
+            $stats = app(CatalogSyncService::class)->run();
+            $this->info("Katalog ditarik: {$stats['received']} penawaran.");
+        } catch (H2hException $error) {
+            $this->error('Sinkronisasi gagal: '.$error->getMessage());
+            if ($refreshCache) {
+                Artisan::call('config:cache');
+            }
+
+            return self::FAILURE;
+        }
+        $margin = $this->option('margin') !== null ? (int) $this->option('margin') : $operations->settings()['default_margin'];
+        $result = $importer->import(null, $margin);
+        $this->info("{$result['created']} produk diimpor dengan margin Rp".number_format($margin, 0, ',', '.').". {$result['skipped']} kode dilewati.");
+        if ($refreshCache) {
+            Artisan::call('config:cache');
+        }
+        $this->line('Pesanan tetap nonaktif sampai DIGIFLAZZ_WEBHOOK_SECRET dan mode produksi dikonfigurasi.');
+
+        return self::SUCCESS;
+    }
+
+    private function writeEnv(array $values): void
+    {
+        $path = $this->laravel->environmentFilePath();
+        $content = file_exists($path) ? (string) file_get_contents($path) : '';
+        foreach ($values as $name => $value) {
+            $line = $name.'='.$value;
+            $pattern = '/^'.preg_quote($name, '/').'=.*$/m';
+            $content = preg_match($pattern, $content) ? preg_replace($pattern, $line, $content) : rtrim($content, "\n")."\n".$line."\n";
+        }
+        $temp = $path.'.tmp';
+        file_put_contents($temp, $content, LOCK_EX);
+        chmod($temp, 0600);
+        rename($temp, $path);
+    }
+}
