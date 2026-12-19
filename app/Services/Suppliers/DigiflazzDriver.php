@@ -16,15 +16,13 @@ class DigiflazzDriver implements SupplierDriver
         return $this->transaction($request);
     }
 
-    public function check(array $request, int $orderId, Closure $allowed): ?array
+    public function sendGuarded(array $request, int $orderId, DigiflazzSendLock $lock, Closure $allowed): ?array
     {
-        $lock = new DigiflazzSendLock;
-        $cancelled = new RuntimeException('Cek dibatalkan.');
+        $cancelled = new RuntimeException('Pengiriman dibatalkan.');
         try {
             return $this->transaction($request, function (PendingRequest $client) use ($lock, $orderId, $allowed, $cancelled) {
                 $client->beforeSending(function () use ($lock, $orderId, $allowed, $cancelled) {
-                    $lock->acquire($orderId);
-                    if (! $allowed()) {
+                    if (! $lock->permit($orderId, $allowed)) {
                         throw $cancelled;
                     }
                 })->withOptions(['progress' => static function ($total, $received, $size, $uploaded) use ($lock) {

@@ -51,6 +51,7 @@ class TransactionProcessor
         // Callback dapat menyimpan bukti selama HTTP, tetapi hanya pemegang izin boleh menyelesaikan pesanan.
         $raw = null;
         $expiredBeforeSend = false;
+        $lock = null;
         try {
             $order = Transaction::findOrFail($id);
             if ($order->send_token === $token && $order->status === 'pending' && $attempt->refresh()->result === 'pending'
@@ -60,28 +61,28 @@ class TransactionProcessor
                 $expiredBeforeSend = $checkAttemptId
                     ? $order->created_at->lte(now()->subDays(89))
                     : $order->created_at->lt(now()->subMinutes(15));
-                if (! $expiredBeforeSend && ! $attempt->wasRecentlyCreated && $driver instanceof DigiflazzDriver) {
-                    $raw = $driver->check($attempt->request, $id,
-                        fn () => $this->canSendCheck($order, $attempt, $token, $checkAttemptId));
+                if (! $expiredBeforeSend && $driver instanceof DigiflazzDriver) {
+                    $lock = new DigiflazzSendLock;
+                    $raw = $driver->sendGuarded($attempt->request, $id, $lock,
+                        fn () => $this->canSend($order, $attempt, $token, $checkAttemptId));
                 } elseif (! $expiredBeforeSend) {
                     $raw = $driver->transact($attempt->request);
                 }
             }
         } finally {
-            $this->receive($attempt, $raw, $token, $expiredBeforeSend);
+            $this->receive($attempt, $raw, $token, $expiredBeforeSend, $lock);
         }
     }
 
     // Dipanggil di bawah kunci sesi yang juga wajib diambil callback sebelum menulis.
-    private function canSendCheck(Transaction $order, TransactionAttempt $attempt, string $token, ?int $checkAttemptId): bool
+    private function canSend(Transaction $order, TransactionAttempt $attempt, string $token, ?int $checkAttemptId): bool
     {
-        $pdo = DB::getPdo();
         $order->refresh();
         $attempt->refresh();
 
         return $order->send_token === $token && $order->status === 'pending'
             && $attempt->result === 'pending' && $this->sameBuyer($order)
-            && ! $this->hasConflict($order) && $pdo === DB::getPdo()
+            && ! $this->hasConflict($order)
             && ($checkAttemptId ? $order->created_at->gt(now()->subDays(89))
                 : $order->created_at->gte(now()->subMinutes(15)));
     }
@@ -149,13 +150,7 @@ class TransactionProcessor
         $attempt = TransactionAttempt::where('supplier_ref_id', $data['ref_id'])->first();
         if ($attempt && Transaction::whereKey($attempt->transaction_id)->where('mode', 'production')
             ->where('environment', TradingMode::guard())->exists()) {
-            $lock = new DigiflazzSendLock;
-            $lock->acquire($attempt->transaction_id);
-            try {
-                $this->receive($attempt, $data);
-            } finally {
-                $lock->release();
-            }
+            $this->receive($attempt, $data);
         }
     }
 
@@ -194,17 +189,22 @@ class TransactionProcessor
             && $this->matches($order, $attempt, $raw);
     }
 
-    private function receive(TransactionAttempt $attempt, ?array $raw, ?string $token = null, bool $expiredBeforeSend = false): void
-    {
-        DB::transaction(function () use ($attempt, $raw, $token, $expiredBeforeSend) {
+    private function receive(
+        TransactionAttempt $attempt,
+        ?array $raw,
+        ?string $token = null,
+        bool $expiredBeforeSend = false,
+        ?DigiflazzSendLock $lock = null,
+    ): void {
+        $apply = function () use ($attempt, $raw, $token, $expiredBeforeSend, $lock) {
             $order = Transaction::lockForUpdate()->findOrFail($attempt->transaction_id);
             $attempt->refresh();
             if ($token !== null) {
                 if ($token !== $order->send_token) {
                     return;
                 }
-                $order->update(['send_token' => null]);
                 if ($expiredBeforeSend && $attempt->result === 'pending') {
+                    $order->update(['send_token' => null]);
                     // Hanya reservasi baru milik pengirim ini yang pasti belum pernah dikirim.
                     $unsent = $attempt->wasRecentlyCreated && $attempt->raw_response === null;
                     if ($unsent) {
@@ -259,6 +259,14 @@ class TransactionProcessor
                     }
                 }
             }
+            if ($token !== null) {
+                // Jika sesi hilang selama HTTP tanpa bukti final, tahan token untuk rekonsiliasi.
+                if ($lock?->needsReconciliation($attempt->result)) {
+                    $order->update(['needs_review' => true]);
+                } else {
+                    $order->update(['send_token' => null]);
+                }
+            }
             if ($token !== null && $attempt->result === 'pending') {
                 // Jeda dihitung dari akhir I/O, termasuk timeout yang mempertahankan bukti 03.
                 $attempt->update(['updated_at' => now()->ceilSecond()]);
@@ -266,7 +274,13 @@ class TransactionProcessor
             if ($order->send_token === null && $order->status === 'pending') {
                 $this->settleLocked($order, $attempt);
             }
-        }, 3);
+        };
+
+        if ($token === null) {
+            (new DigiflazzSendLock)->callback($attempt->transaction_id, $apply);
+        } else {
+            DB::transaction($apply, 3);
+        }
     }
 
     private function settleLocked(Transaction $order, TransactionAttempt $attempt): void
