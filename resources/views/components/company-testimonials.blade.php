@@ -21,6 +21,7 @@
                 <summary class="cursor-pointer list-none font-bold text-indigo-700">Tulis atau perbarui ulasan</summary>
                 <form method="POST" action="{{ route('company.testimonial') }}" class="mt-5 space-y-4 text-left">
                     @csrf
+        <x-bot-guard form="testimonial" />
                     <label class="block text-sm font-semibold">Nama untuk ditampilkan<x-text-input name="display_name" class="mt-2 w-full" maxlength="80" required /></label>
                     <label class="block text-sm font-semibold">Ulasan<textarea name="quote" rows="3" class="mt-2 w-full rounded-lg border-slate-300" minlength="10" maxlength="500" required></textarea></label>
                     <label class="flex gap-2 text-sm"><input type="checkbox" name="consent" value="1" required>Saya menyetujui publikasi nama dan ulasan ini setelah ditinjau.</label>

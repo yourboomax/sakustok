@@ -15,6 +15,7 @@
     </div>
     <form method="POST" action="{{ route('company.contact') }}" class="space-y-4 p-6 sm:p-9">
         @csrf
+        <x-bot-guard form="contact" />
         @if (session('contact_sent'))<p class="rounded-xl bg-teal-50 p-4 text-teal-900" role="status">{{ session('contact_sent') }}</p>@endif
         <label class="block text-sm font-semibold">Nama lengkap<x-text-input class="mt-2 min-h-11 w-full" name="name" autocomplete="name" maxlength="100" :value="old('name')" required /></label>
         <x-input-error :messages="$errors->get('name')" />

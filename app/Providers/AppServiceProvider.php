@@ -12,12 +12,16 @@ use Illuminate\Auth\Events\Failed;
 use Illuminate\Auth\Events\Lockout;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\Logout;
+use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Foundation\Http\Events\RequestHandled;
+use Illuminate\Http\Request;
 use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
+use Illuminate\Validation\Rules\Password;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -33,6 +37,20 @@ class AppServiceProvider extends ServiceProvider
             Lockout::class, Logout::class,
         ], [SecurityEvents::class, 'authentication']);
         Event::listen(RequestHandled::class, [SecurityEvents::class, 'response']);
+
+        // Batas per IP melengkapi batas per email bawaan login, untuk menahan credential stuffing dan pendaftaran massal.
+        RateLimiter::for('login-ip', fn (Request $request) => Limit::perMinute(20)->by('login:'.$request->ip()));
+        RateLimiter::for('register', fn (Request $request) => [
+            Limit::perMinute(5)->by('register:'.$request->ip()),
+            Limit::perDay(20)->by('register-day:'.$request->ip()),
+        ]);
+        RateLimiter::for('password-reset', fn (Request $request) => [
+            Limit::perMinute(3)->by('reset:'.$request->ip()),
+            Limit::perHour(10)->by('reset-hour:'.$request->ip()),
+        ]);
+        Password::defaults(fn () => $this->app->isProduction()
+            ? Password::min(10)->letters()->numbers()->uncompromised()
+            : Password::min(8));
     }
 
     public function register(): void
