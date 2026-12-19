@@ -7,6 +7,7 @@ use App\Models\Balance;
 use App\Models\BalanceMutation;
 use App\Models\Product;
 use App\Models\Transaction;
+use App\Models\TransactionAttempt;
 use App\Models\User;
 use App\Services\AdminTransactionService;
 use App\Services\CredentialService;
@@ -14,12 +15,14 @@ use App\Services\TransactionProcessor;
 use App\Services\TransactionService;
 use App\Services\WalletService;
 use Illuminate\Database\Events\TransactionCommitted;
+use Illuminate\Database\Events\TransactionRolledBack;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use PDOException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
@@ -312,9 +315,7 @@ class SupplierRaceTest extends TestCase
         });
     }
 
-    #[TestWith(['poll'])]
-    #[TestWith(['admin'])]
-    public function test_fractional_callback_cannot_shorten_send_interval(string $path): void
+    private function fractionalTimeout(): TransactionAttempt
     {
         $base = now()->startOfMinute();
         $this->order->update(['created_at' => $base]);
@@ -334,6 +335,65 @@ class SupplierRaceTest extends TestCase
         $attempt = $this->order->attempts()->sole();
         $this->assertTrue($attempt->updated_at->eq($base->copy()->addSecond()));
         $this->travelTo($base->copy()->addMilliseconds(800));
+
+        return $attempt;
+    }
+
+    #[TestWith(['54'])]
+    #[TestWith(['03'])]
+    public function test_fractional_callback_retries_after_rollback(string $rc): void
+    {
+        $attempt = $this->fractionalTimeout();
+        $this->assertSame(0, DB::transactionLevel());
+        $updates = [];
+        TransactionAttempt::updating(function (TransactionAttempt $model) use (&$updates) {
+            $this->assertSame(1, DB::transactionLevel());
+            $updates[] = $model;
+            if (count($updates) === 1) {
+                // SQLSTATE simulasi, rollback dan retry dijalankan oleh Laravel.
+                throw new PDOException('Simulasi konflik transaksi', 40001);
+            }
+        });
+
+        $rollbacks = 0;
+        Event::listen(TransactionRolledBack::class, function () use (&$rollbacks, &$updates) {
+            $rollbacks++;
+            $this->assertTrue($updates[0]->timestamps);
+        });
+
+        $this->sendCallback($attempt->request, $rc);
+        $this->assertSame(1, $rollbacks);
+        $this->assertCount(2, $updates);
+        $this->assertSame($updates[0], $updates[1]);
+        $this->assertTrue($updates[1]->timestamps);
+        $this->assertTrue($updates[1]->updated_at->eq($this->order->created_at->addSecond()));
+        $this->assertSame($rc, $attempt->refresh()->raw_response['rc']);
+        $this->outcome($rc === '54' ? 'failed' : 'pending', 1);
+
+        $this->sendCallback($attempt->request, $rc);
+        $this->assertTrue($attempt->refresh()->updated_at->eq($this->order->created_at->addSecond()));
+        $this->assertSame($rc, $attempt->raw_response['rc']);
+        $this->assertNull($this->order->refresh()->send_token);
+        $this->assertDatabaseMissing('audit_logs', ['action' => 'transaction.conflict']);
+        $this->outcome($rc === '54' ? 'failed' : 'pending', 1);
+
+        if ($rc === '03') {
+            $this->travelTo($this->order->created_at->addMilliseconds(60100));
+            $this->processor->process($this->order->id);
+            $this->outcome('pending', 1);
+            $this->atSecond(61);
+            $this->processor->process($this->order->id);
+            $this->outcome('pending', 2);
+            $this->assertSame([$attempt->supplier_ref_id, $attempt->supplier_ref_id], $this->posts);
+        }
+    }
+
+    #[TestWith(['poll'])]
+    #[TestWith(['admin'])]
+    public function test_fractional_callback_cannot_shorten_send_interval(string $path): void
+    {
+        $attempt = $this->fractionalTimeout();
+        $base = $this->order->created_at;
         $this->sendCallback($attempt->request, '03');
         $this->sendCallback([...$attempt->request, 'message' => 'Ulang'], '03');
         $this->assertSame('Ulang', $attempt->refresh()->raw_response['message']);

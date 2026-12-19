@@ -218,14 +218,20 @@ class TransactionProcessor
                 } elseif ($status === 'pending' && ! $ack && $this->acknowledged($order, $attempt, $attempt->raw_response ?? [])) {
                     $order->update(['needs_review' => true]);
                 } else {
-                    // Eloquent membuang pecahan detik. Jangan mundurkan batas kirim yang dibulatkan ke atas.
-                    if ($token === null && $attempt->updated_at?->gt(now())) {
-                        $attempt->timestamps = false;
+                    $timestamps = $attempt->timestamps;
+                    try {
+                        // Eloquent membuang pecahan detik. Jangan mundurkan batas kirim yang dibulatkan ke atas.
+                        if ($token === null && $attempt->updated_at?->gt(now())) {
+                            $attempt->timestamps = false;
+                        }
+                        $attempt->update([
+                            'raw_response' => $raw, 'result' => $status,
+                            'initial_rejection' => $initialRejection && $status === 'failed',
+                        ]);
+                    } finally {
+                        // Laravel memakai ulang instance ini saat retry. Cast tanggal bergantung pada flag ini.
+                        $attempt->timestamps = $timestamps;
                     }
-                    $attempt->update([
-                        'raw_response' => $raw, 'result' => $status,
-                        'initial_rejection' => $initialRejection && $status === 'failed',
-                    ]);
                 }
             }
             if ($token !== null && $attempt->result === 'pending') {
