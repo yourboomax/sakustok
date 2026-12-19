@@ -15,6 +15,7 @@ class CatalogFilterRequest extends FormRequest
             'kategori' => ['nullable', Rule::in(array_keys(MemberPanel::CATEGORIES))],
             'sku' => ['nullable', 'string', 'regex:/\A[A-Za-z0-9_-]{1,64}\z/'],
             'brand' => ['nullable', 'string', 'max:100'],
+            'q' => ['nullable', 'string', 'max:64'],
             'type' => ['nullable', Rule::in(['deposit', 'purchase', 'refund', 'adjustment'])],
             'periode' => ['nullable', Rule::in(array_keys(MemberPanel::PERIODS))],
         ];

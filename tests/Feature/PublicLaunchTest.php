@@ -40,7 +40,7 @@ class PublicLaunchTest extends TestCase
             ->assertDontSee('DEMO-ML86')->assertDontSee('86 Diamonds');
         $this->get('/deposit')->assertOk()->assertSee('Deposit belum tersedia');
         $this->get('/dashboard')->assertOk()->assertDontSee('Rp100.000')->assertDontSee('86 Diamonds');
-        $this->get('/produk')->assertOk()->assertDontSee('86 Diamonds')->assertDontSee('TEST-SUCCESS');
+        $this->get('/produk')->assertOk()->assertDontSee('Mobile Legends')->assertDontSee('86 Diamonds')->assertDontSee('TEST-SUCCESS');
         $this->assertDatabaseCount('transactions', 0);
         $this->assertDatabaseCount('deposits', 0);
         $this->assertDatabaseCount('balance_mutations', 0);

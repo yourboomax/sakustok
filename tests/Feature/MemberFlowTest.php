@@ -31,10 +31,15 @@ class MemberFlowTest extends TestCase
 
     public function test_public_catalog_shows_only_sellable_products_without_cost_or_price(): void
     {
-        $this->get('/produk')->assertOk()->assertSee('86 Diamonds')->assertSee('Telkomsel')
+        $this->get('/produk')->assertOk()->assertSee('Mobile Legends')->assertSee('Telkomsel')
+            ->assertSee('brand=Mobile%20Legends', false)->assertDontSee('86 Diamonds')
             ->assertDontSee('DEMO-ML86')->assertDontSee('19.500')->assertDontSee('TEST-SUCCESS');
+        $this->assertSame(2, $this->publicCatalogTotal('Mobile Legends'));
         Product::where('sku', 'ML86')->firstOrFail()->sellers()->update(['is_blocked' => true]);
-        $this->get('/produk')->assertDontSee('sku=ML86')->assertSee('sku=ML172');
+        $this->assertSame(1, $this->publicCatalogTotal('Mobile Legends'));
+        Product::where('sku', 'ML172')->firstOrFail()->sellers()->update(['is_blocked' => true]);
+        $this->assertSame(0, $this->publicCatalogTotal('Mobile Legends'));
+        $this->get('/produk')->assertDontSee('Mobile Legends');
     }
 
     public function test_home_panel_deposit_purchase_and_api_settings(): void
@@ -43,7 +48,11 @@ class MemberFlowTest extends TestCase
         $user = User::factory()->create();
         $this->actingAs($user)->get('/dashboard')->assertOk()->assertSee('Beli produk')->assertSee('Mutasi saldo')->assertSee('Laporan transaksi')->assertSee('Transaksi terakhir');
         $this->get('/beli?layanan=pulsa')->assertOk()->assertViewHas('initialCategory', 'pulsa');
-        $this->get('/beli?sku=ML86')->assertOk()->assertViewHas('initialBrand', 'Mobile Legends')->assertViewHas('initialCategory', 'game');
+        $this->get('/beli?sku=ML86')->assertOk()->assertViewHas('initialBrand', 'Mobile Legends')->assertViewHas('initialCategory', 'game')
+            ->assertSee('86 Diamonds')->assertSee('172 Diamonds')->assertDontSee('70 Diamonds')->assertDontSee('Pulsa 10.000');
+        $this->get('/beli?layanan=game')->assertOk()->assertSee('Free Fire')->assertDontSee('86 Diamonds')->assertDontSee('name="destination"', false);
+        $this->get('/beli?layanan=game&brand=Free%20Fire')->assertOk()->assertViewHas('initialBrand', 'Free Fire')->assertSee('70 Diamonds')->assertDontSee('86 Diamonds');
+        $this->get('/beli?layanan=pulsa&brand=Free%20Fire')->assertOk()->assertViewHas('initialBrand', '')->assertDontSee('70 Diamonds');
         $this->get('/deposit')->assertOk()->assertSee('Top-up saldo')->assertSee('Virtual Account');
         $this->post('/deposit', ['method' => 'QRIS', 'amount' => 500])->assertSessionHasErrors('amount');
         $this->post('/deposit', ['method' => 'QRIS', 'amount' => 100000])->assertRedirect('/deposit/riwayat');
@@ -60,6 +69,8 @@ class MemberFlowTest extends TestCase
         $this->get('/mutasi')->assertOk()->assertSee('Pembelian')->assertSee('Rp80.500');
         $this->get('/mutasi?type=deposit')->assertOk()->assertDontSee('Pembelian</span>', false);
         $this->get('/daftar-harga?kategori=pulsa')->assertOk()->assertSee('Pulsa 10.000')->assertDontSee('86 Diamonds');
+        $this->get('/daftar-harga?q=172')->assertOk()->assertSee('172 Diamonds')->assertDontSee('86 Diamonds')->assertSee('1 produk ditemukan');
+        $this->get('/daftar-harga?q=%25')->assertOk()->assertSee('0 produk ditemukan');
         $this->get('/laporan?periode=7d')->assertOk()->assertSee('Mobile Legends')->assertSee('Rp19.500');
         $this->get('/riwayat?status=bukan')->assertSessionHasErrors('status');
         $this->get('/integrasi')->assertOk()->assertSee('Sandbox');

@@ -78,6 +78,7 @@ class CatalogSyncTest extends TestCase
         $this->actingAs($this->admin)->get('/admin/katalog')->assertOk()->assertSee('Impor semua produk');
         $this->post('/admin/katalog/impor-semua', ['margin' => 700, 'password' => 'salah'])->assertSessionHasErrors('password');
         $this->assertDatabaseMissing('products', ['sku' => 'DEMO-TSEL20']);
+        $telkomsel = $this->publicCatalogTotal('Telkomsel');
         $this->post('/admin/katalog/impor-semua', ['margin' => 700, 'password' => 'password'])->assertSessionHas('notice');
         $product = Product::with(['price', 'sellers'])->where('sku', 'DEMO-TSEL20')->firstOrFail();
         $this->assertSame('active', $product->status);
@@ -89,7 +90,8 @@ class CatalogSyncTest extends TestCase
         $count = Product::count();
         $this->artisan('h2h:import-all', ['--margin' => 700])->assertSuccessful();
         $this->assertSame($count, Product::count());
-        $this->get('/produk')->assertOk()->assertSee('Pulsa 20.000')->assertDontSee('Segera hadir')->assertDontSee('DEMO-TSEL20 ·');
+        $this->assertSame($telkomsel + 1, $this->publicCatalogTotal('Telkomsel'));
+        $this->get('/produk')->assertOk()->assertDontSee('Segera hadir')->assertDontSee('DEMO-TSEL20');
         $this->get('/')->assertOk()->assertDontSee('Segera hadir');
         Http::assertNothingSent();
     }
@@ -173,7 +175,7 @@ class CatalogSyncTest extends TestCase
         config(['h2h.driver' => 'digiflazz', 'h2h.testing' => false, 'h2h.username' => null, 'h2h.key' => null, 'h2h.callback_secret' => null]);
         DB::table('settings')->where('key', 'trading_mode')->delete();
         Product::query()->update(['environment' => 'live']);
-        $this->get('/produk')->assertOk()->assertSee('Pulsa 20.000');
+        $this->assertSame(2, $this->publicCatalogTotal('Telkomsel'));
         $products = app(CatalogService::class)->products('production');
         $this->assertNotEmpty($products);
         $this->assertSame(['inactive'], array_values(array_unique(array_column($products, 'status'))));
@@ -201,9 +203,11 @@ class CatalogSyncTest extends TestCase
         $this->assertDatabaseCount('balance_mutations', 0);
         $this->assertInstanceOf(MockDriver::class, app(SupplierDriver::class));
         $this->get('/admin/katalog')->assertOk()->assertSee('Seller Khusus')->assertDontSee('kontak rahasia')->assertDontSee('key-test');
-        $this->get('/produk')->assertOk()->assertDontSee('Produk Pemasok')->assertDontSee('Seller Khusus');
+        $this->get('/produk')->assertOk()->assertDontSee('Seller Khusus');
+        $legends = $this->publicCatalogTotal('Mobile Legends');
         $this->post('/admin/katalog/impor-semua', ['margin' => 1000, 'password' => 'password'])->assertSessionHas('notice');
-        $this->get('/produk')->assertOk()->assertSee('Produk Pemasok')->assertDontSee('13.000')->assertDontSee('Seller Khusus');
+        $this->assertSame($legends + 1, $this->publicCatalogTotal('Mobile Legends'));
+        $this->get('/produk')->assertOk()->assertDontSee('Produk Pemasok')->assertDontSee('13.000')->assertDontSee('Seller Khusus');
         $this->assertDatabaseCount('transactions', 0);
         Http::assertSentCount(1);
     }
@@ -231,12 +235,13 @@ class CatalogSyncTest extends TestCase
         $this->assertSame('inactive', $product->status);
         $this->assertSame(12750, $product->price->price);
         $this->assertDatabaseHas('supplier_products', ['supplier' => 'digiflazz', 'buyer_sku_code' => 'D1', 'cost' => 12000]);
-        $this->get('/produk')->assertDontSee('100 Diamonds');
+        $this->assertSame(0, $this->publicCatalogTotal('Game'));
         $product->update(['locked' => false, 'status' => 'active']);
         $this->travel(6)->minutes();
         $this->assertSame(1, $sync->run()['repriced']);
         $this->assertSame(13250, $product->refresh()->price->price);
-        $this->get('/produk')->assertSee('100 Diamonds')->assertDontSee('Seller Khusus')->assertDontSee('13.250');
+        $this->assertSame(1, $this->publicCatalogTotal('Game'));
+        $this->get('/produk')->assertDontSee('Seller Khusus')->assertDontSee('13.250');
         $product->update(['locked' => true]);
         $this->travel(6)->minutes();
         $sync->run();
