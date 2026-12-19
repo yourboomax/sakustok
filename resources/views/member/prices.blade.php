@@ -11,7 +11,7 @@
                     <a href="{{ route('prices.index', ['kategori' => $type]) }}" @class(['min-h-11 shrink-0 border-b-2 px-4 py-3 text-sm font-semibold', 'border-indigo-700 text-indigo-800' => request('kategori') === $type, 'border-transparent text-slate-600 hover:text-indigo-800' => request('kategori') !== $type])>{{ $label }} <span class="text-xs text-slate-500">({{ $counts[$type] ?? 0 }})</span></a>
                 @endforeach
             </nav>
-            <form method="GET" class="grid items-end gap-3 sm:grid-cols-[1fr_auto]">
+            <form method="GET" class="grid items-end gap-3 sm:grid-cols-[1fr_1fr_auto]">
                 @if (request('kategori'))<input type="hidden" name="kategori" value="{{ request('kategori') }}">@endif
                 <label class="block text-sm font-semibold">Layanan
                     <select name="brand" x-data x-on:change="$el.form.submit()" class="mt-2 min-h-11 w-full rounded-lg border-slate-300 text-base font-normal">
@@ -19,8 +19,12 @@
                         @foreach ($brands as $brand)<option value="{{ $brand }}" @selected(request('brand') === $brand)>{{ $brand }}</option>@endforeach
                     </select>
                 </label>
+                <label class="block text-sm font-semibold">Cari kode atau nama produk
+                    <x-text-input type="search" name="q" class="mt-2 min-h-11 w-full" maxlength="64" :value="request('q')" placeholder="Kode atau nama produk" />
+                </label>
                 <x-primary-button class="min-h-11">Tampilkan</x-primary-button>
             </form>
+            <p class="text-sm text-slate-600">{{ number_format($products->total(), 0, ',', '.') }} produk ditemukan.</p>
             @unless ($ordersEnabled)
                 <p class="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">Pembelian belum tersedia. Harga tetap ditampilkan sebagai acuan.</p>
             @endunless
@@ -39,6 +43,7 @@
                     <p class="py-4 text-slate-600">Belum ada produk pada pilihan ini.</p>
                 @endforelse
             </div>
+            {{ $products->links() }}
         </section>
     </x-member-page>
 </x-app-layout>

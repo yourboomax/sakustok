@@ -20,7 +20,7 @@
                     <div class="mb-3 flex items-baseline justify-between gap-3"><h2 id="member-services-heading" class="text-sm font-bold uppercase tracking-widest text-indigo-950">Layanan</h2><a href="{{ route('prices.index') }}" class="text-xs font-bold text-indigo-800 hover:underline">Daftar harga</a></div>
                     <div class="grid grid-cols-3 gap-2 sm:grid-cols-4">
                         @foreach ($serviceTiles as $type => $label)
-                            @php($count = count($hotProducts->where('category', $type)))
+                            @php($count = $categoryCounts[$type] ?? 0)
                             <a href="{{ route('orders.create', ['layanan' => $type]) }}" @class(['portal-service flex min-h-24 flex-col items-center justify-center gap-2 rounded-xl border px-1 py-3 text-center', 'border-indigo-100 bg-white hover:text-indigo-800' => $count > 0, 'cursor-not-allowed border-slate-200 bg-slate-50 opacity-60' => $count === 0]) @if ($count === 0) aria-disabled="true" title="Belum ada produk pada kategori ini" @endif>
                                 <x-category-icon :type="$type === 'ppob' ? 'listrik' : $type" :size="40" /><span class="text-xs font-semibold">{{ $label }}</span>
                                 @if ($count > 0)<span class="text-[11px] text-slate-600">{{ $count }} produk</span>@endif

@@ -7,16 +7,21 @@ use Illuminate\Support\Facades\DB;
 
 class CompanyService
 {
+    /**
+     * Katalog publik berupa ringkasan layanan per kategori (brand dan jumlah produk),
+     * karena daftar per produk berisi belasan ribu baris dan membuat halaman berukuran megabyte.
+     */
     public function catalog(): array
     {
         $rows = DB::table('products as p')->join('categories as c', 'c.id', '=', 'p.category_id')
             ->join('product_prices as prices', 'prices.product_id', '=', 'p.id')
             ->where('prices.tier', 'public')->where('p.environment', TradingMode::current())
-            ->where('p.status', 'active')->where('c.type', '!=', 'sandbox')
+            ->where('p.status', 'active')->where('c.type', '!=', 'sandbox')->whereNotNull('p.brand')
             ->whereExists(fn ($query) => $query->from('supplier_products as s')
                 ->whereColumn('s.product_id', 'p.id')->where('s.is_active', true)->where('s.is_blocked', false)
                 ->where('s.cost', '>', 0)->whereRaw('s.cost + prices.min_margin <= prices.price'))
-            ->orderBy('p.brand')->orderBy('p.name')->get(['c.type', 'p.brand', 'p.name', 'p.sku']);
+            ->groupBy('c.type', 'p.brand')->orderBy('p.brand')
+            ->get(['c.type', 'p.brand', DB::raw('COUNT(*) AS total')]);
 
         return $rows->groupBy('type')->all();
     }

@@ -44,7 +44,7 @@ class MemberPanel
             ->selectRaw("SUM(CASE WHEN type = 'adjustment' THEN amount ELSE 0 END) AS adjustment, SUM(CASE WHEN type = 'refund' THEN amount ELSE 0 END) AS refund")->first();
         $depositStats = Deposit::where('user_id', $user->id)->latest('id')->first();
         $lastMutation = BalanceMutation::where('user_id', $user->id)->latest('id')->first();
-        $products = collect($this->catalog->products('production'));
+        $hot = $this->catalog->products('production', ['available' => true, 'limit' => 8]);
 
         return [
             'balance' => $this->wallet->amount($user->id),
@@ -56,26 +56,44 @@ class MemberPanel
                 'adjustment' => (int) $walletToday->adjustment,
             ],
             'lastActivity' => $lastMutation?->created_at ?? $depositStats?->created_at ?? $user->created_at,
-            'hotProducts' => $products->where('status', 'active')->take(8)->values(),
+            'hotProducts' => collect($hot)->where('status', 'active')->values(),
+            'categoryCounts' => $this->categoryCounts($this->catalog->brands('production')),
             'recent' => $this->orders($user)->with('product:id,name,brand')->latest('id')->limit(5)->get(),
             'recentDeposits' => Deposit::where('user_id', $user->id)->latest('id')->limit(3)->get(),
         ];
     }
 
+    /**
+     * Alur seperti panel reseller: kategori, lalu layanan, lalu nominal. Hanya nominal milik
+     * layanan terpilih yang dimuat karena katalog penuh berisi belasan ribu produk.
+     */
     public function buy(User $user, array $filters): array
     {
-        $products = $this->catalog->products('production');
-        $selected = collect($products)->first(fn ($product) => $product['sku'] === ($filters['sku'] ?? null) && $product['status'] === 'active');
+        $selected = isset($filters['sku'])
+            ? collect($this->catalog->products('production', ['sku' => $filters['sku']]))->firstWhere('status', 'active')
+            : null;
         $category = $selected['category'] ?? $filters['layanan'] ?? null;
+        $category = array_key_exists((string) $category, self::CATEGORIES) ? $category : array_key_first(self::CATEGORIES);
+        $catalog = $this->catalog->brands('production');
+        $brands = $catalog[$category] ?? [];
+        $brand = $selected['brand'] ?? $filters['brand'] ?? '';
+        $brand = in_array($brand, array_column($brands, 'brand'), true) ? $brand : '';
 
         return [
             'balance' => $this->wallet->amount($user->id),
             'ordersEnabled' => TradingMode::ordersEnabled(),
-            'products' => $products,
-            'initialCategory' => array_key_exists((string) $category, self::CATEGORIES) ? $category : array_key_first(self::CATEGORIES),
-            'initialBrand' => $selected['brand'] ?? '',
+            'counts' => $this->categoryCounts($catalog),
+            'brands' => $brands,
+            'products' => $brand === '' ? [] : $this->catalog->products('production', ['category' => $category, 'brand' => $brand]),
+            'initialCategory' => $category,
+            'initialBrand' => $brand,
             'initialSku' => $selected['sku'] ?? '',
         ];
+    }
+
+    private function categoryCounts(array $catalog): array
+    {
+        return array_map(fn (array $brands) => array_sum(array_column($brands, 'total')), $catalog);
     }
 
     public function history(User $user, array $filters): LengthAwarePaginator
@@ -137,15 +155,19 @@ class MemberPanel
 
     public function prices(array $filters): array
     {
-        $products = collect($this->catalog->products('production'));
+        $catalog = $this->catalog->brands('production');
         $category = $filters['kategori'] ?? null;
-        $inCategory = $category ? $products->where('category', $category) : $products;
+        $brands = $category ? array_column($catalog[$category] ?? [], 'brand') : array_merge(...array_values(array_map(fn ($rows) => array_column($rows, 'brand'), $catalog)));
+        $brands = array_values(array_unique($brands));
+        sort($brands);
 
         return [
             'ordersEnabled' => TradingMode::ordersEnabled(),
-            'brands' => $inCategory->pluck('brand')->unique()->sort()->values()->all(),
-            'products' => $inCategory->when($filters['brand'] ?? null, fn ($items, $brand) => $items->where('brand', $brand))->values(),
-            'counts' => $products->countBy('category')->all(),
+            'brands' => $brands,
+            'products' => $this->catalog->paginate('production', [
+                'category' => $category, 'brand' => $filters['brand'] ?? null, 'q' => $filters['q'] ?? null,
+            ]),
+            'counts' => $this->categoryCounts($catalog),
         ];
     }
 

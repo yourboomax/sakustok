@@ -28,12 +28,12 @@
                 @foreach ($catalog as $key => $items)
                     <section id="{{ $key }}" class="scroll-mt-6 rounded-2xl border border-indigo-100 bg-white p-5 sm:p-7">
                         <h2 class="text-xl font-bold">{{ $services[$key === 'ppob' ? 'listrik' : $key][0] ?? ucfirst($key) }}</h2>
-                        <p class="my-3 text-sm text-slate-600">Harga tersedia di panel member.</p>
-                        <div class="divide-y">
+                        <p class="my-3 text-sm text-slate-600">{{ number_format($items->sum('total'), 0, ',', '.') }} produk dari {{ $items->count() }} layanan. Harga tersedia di panel member.</p>
+                        <div class="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
                             @foreach ($items as $item)
-                                <a class="flex flex-wrap items-center justify-between gap-3 py-4 text-sm hover:text-indigo-700" href="{{ route('orders.create', ['sku' => $item->sku]) }}">
-                                    <strong>{{ $item->brand }} · {{ $item->name }}</strong>
-                                    <span class="font-semibold text-indigo-800">{{ auth()->check() ? 'Lihat harga' : 'Masuk untuk lihat harga' }}</span>
+                                <a class="flex min-h-16 flex-col justify-center rounded-xl border border-slate-200 px-3 py-2 text-sm hover:border-indigo-500 hover:text-indigo-700" href="{{ route('orders.create', ['layanan' => $key, 'brand' => $item->brand]) }}">
+                                    <strong class="break-words">{{ $item->brand }}</strong>
+                                    <span class="text-xs text-slate-600">{{ $item->total }} produk · {{ auth()->check() ? 'lihat harga' : 'masuk untuk lihat harga' }}</span>
                                 </a>
                             @endforeach
                         </div>
