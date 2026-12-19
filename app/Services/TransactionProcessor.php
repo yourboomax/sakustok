@@ -6,6 +6,8 @@ use App\Jobs\ProcessTransaction;
 use App\Models\SupplierProduct;
 use App\Models\Transaction;
 use App\Models\TransactionAttempt;
+use App\Services\Suppliers\DigiflazzDriver;
+use App\Services\Suppliers\DigiflazzSendLock;
 use App\Services\Suppliers\MockDriver;
 use App\Services\Suppliers\SupplierDriver;
 use Illuminate\Support\Facades\DB;
@@ -58,13 +60,30 @@ class TransactionProcessor
                 $expiredBeforeSend = $checkAttemptId
                     ? $order->created_at->lte(now()->subDays(89))
                     : $order->created_at->lt(now()->subMinutes(15));
-                if (! $expiredBeforeSend) {
+                if (! $expiredBeforeSend && ! $attempt->wasRecentlyCreated && $driver instanceof DigiflazzDriver) {
+                    $raw = $driver->check($attempt->request, $id,
+                        fn () => $this->canSendCheck($order, $attempt, $token, $checkAttemptId));
+                } elseif (! $expiredBeforeSend) {
                     $raw = $driver->transact($attempt->request);
                 }
             }
         } finally {
             $this->receive($attempt, $raw, $token, $expiredBeforeSend);
         }
+    }
+
+    // Dipanggil di bawah kunci sesi yang juga wajib diambil callback sebelum menulis.
+    private function canSendCheck(Transaction $order, TransactionAttempt $attempt, string $token, ?int $checkAttemptId): bool
+    {
+        $pdo = DB::getPdo();
+        $order->refresh();
+        $attempt->refresh();
+
+        return $order->send_token === $token && $order->status === 'pending'
+            && $attempt->result === 'pending' && $this->sameBuyer($order)
+            && ! $this->hasConflict($order) && $pdo === DB::getPdo()
+            && ($checkAttemptId ? $order->created_at->gt(now()->subDays(89))
+                : $order->created_at->gte(now()->subMinutes(15)));
     }
 
     private function buyerHash(): string
@@ -130,7 +149,13 @@ class TransactionProcessor
         $attempt = TransactionAttempt::where('supplier_ref_id', $data['ref_id'])->first();
         if ($attempt && Transaction::whereKey($attempt->transaction_id)->where('mode', 'production')
             ->where('environment', TradingMode::guard())->exists()) {
-            $this->receive($attempt, $data);
+            $lock = new DigiflazzSendLock;
+            $lock->acquire($attempt->transaction_id);
+            try {
+                $this->receive($attempt, $data);
+            } finally {
+                $lock->release();
+            }
         }
     }
 
@@ -297,7 +322,7 @@ class TransactionProcessor
 
     private function hasConflict(Transaction $order): bool
     {
-        return DB::table('audit_logs')->where('subject_type', 'transaction')->where('subject_id', $order->id)
+        return DB::table('audit_logs')->useWritePdo()->where('subject_type', 'transaction')->where('subject_id', $order->id)
             ->where('action', 'transaction.conflict')->exists();
     }
 
