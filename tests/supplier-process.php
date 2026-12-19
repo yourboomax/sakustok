@@ -8,20 +8,20 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use Tests\RaceDatabase;
 
 require __DIR__.'/../vendor/autoload.php';
 
+[$target, $time, $request, $rc] = json_decode(fgets(STDIN), true, flags: JSON_THROW_ON_ERROR);
 $app = require __DIR__.'/../bootstrap/app.php';
+$race = RaceDatabase::child($target, webhooks: false);
+$race->configure($app);
 $kernel = $app->make(Kernel::class);
 $kernel->bootstrap();
-if (! $app->environment('testing')) {
-    exit(1);
-}
+$race->verify();
 Http::preventStrayRequests();
 Queue::fake();
-[$database, $time, $request, $rc] = json_decode(fgets(STDIN), true, flags: JSON_THROW_ON_ERROR);
-config(['database.default' => 'mysql', 'database.connections.mysql' => $database,
-    'h2h.driver' => 'digiflazz', 'h2h.testing' => false, 'h2h.username' => 'buyer-a',
+config(['h2h.driver' => 'digiflazz', 'h2h.testing' => false, 'h2h.username' => 'buyer-a',
     'h2h.key' => 'dummy', 'h2h.callback_secret' => 'test-only']);
 Carbon::setTestNow($time);
 if ($rc === 'stop') {

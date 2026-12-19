@@ -12,43 +12,27 @@ use App\Services\TransactionProcessor;
 use App\Services\TransactionService;
 use App\Services\WalletService;
 use App\Services\WebhookService;
-use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Facades\Queue;
+use PDO;
 use PHPUnit\Framework\Attributes\TestWith;
+use RuntimeException;
 use Symfony\Component\Process\Process;
-use Tests\TestCase;
+use Tests\RaceTestCase;
 
-class WebhookRaceTest extends TestCase
+class WebhookRaceTest extends RaceTestCase
 {
-    use DatabaseMigrations;
+    protected const WEBHOOK_QUEUE = true;
 
     private int $id;
-
-    protected function beforeRefreshingDatabase(): void
-    {
-        if (config('database.default') === 'sqlite') {
-            $path = tempnam(sys_get_temp_dir(), 'webhook');
-            config(['database.connections.sqlite.database' => $path]);
-            DB::purge();
-        }
-    }
 
     protected function setUp(): void
     {
         parent::setUp();
-        if (DB::getDriverName() === 'sqlite') {
-            $path = DB::getDatabaseName();
-            $this->beforeApplicationDestroyed(function () use ($path) {
-                DB::disconnect();
-                unlink($path);
-            });
-        }
         Http::preventStrayRequests();
         $this->travelTo(now()->startOfSecond());
-        config(['queue.default' => 'database', 'queue.connections.database.retry_after' => 90]);
         $this->seed();
+        $this->race->verify();
         $user = User::factory()->create();
         app(CredentialService::class)->issue($user, 'production', [], 'https://1.1.1.1/receive');
         app(WalletService::class)->creditDeposit($user->id, 1, 20000);
@@ -62,7 +46,7 @@ class WebhookRaceTest extends TestCase
     private function worker(int $seconds, int $status, ?string $stop = null): array
     {
         $process = new Process([PHP_BINARY, base_path('tests/webhook-worker.php')], base_path(), ['APP_ENV' => 'testing']);
-        $process->setInput(json_encode([DB::connection()->getConfig(), now()->timestamp + $seconds, $status, $stop], JSON_THROW_ON_ERROR));
+        $process->setInput(json_encode([$this->race->target(), now()->timestamp + $seconds, $status, $stop], JSON_THROW_ON_ERROR));
         $process->setTimeout(20)->mustRun();
 
         return json_decode($process->getOutput(), true, flags: JSON_THROW_ON_ERROR);
@@ -76,9 +60,10 @@ class WebhookRaceTest extends TestCase
     public function test_concurrent_transport(int $seconds, int $a, int $b): void
     {
         if (! $seconds) {
+            $this->race->verify();
             DispatchMemberWebhook::dispatch($this->id)->onQueue('webhooks');
         }
-        $job = Queue::pop('webhooks');
+        $job = $this->race->popWebhook();
         $posts = 0;
         Http::fake(function () use ($seconds, $a, $b, $job, &$posts) {
             $this->assertSame(0, DB::transactionLevel());
@@ -98,7 +83,7 @@ class WebhookRaceTest extends TestCase
         $job->fire();
         app(WebhookService::class)->deliver($this->id);
         $this->travel(3)->minutes();
-        if ($retry = Queue::pop('webhooks')) {
+        if ($retry = $this->race->popWebhook()) {
             $retry->fire();
         }
         $this->assertSame([$a === 200 ? 1 : 2, $a === 200 ? [200] : [503, 200]], [
@@ -108,10 +93,43 @@ class WebhookRaceTest extends TestCase
         $this->assertSame(1, BalanceMutation::where('type', 'purchase')->count());
     }
 
+    public function test_refuses_a_different_physical_database_before_pop(): void
+    {
+        $db = DB::connection();
+        $original = $db->getPdo();
+        $before = DB::table('jobs')->get()->toJson();
+        try {
+            // Nama koneksi dan konfigurasi tetap A, tetapi PDO mengarah ke memori kosong.
+            $db->setPdo(new PDO('sqlite::memory:'));
+            $this->race->popWebhook();
+            $this->fail('PDO lain diterima');
+        } catch (RuntimeException $error) {
+            $this->assertSame('Identitas database uji tidak cocok.', $error->getMessage());
+        } finally {
+            $db->setPdo($original);
+        }
+        $this->assertSame($before, DB::table('jobs')->get()->toJson());
+    }
+
+    public function test_refuses_a_changed_queue_table_before_pop(): void
+    {
+        $before = DB::table('jobs')->get()->toJson();
+        try {
+            config(['queue.connections.database.table' => 'sentinel_jobs']);
+            $this->race->popWebhook();
+            $this->fail('Tabel lain diterima');
+        } catch (RuntimeException $error) {
+            $this->assertSame('Konfigurasi antrean uji tidak cocok.', $error->getMessage());
+        } finally {
+            config(['queue.connections.database.table' => 'jobs']);
+        }
+        $this->assertSame($before, DB::table('jobs')->get()->toJson());
+    }
+
     public function test_serial_control(): void
     {
         Http::fake(fn () => Http::response('', 200));
-        Queue::pop('webhooks')->fire();
+        $this->race->popWebhook()->fire();
         app(WebhookService::class)->deliver($this->id);
         Http::assertSentCount(1);
     }
@@ -146,17 +164,17 @@ class WebhookRaceTest extends TestCase
         if ($received) {
             $this->assertDatabaseHas('webhook_deliveries', ['outcome' => 'confirmed', 'http_status' => null]);
             $this->assertNotNull(DB::table('webhook_deliveries')->sole()->delivered_at);
-            $this->assertNull(Queue::pop('webhooks'));
+            $this->assertNull($this->race->popWebhook());
 
             return;
         }
         if ($sent) {
             $this->assertDatabaseHas('webhook_deliveries', ['outcome' => 'unknown', 'http_status' => null]);
-            $this->assertNull(Queue::pop('webhooks'));
+            $this->assertNull($this->race->popWebhook());
             $this->travel(1)->minute();
         }
         Http::fake(fn () => Http::response('', 204));
-        Queue::pop('webhooks')->fire();
+        $this->race->popWebhook()->fire();
         Http::assertSentCount(1);
         Http::assertSent(fn ($request) => $request->hasHeader('X-SakuStok-Event-Id', $row->event_id));
         $this->assertDatabaseHas('webhook_deliveries', [
@@ -168,7 +186,7 @@ class WebhookRaceTest extends TestCase
     {
         DB::table('webhook_deliveries')->update(['event_id' => null]);
         Http::fake(fn () => Http::response('', 200));
-        Queue::pop('webhooks')->fire();
+        $this->race->popWebhook()->fire();
         $first = DB::table('webhook_deliveries')->sole();
         $this->assertNotNull($first->event_id);
         $stale = DB::table('webhook_deliveries')->insertGetId([
@@ -186,10 +204,10 @@ class WebhookRaceTest extends TestCase
 
             return Http::response('', 503);
         });
-        Queue::pop('webhooks')->fire();
+        $this->race->popWebhook()->fire();
         $this->assertDatabaseCount('webhook_deliveries', 1);
         $this->assertDatabaseHas('webhook_deliveries', ['claim_token' => 'replacement', 'http_status' => null]);
-        $this->assertNull(Queue::pop('webhooks'));
+        $this->assertNull($this->race->popWebhook());
     }
 
     public function test_backoff_and_budget_apply_to_one_event(): void
@@ -197,7 +215,7 @@ class WebhookRaceTest extends TestCase
         Http::fake(fn () => Http::response('', 503));
         $event = DB::table('webhook_deliveries')->sole()->event_id;
         foreach ([1, 5, 15, 60, 360, 360, 360] as $i => $minutes) {
-            Queue::pop('webhooks')->fire();
+            $this->race->popWebhook()->fire();
             $next = DB::table('webhook_deliveries')->where('attempt', $i + 2)->sole();
             $this->assertSame($event, $next->event_id);
             $this->assertSame(now()->addMinutes($minutes)->toDateTimeString(), $next->next_retry_at);
@@ -205,9 +223,9 @@ class WebhookRaceTest extends TestCase
             Http::assertSentCount($i + 1);
             $this->travel($minutes)->minutes();
         }
-        Queue::pop('webhooks')->fire();
+        $this->race->popWebhook()->fire();
         Http::assertSentCount(8);
-        $this->assertNull(Queue::pop('webhooks'));
+        $this->assertNull($this->race->popWebhook());
         $this->assertSame(8, DB::table('webhook_deliveries')->where('event_id', $event)
             ->where('outcome', 'failed')->where('http_status', 503)->whereNull('next_retry_at')->count());
     }
@@ -215,11 +233,11 @@ class WebhookRaceTest extends TestCase
     public function test_timeout_and_changed_endpoint(): void
     {
         Http::fake(['*' => Http::failedConnection()]);
-        Queue::pop('webhooks')->fire();
+        $this->race->popWebhook()->fire();
         $this->assertDatabaseHas('webhook_deliveries', ['attempt' => 1, 'outcome' => 'unknown', 'http_status' => null]);
         ApiCredential::query()->update(['webhook_url' => null]);
         $this->travel(1)->minute();
-        Queue::pop('webhooks')->fire();
+        $this->race->popWebhook()->fire();
         $this->assertDatabaseHas('webhook_deliveries', ['attempt' => 2, 'outcome' => 'cancelled', 'post_started_at' => null]);
         $this->assertDatabaseCount('webhook_deliveries', 2);
     }
