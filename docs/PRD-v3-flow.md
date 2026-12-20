@@ -1,0 +1,136 @@
+# PRD SakuStok v3: Rancangan Flow Pengembangan
+
+Versi 3.0, 20 Desember 2026.
+Menggantikan rencana di `docs/PRD-v2.md` sebagai dokumen arah pengembangan berikutnya. Riwayat v1 (`docs/PRD.md`) dan v2 tetap disimpan.
+Basis: `main` @ `f8d15ea`. Seluruh CI hijau, tidak ada PR terbuka.
+
+Ringkasan: P0 sampai P2 backlog v2 sudah dikerjakan sebagian besar lewat PR #19, #21, #23, #24, #25, #26, #27, #28, dan #29. Dokumen ini mencatat status terkini, item yang masih tersisa, dan flow pengembangan berikutnya.
+
+---
+
+## 1. Kondisi terkini (20 Desember 2026)
+
+| Area | Status |
+| --- | --- |
+| Engine transaksi, saldo atomik, ledger, idempotensi, state machine | Stabil dengan tes konkurensi |
+| Webhook reseller (klaim, tanda tangan, retry, kirim ulang manual) | Selesai |
+| Kunci Digiflazz dan serialisasi callback | Selesai |
+| Panel reseller (detail transaksi, polling, revoke API key, salin kredensial) | Selesai |
+| SEO publik (head, OG, JSON-LD, sitemap, katalog per kategori/brand) | Selesai |
+| Admin (KPI omzet/modal/laba, filter tanggal, ekspor CSV, pengumuman, pengaturan nama situs dan banner pemeliharaan) | Selesai |
+| 2FA TOTP, kode pemulihan, kunci WhatsApp profil | Selesai |
+| Skor seller otomatis (informasi admin, tanpa mengubah urutan) | Selesai |
+
+Angka tes terakhir: 361 tes lulus pada suite lokal Windows (lihat log CI untuk angka terkini).
+
+---
+
+## 2. Yang masih tersisa dari backlog v2
+
+| Prioritas | Item | Alasan masih terbuka |
+| --- | --- | --- |
+| P0 | Notifikasi admin (Telegram/email) untuk alert critical, saldo pemasok rendah, transaksi tertahan | Butuh token bot dan ambang saldo dari pemilik |
+| P0 | Optimasi `CatalogSyncService::updateMappings()` dan pemisahan jadwal `FraudMonitor` ledger | Butuh pengukuran dataset besar; belum ada data produksi |
+| P0 | Cek status tagihan TriPay dan preview biaya deposit | Butuh kredensial TriPay; hanya bisa diuji dengan akun merchant |
+| P0 | Retensi log otomatis (`api_logs`, `security_events`, `catalog_syncs`) | Butuh keputusan masa retensi |
+| P1 | Cek nickname game produksi + tombol di `/beli` | Butuh keputusan vendor cek ID |
+| P1 | Perluasan kanal deposit TriPay | Butuh akun merchant yang mengaktifkan kanal tambahan |
+| P1 | Bulk markup/status produk + filter kategori | Bisa dikerjakan berikutnya |
+| P1 | Dokumentasi API lengkap + OpenAPI | Bisa dikerjakan berikutnya |
+| P2 | Detail produk publik (deskripsi, estimasi proses) | Bisa dikerjakan berikutnya |
+| P2 | Arsip produk dan tambah/edit member admin | Bisa dikerjakan berikutnya |
+| P2 | Kuota invoice deposit aktif dan pemisahan aktivasi deposit dari order | Bisa dikerjakan berikutnya |
+| P3 | Tier harga, pascabayar, multi-provider, deposit manual, penarikan saldo, aplikasi mobile | Perlu keputusan bisnis |
+
+Diperbarui: revoke API key dan 2FA sudah selesai di PR #22 dan #27, jadi tidak lagi tercantum sebagai celah.
+
+---
+
+## 3. Prinsip flow pengembangan
+
+1. **Satu PR, satu tujuan**: setiap perubahan kecil, dapat ditinjau, dan selalu disertai tes fitur.
+2. **Aturan uang tidak boleh dilanggar**: saldo atomik, ledger sebagai sumber kebenaran, idempotensi, refund sekali, timeout bukan gagal.
+3. **Bukti sebelum klaim**: angka atau klaim fitur harus punya bukti kode, tes, atau CI.
+4. **Pekerjaan diparalelkan maksimal 4 stream** (batas API key), dan tidak pernah dua proses tes berat sekaligus pada satu repo.
+5. **Keputusan pemilik dipisahkan**: hal yang butuh akun, token, atau pilihan bisnis ditandai dan tidak dikarang.
+6. **Reliabilitas worker**: bila worker macet di provider (rate limit atau stream putus), koordinator menghentikannya dan melanjutkan pekerjaan yang sama sendiri, tanpa task atau PR duplikat.
+
+---
+
+## 4. Flow pengembangan berikutnya
+
+```mermaid
+flowchart TD
+    A[Backlog dari PRD v3] --> B{Butuh pilihan pemilik?}
+    B -->|Ya| C[Tandai Needs you di item, lanjut item lain]
+    B -->|Tidak| D[Spesifikasi tugas jelas]
+    D --> E[Worker atau koordinator: kode + tes]
+    C -->|Pemilik menjawab| D
+    E --> F[PR: CI PHP 8.2 dan 8.4]
+    F -->|Gagal| G[Perbaiki berdasar log CI]
+    G --> F
+    F -->|Hijau| H[Review perubahan dan merge squash]
+    H --> I[CI main hijau]
+    I --> J[Perbarui PRD/status]
+    J --> A
+```
+
+### Tahap A: Penuntasan sisa yang bisa dikerjakan tanpa keputusan pemilik
+
+Urutan yang disarankan:
+
+1. **A1 Bulk markup/status produk + filter kategori** (P1). Admin bisa memilih banyak SKU, menerapkan markup nominal atau persen, dan mengubah status, dengan audit log dan konfirmasi sandi. Kriteria: tidak ada produk aktif yang dijual di bawah modal + margin.
+2. **A2 Dokumentasi API lengkap + OpenAPI 3** (P1). Tabel kode error, contoh JSON semua endpoint, jadwal retry webhook, contoh cURL/Node/Python, dan berkas OpenAPI di `docs/`.
+3. **A3 Detail produk publik** (P2). Deskripsi, estimasi proses, dan catatan per kategori dari data produk.
+4. **A4 Arsip produk** (P2). Soft delete dengan audit; transaksi lama tetap terbaca.
+5. **A5 Tambah/edit member admin** (P2). Dengan audit dan tanpa bypass rahasia.
+6. **A6 Kuota invoice deposit aktif + pemisahan aktivasi deposit** (P2).
+7. **A7 Retensi log otomatis** (P0, bisa memakai retensi default yang cukup aman seperti 90 hari untuk log API dan 180 hari untuk keamanan, lalu diubah admin).
+8. **A8 Optimasi sync dan FraudMonitor** (P0). Ukur pada dataset sintetis besar lalu buktikan perbaikannya.
+
+### Tahap B: Butuh keputusan atau akses pemilik
+
+| Blok | Yang dibutuhkan |
+| --- | --- |
+| Notifikasi admin | Token bot Telegram atau kanal lain + ambang saldo pemasok |
+| Cek status TriPay / preview biaya | Kredensial akun TriPay sandbox |
+| Cek nickname produksi | Vendor/API cek ID |
+| Kanal deposit tambahan | Akun merchant dengan kanal aktif |
+| Tier harga, pascabayar, multi-provider | Keputusan bisnis dan prioritas |
+
+### Tahap C: Setelah keputusan
+
+Implementasi mengikuti pola Tahap A, lalu dokumentasi dan PRD diperbarui kembali.
+
+---
+
+## 5. Definisi selesai untuk setiap PR
+
+- Tes baru untuk perilaku yang ditambahkan atau diubah.
+- Suite penuh lulus lokal dan CI PHP 8.2 serta 8.4 hijau.
+- Tidak ada perubahan pada kontrak lama (API, webhook, format respons) tanpa tes yang membuktikan kompatibilitas.
+- Tidak ada rahasia di repo.
+- Ringkasan perubahan dan bukti tes ada di deskripsi PR.
+
+---
+
+## 6. Risiko dan mitigasi
+
+| Risiko | Mitigasi |
+| --- | --- |
+| Provider worker macet atau rate limit | Maksimal 4 stream; koordinator mengambil alih pekerjaan yang macet |
+| Regresi aturan uang | Tes khusus wallet, state machine, refund, idempotensi wajib ada |
+| Perubahan UI memecah tes lama | Perbarui tes yang memang menguji perilaku baru, jangan melonggarkan asersi |
+| Data produksi belum ada untuk optimasi | Ukur dengan dataset sintetis dan jelaskan batasannya |
+| Keputusan pemilik menumpuk | Setiap keputusan dicatat sebagai item Needs you dengan pilihan |
+
+---
+
+## 7. Keputusan terbuka
+
+1. Kanal notifikasi admin: Telegram, email, atau WhatsApp?
+2. Ambang saldo pemasok rendah untuk alert?
+3. Masa retensi log yang diinginkan?
+4. Vendor cek nickname?
+5. Kanal deposit tambahan mana yang dibutuhkan dulu?
+6. Kapan tier harga reseller diaktifkan?
