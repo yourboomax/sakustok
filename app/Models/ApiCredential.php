@@ -12,7 +12,22 @@ class ApiCredential extends Model
 
     protected function casts(): array
     {
-        return ['secret' => 'encrypted', 'ip_whitelist' => 'array', 'last_used_at' => 'datetime'];
+        return [
+            'secret' => 'encrypted',
+            'ip_whitelist' => 'array',
+            'last_used_at' => 'datetime',
+            'revoked_at' => 'datetime',
+        ];
+    }
+
+    public function isRevoked(): bool
+    {
+        return $this->revoked_at !== null;
+    }
+
+    public function isActive(): bool
+    {
+        return ! $this->isRevoked();
     }
 
     public function user()

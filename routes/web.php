@@ -34,7 +34,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/integrasi', [CredentialController::class, 'index'])->name('credentials.index');
     Route::get('/integrasi/sinkron-katalog', [ClientCatalogController::class, 'download'])->name('client.download');
     Route::get('/integrasi/produk.csv', [ClientCatalogController::class, 'csv'])->middleware('throttle:10,1,client-csv')->name('client.csv');
-    Route::post('/integrasi', [CredentialController::class, 'store'])->middleware('throttle:5,1')->name('credentials.store');
+    Route::post('/integrasi', [CredentialController::class, 'store'])->middleware('throttle:5,1,credentials-store')->name('credentials.store');
+    Route::delete('/integrasi/{mode}', [CredentialController::class, 'destroy'])
+        ->whereIn('mode', ['production', 'sandbox'])
+        ->middleware('throttle:5,1,credentials-revoke')
+        ->name('credentials.destroy');
 });
 
 Route::middleware('auth')->group(function () {
