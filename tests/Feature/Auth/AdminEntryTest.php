@@ -104,10 +104,12 @@ class AdminEntryTest extends TestCase
 
     public function test_private_command_across_restarts_and_caches(): void
     {
-        $dir = sys_get_temp_dir().'/entry-'.bin2hex(random_bytes(8));
+        // Laravel resolves drive-letter cache paths relative to the project on Windows.
+        $relative = 'bootstrap/cache/entry-'.bin2hex(random_bytes(8));
+        $dir = base_path($relative);
         mkdir($dir, 0700);
         $env = [
-            'APP_CONFIG_CACHE' => $dir.'/config.php', 'APP_ROUTES_CACHE' => $dir.'/routes.php',
+            'APP_CONFIG_CACHE' => $relative.'/config.php', 'APP_ROUTES_CACHE' => $relative.'/routes.php',
             'APP_KEY' => 'base64:'.base64_encode(random_bytes(32)), 'ADMIN_ENTRY_ROTATION' => '',
         ];
         $run = function (string $command) use (&$env): string {
