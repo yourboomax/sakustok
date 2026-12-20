@@ -38,7 +38,7 @@ class TwoFactorChallengeController extends Controller
             $user->forceFill(['two_factor_recovery_codes' => $recovery->values()->all()])->save();
         }
 
-        $request->session()->forget(['2fa.pending', '2fa.expires']);
+        $request->session()->forget(['2fa.pending', '2fa.expires', '2fa.role']);
         $request->session()->regenerate();
         Auth::login($user);
         \Illuminate\Support\Facades\DB::table('security_events')->insert([
@@ -46,7 +46,13 @@ class TwoFactorChallengeController extends Controller
             'http_status' => 200, 'created_at' => now(),
         ]);
 
-        return redirect()->intended(route($user->isAdmin() ? 'admin.index' : 'dashboard', absolute: false));
+        if ($user->isAdmin()) {
+            $request->session()->forget('url.intended');
+
+            return redirect()->route('admin.index');
+        }
+
+        return redirect()->intended(route('dashboard', absolute: false));
     }
 
     private function pending(Request $request): ?User
@@ -57,6 +63,8 @@ class TwoFactorChallengeController extends Controller
             return null;
         }
 
-        return User::find($id);
+        $user = User::find($id);
+
+        return $user?->hasTwoFactor() && $user->role === $request->session()->get('2fa.role') ? $user : null;
     }
 }

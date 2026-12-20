@@ -4,6 +4,8 @@ use App\Models\User;
 
 return [
 
+    'entry_rotation' => env('ADMIN_ENTRY_ROTATION', ''),
+
     /*
     |--------------------------------------------------------------------------
     | Authentication Defaults

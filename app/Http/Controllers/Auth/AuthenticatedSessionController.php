@@ -16,7 +16,7 @@ class AuthenticatedSessionController extends Controller
      */
     public function create(): View
     {
-        return view('auth.login');
+        return view('auth.login', ['private' => request()->routeIs('private.create')]);
     }
 
     /**
@@ -24,13 +24,18 @@ class AuthenticatedSessionController extends Controller
      */
     public function store(LoginRequest $request): RedirectResponse
     {
+        $request->session()->forget(['2fa.pending', '2fa.expires', '2fa.role']);
         $request->authenticate();
 
         $request->session()->regenerate();
 
+        if ($request->routeIs('private.store')) {
+            $request->session()->forget('url.intended');
+        }
+
         // Akun ber-2FA harus melewati tantangan kode sebelum sesi dianggap terautentikasi penuh.
         if ($request->user()->hasTwoFactor()) {
-            $request->session()->put(['2fa.pending' => $request->user()->id, '2fa.expires' => now()->addMinutes(10)]);
+            $request->session()->put(['2fa.role' => $request->user()->role, '2fa.pending' => $request->user()->id, '2fa.expires' => now()->addMinutes(10)]);
             Auth::guard('web')->logout();
 
             return redirect()->route('two-factor.challenge');

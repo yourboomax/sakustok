@@ -1,5 +1,6 @@
 <?php
 
+use App\Services\AdminEntry;
 use App\Services\AdminOperations;
 use App\Services\AdminReconciliationService;
 use App\Services\CatalogSyncService;
@@ -10,6 +11,10 @@ use App\Services\ImportAllCatalogOffers;
 use App\Services\TransactionProcessor;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
+
+Artisan::command('admin:alamat', function () {
+    $this->line(url(AdminEntry::segment()));
+})->purpose('Tampilkan alamat masuk di terminal privat');
 
 Artisan::command('h2h:sync', function (CatalogSyncService $sync) {
     try {

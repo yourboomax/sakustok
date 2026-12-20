@@ -26,7 +26,7 @@ class PasswordResetLinkController extends Controller
      */
     public function store(ForgotPasswordRequest $request): RedirectResponse
     {
-        $status = Password::sendResetLink(['email' => strtolower($request->validated('email'))]);
+        $status = Password::sendResetLink(['role' => 'member', 'email' => strtolower($request->validated('email'))]);
 
         // Hanya pembatasan yang dilaporkan; selain itu jawaban selalu sama agar email terdaftar tidak bisa ditebak.
         if ($status === Password::RESET_THROTTLED) {

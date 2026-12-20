@@ -50,7 +50,7 @@ class AdminPanelTest extends TestCase
         $order = $this->order();
         app(TransactionProcessor::class)->process($order->id);
         $product = Product::where('sku', 'FF70')->firstOrFail();
-        $this->get('/admin')->assertRedirect(route('login'));
+        $this->get('/admin')->assertNotFound();
         $this->actingAs(User::factory()->create(['role' => 'admin', 'status' => 'frozen']))->get('/admin')->assertForbidden();
         $this->actingAs(User::factory()->unverified()->create(['role' => 'admin']))->get('/admin')->assertRedirect(route('verification.notice'));
         foreach (['', '/member', '/member/'.$this->member->id, '/transaksi', '/transaksi/'.$order->id, '/deposit', '/produk', '/produk/baru', '/produk/'.$product->id, '/rekonsiliasi', '/pengaturan', '/company', '/audit'] as $path) {
