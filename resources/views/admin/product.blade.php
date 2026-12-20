@@ -23,7 +23,7 @@
             <p class="text-sm text-slate-600">Urutan terpilih: prioritas terkecil lebih dulu, kemudian modal terendah. Seller yang melampaui batas margin, sedang diblokir, atau tidak aktif tak akan dipilih.</p>
             @foreach ($product->sellers as $seller)
                 <details class="border-t py-3">
-                    <summary class="cursor-pointer list-none break-all text-sm font-semibold text-indigo-800">{{ $seller->priority }} · {{ $seller->seller_name ?? $seller->supplier }} · {{ $seller->buyer_sku_code }} · Modal Rp{{ number_format($seller->cost, 0, ',', '.') }} · {{ $seller->is_blocked ? 'Diblokir' : ($seller->is_active ? 'Aktif' : 'Tidak aktif') }}</summary>
+                    <summary class="cursor-pointer list-none break-all text-sm font-semibold text-indigo-800">{{ $seller->priority }} · {{ $seller->seller_name ?? $seller->supplier }} · {{ $seller->buyer_sku_code }} · Modal Rp{{ number_format($seller->cost, 0, ',', '.') }} · {{ $seller->is_blocked ? 'Diblokir' : ($seller->is_active ? 'Aktif' : 'Tidak aktif') }}@if ($seller->score) · Skor {{ $seller->score->score }}/1000 ({{ $seller->score->successes }}/{{ $seller->score->attempts }} sukses)@endif</summary>
                     <x-admin.seller :product="$product" :seller="$seller" />
                 </details>
             @endforeach

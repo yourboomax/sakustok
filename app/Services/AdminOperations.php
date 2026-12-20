@@ -29,12 +29,21 @@ class AdminOperations
 
     public function settings(): array
     {
-        $values = DB::table('settings')->whereIn('key', ['min_deposit', 'default_margin'])->pluck('value', 'key');
+        $values = DB::table('settings')->whereIn('key', ['min_deposit', 'default_margin', 'site_name', 'maintenance_message'])->pluck('value', 'key');
 
         return [
             'min_deposit' => (int) ($values['min_deposit'] ?? config('h2h.tripay.minimum')),
             'default_margin' => app(ImportAllCatalogOffers::class)->parseDefaultMargin($values->get('default_margin', 500)),
+            'site_name' => $values->get('site_name'),
+            'maintenance_message' => $values->get('maintenance_message'),
         ];
+    }
+
+    public function maintenance(): ?string
+    {
+        $message = DB::table('settings')->where('key', 'maintenance_message')->value('value');
+
+        return filled($message) ? $message : null;
     }
 
     public function configure(User $actor, array $values): void
@@ -45,6 +54,11 @@ class AdminOperations
         DB::transaction(function () use ($actor, $values) {
             $before = $this->settings();
             foreach (array_keys($before) as $key) {
+                // Nama situs dan pesan pemeliharaan kosong berarti hapus (kembali ke bawaan / nonaktif).
+                if (in_array($key, ['site_name', 'maintenance_message'], true) && blank($values[$key] ?? null)) {
+                    DB::table('settings')->where('key', $key)->delete();
+                    continue;
+                }
                 DB::table('settings')->updateOrInsert(['key' => $key], ['value' => (string) $values[$key]]);
             }
             AdminAudit::record($actor, 'settings.updated', 'settings', 0, $before, $this->settings());

@@ -15,6 +15,14 @@ class ProfileUpdateRequest extends FormRequest
         if (is_string($this->input('email'))) {
             $this->merge(['email' => strtolower(trim($this->input('email')))]);
         }
+        // Samakan normalisasi dengan pendaftaran: 0812... dan +62... disimpan sebagai 62812...
+        $phone = preg_replace('/[\s().-]/', '', (string) $this->input('whatsapp'));
+        if (str_starts_with($phone, '+62')) {
+            $phone = substr($phone, 1);
+        } elseif (str_starts_with($phone, '08')) {
+            $phone = '62'.substr($phone, 1);
+        }
+        $this->merge(['whatsapp' => $phone]);
     }
 
     /**
@@ -26,6 +34,7 @@ class ProfileUpdateRequest extends FormRequest
     {
         return [
             'name' => ['required', 'string', 'max:255'],
+            'whatsapp' => ['required', 'regex:/^628[0-9]{7,12}$/', Rule::unique(User::class, 'whatsapp')->ignore($this->user()->id)],
             'email' => [
                 'required',
                 'string',

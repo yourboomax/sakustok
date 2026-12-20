@@ -7,6 +7,7 @@ use App\Http\Requests\Member\CatalogFilterRequest;
 use App\Http\Requests\Member\HistoryRequest;
 use App\Http\Requests\OrderRequest;
 use App\Services\TransactionService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -39,6 +40,23 @@ class MemberController
             'orders' => $this->panel->history($request->user(), $request->validated()),
             'statuses' => MemberPanel::STATUSES,
         ]);
+    }
+
+    public function orderDetail(Request $request, int $order): View
+    {
+        $found = $this->panel->orderDetail($request->user(), $order);
+        abort_if($found === null, 404);
+
+        return view('member.order', ['order' => $found]);
+    }
+
+    /** Dipakai polling JS halaman riwayat; dibatasi throttle di route dan hanya milik user. */
+    public function orderStatus(Request $request): JsonResponse
+    {
+        $ids = array_slice(array_filter(explode(',', (string) $request->query('ids'))), 0, 20);
+
+        return response()->json(['orders' => $this->panel->orderStatuses($request->user(), $ids)])
+            ->header('Cache-Control', 'private, no-store');
     }
 
     public function export(HistoryRequest $request): StreamedResponse

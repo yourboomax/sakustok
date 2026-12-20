@@ -8,7 +8,13 @@
             <p class="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">Pembelian belum tersedia. Anda tetap dapat melihat produk dan harga.</p>
         @endunless
         <div id="pesan" class="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_320px]"
-             x-data="{ products: @js($products), sku: @js($initialSku), q: '', sent: false,
+             x-data="{ products: @js($products), sku: @js($initialSku), q: '', sent: false, confirming: false,
+                       submitConfirmed() {
+                           if (this.sent) return;
+                           this.sent = true;
+                           this.confirming = false;
+                           this.$refs.form.submit();
+                       },
                        get chosen() { return this.products.find(p => p.sku === this.sku) },
                        get inputMeta() { return this.chosen ?? this.products[0] ?? {} },
                        get zone() { return this.products.some(p => p.needs_zone) } }">
@@ -48,17 +54,18 @@
                     @endif
                 </div>
                 @if ($initialBrand !== '')
-                    <form id="nominal" method="POST" action="{{ route('orders.store') }}" class="scroll-mt-6 space-y-5 border-t pt-5" @submit="sent = true">
+                    <form id="nominal" method="POST" action="{{ route('orders.store') }}" class="scroll-mt-6 space-y-5 border-t pt-5" x-ref="form"
+                          x-on:submit.prevent="confirming ? submitConfirmed() : (confirming = true)">
                         @csrf
                         <input type="hidden" name="ref_id" value="{{ old('ref_id', 'WEB-'.Str::ulid()) }}">
                         <input type="hidden" name="max_price" :value="chosen?.price">
                         <p class="text-sm text-slate-600">Layanan: <strong class="text-slate-900">{{ $initialBrand }}</strong></p>
                         <div class="grid gap-3 sm:grid-cols-2">
                             <label class="block text-sm font-semibold">2. ID tujuan atau nomor HP
-                                <x-text-input name="destination" class="mt-2 min-h-11 w-full" inputmode="text" x-bind:inputmode="inputMeta.destination_inputmode || 'text'" x-bind:pattern="inputMeta.destination_pattern || '[A-Za-z0-9][A-Za-z0-9._-]{2,31}'" x-bind:placeholder="inputMeta.destination_placeholder || 'Contoh: 081234567890 atau player_123'" required :value="old('destination')" placeholder="Contoh: 081234567890 atau player_123" />
+                                <x-text-input name="destination" x-ref="destination" class="mt-2 min-h-11 w-full" inputmode="text" x-bind:inputmode="inputMeta.destination_inputmode || 'text'" x-bind:pattern="inputMeta.destination_pattern || '[A-Za-z0-9][A-Za-z0-9._-]{2,31}'" x-bind:placeholder="inputMeta.destination_placeholder || 'Contoh: 081234567890 atau player_123'" required :value="old('destination')" placeholder="Contoh: 081234567890 atau player_123" />
                             </label>
                             <label x-show="zone" class="text-sm font-semibold"><span x-text="inputMeta.zone_label || 'Zone ID'">Zone ID</span>
-                                <x-text-input name="zone" class="mt-2 min-h-11 w-full" inputmode="text" x-bind:inputmode="inputMeta.zone_inputmode || 'text'" x-bind:pattern="inputMeta.zone_pattern || '[A-Za-z0-9][A-Za-z0-9_-]{0,19}'" x-bind:placeholder="inputMeta.zone_placeholder || 'Contoh: 1234 atau os_asia'" :value="old('zone')" x-bind:required="chosen?.needs_zone" x-bind:disabled="chosen ? !chosen.needs_zone : !zone" />
+                                <x-text-input name="zone" x-ref="zone" class="mt-2 min-h-11 w-full" inputmode="text" x-bind:inputmode="inputMeta.zone_inputmode || 'text'" x-bind:pattern="inputMeta.zone_pattern || '[A-Za-z0-9][A-Za-z0-9_-]{0,19}'" x-bind:placeholder="inputMeta.zone_placeholder || 'Contoh: 1234 atau os_asia'" :value="old('zone')" x-bind:required="chosen?.needs_zone" x-bind:disabled="chosen ? !chosen.needs_zone : !zone" />
                             </label>
                         </div>
                         <fieldset>
@@ -75,7 +82,21 @@
                             </div>
                         </fieldset>
                         <label class="flex items-start gap-3 text-sm text-slate-700"><input required type="checkbox" class="mt-0.5 rounded text-indigo-700">Saya sudah memeriksa tujuan dan nominal pesanan.</label>
-                        <x-portal-action icon="saldo" class="w-full" disabled x-bind:disabled="!chosen || sent || chosen.status !== 'active' || chosen.price > {{ $balance }}">
+                        <div x-show="confirming" x-cloak class="rounded-xl border border-indigo-200 bg-indigo-50 p-4 text-sm" role="alertdialog" aria-labelledby="konfirmasi-judul" x-trap="confirming">
+                            <p id="konfirmasi-judul" class="font-bold text-indigo-950">Konfirmasi pesanan</p>
+                            <dl class="mt-2 space-y-1 text-indigo-950">
+                                <div class="flex justify-between gap-3"><dt>Produk</dt><dd class="text-right font-semibold" x-text="chosen?.name ?? '-'"></dd></div>
+                                <div class="flex justify-between gap-3"><dt>Tujuan</dt><dd class="text-right font-semibold break-all" x-text="($refs.destination?.value ?? '') + (zone && $refs.zone?.value ? ' (' + $refs.zone.value + ')' : '')"></dd></div>
+                                <div class="flex justify-between gap-3"><dt>Harga</dt><dd class="text-right font-semibold" x-text="chosen ? 'Rp' + chosen.price.toLocaleString('id-ID') : '-'"></dd></div>
+                                <div class="flex justify-between gap-3"><dt>Saldo setelah bayar</dt><dd class="text-right font-semibold" x-text="chosen ? 'Rp' + ({{ $balance }} - chosen.price).toLocaleString('id-ID') : '-'"></dd></div>
+                            </dl>
+                            <p class="mt-2 text-xs text-indigo-900">Saldo dipotong saat pesanan diterima. Refund otomatis bila pesanan dipastikan gagal.</p>
+                            <div class="mt-3 flex flex-wrap gap-2">
+                                <button type="button" class="min-h-11 rounded-xl bg-indigo-700 px-4 font-semibold text-white hover:bg-indigo-800" x-on:click="submitConfirmed">Ya, bayar sekarang</button>
+                                <button type="button" class="min-h-11 rounded-xl bg-white px-4 font-semibold text-indigo-800 ring-1 ring-indigo-200 hover:bg-indigo-100" x-on:click="confirming = false">Periksa lagi</button>
+                            </div>
+                        </div>
+                        <x-portal-action icon="saldo" class="w-full" disabled x-bind:disabled="!chosen || sent || confirming || chosen.status !== 'active' || chosen.price > {{ $balance }}">
                             <span aria-live="polite" x-text="sent ? 'Mengirim pesanan…' : !chosen ? 'Pilih nominal' : chosen.status !== 'active' ? 'Belum dapat dipesan' : chosen.price > {{ $balance }} ? 'Saldo tidak cukup' : 'Bayar Rp' + chosen.price.toLocaleString('id-ID')">Pilih nominal</span>
                         </x-portal-action>
                     </form>

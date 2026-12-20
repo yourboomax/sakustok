@@ -29,6 +29,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/beli', [MemberController::class, 'buy'])->name('orders.create');
     Route::post('/order', [MemberController::class, 'order'])->middleware('throttle:30,1,orders-store')->name('orders.store');
     Route::get('/riwayat', [MemberController::class, 'history'])->name('orders.history');
+    Route::get('/riwayat/status', [MemberController::class, 'orderStatus'])->middleware('throttle:60,1,order-status')->name('orders.status');
+    Route::get('/riwayat/{order}', [MemberController::class, 'orderDetail'])->whereNumber('order')->name('orders.show');
     Route::get('/riwayat/unduh', [MemberController::class, 'export'])->middleware('throttle:10,1,history-csv')->name('orders.export');
     Route::get('/deposit', [DepositController::class, 'create'])->name('deposits.create');
     Route::post('/deposit', [DepositController::class, 'store'])->middleware('throttle:5,1,deposits-store')->name('deposits.store');
@@ -45,11 +47,18 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->whereIn('mode', ['production', 'sandbox'])
         ->middleware('throttle:5,1,credentials-revoke')
         ->name('credentials.destroy');
+    Route::post('/integrasi/webhook/{delivery}/kirim-ulang', [CredentialController::class, 'resendWebhook'])
+        ->whereNumber('delivery')
+        ->middleware('throttle:5,1,webhook-resend')
+        ->name('webhooks.resend');
 });
 
 Route::middleware('auth')->group(function () {
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
+    Route::get('/profile/dua-langkah', [\App\Http\Controllers\TwoFactorController::class, 'show'])->name('two-factor.show');
+    Route::post('/profile/dua-langkah', [\App\Http\Controllers\TwoFactorController::class, 'confirm'])->middleware('throttle:5,1,2fa-confirm')->name('two-factor.confirm');
+    Route::delete('/profile/dua-langkah', [\App\Http\Controllers\TwoFactorController::class, 'destroy'])->middleware('throttle:5,1,2fa-disable')->name('two-factor.destroy');
     Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
 });
 

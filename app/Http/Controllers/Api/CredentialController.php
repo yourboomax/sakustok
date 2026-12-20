@@ -6,9 +6,11 @@ use App\Actions\MemberPanel;
 use App\Http\Requests\CreateCredentialRequest;
 use App\Http\Requests\RevokeCredentialRequest;
 use App\Services\CredentialService;
+use App\Services\WebhookService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Validation\ValidationException;
 
 class CredentialController
 {
@@ -24,6 +26,15 @@ class CredentialController
 
         return response()->view('api.credentials', ['issued' => $issued, ...$panel->integration($request->user())])
             ->header('Cache-Control', 'no-store');
+    }
+
+    public function resendWebhook(Request $request, int $delivery, WebhookService $service): RedirectResponse
+    {
+        if (! $service->resend($delivery, $request->user()->id)) {
+            throw ValidationException::withMessages(['webhook' => 'Webhook ini tidak bisa dikirim ulang: sudah diterima, sedang dikirim, atau bukan milik akun Anda.']);
+        }
+
+        return back()->with('notice', 'Pengiriman webhook dijadwalkan ulang.');
     }
 
     public function destroy(RevokeCredentialRequest $request, string $mode, CredentialService $service): RedirectResponse

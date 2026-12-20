@@ -48,6 +48,35 @@ Alpine.data('submitState', () => ({
     },
 }));
 
+// Polling ringan halaman riwayat: berhenti sendiri saat tidak ada pesanan pending lagi.
+Alpine.data('orderStatus', () => ({
+    timer: null,
+    async poll() {
+        const rows = [...this.$el.querySelectorAll('[data-order]')];
+        if (!rows.length) return;
+        try {
+            const response = await fetch(`${window.location.origin}/riwayat/status?ids=${rows.map((row) => row.dataset.order).join(',')}`, {
+                headers: { Accept: 'application/json' },
+                credentials: 'same-origin',
+            });
+            if (!response.ok) return;
+            const { orders } = await response.json();
+            let pending = false;
+            for (const order of orders) {
+                const row = rows.find((item) => item.dataset.order === String(order.id));
+                if (!row) continue;
+                const cell = row.querySelector('[data-status]');
+                if (cell) cell.textContent = order.label;
+                if (order.status === 'pending') pending = true;
+            }
+            if (!pending) return;
+        } catch {
+            // Jaringan sesaat: coba lagi pada jadwal berikutnya.
+        }
+        this.timer = setTimeout(() => this.poll(), 15000);
+    },
+}));
+
 window.Alpine = Alpine;
 
 Alpine.start();

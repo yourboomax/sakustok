@@ -23,8 +23,14 @@ class AdminPanel
         $stale = (clone $orders)->where('status', 'pending')->where('created_at', '<', now()->utc()->subMinutes(15));
         $snapshot = json_decode(DB::table('settings')->where('key', 'supplier_balance')->value('value') ?? 'null', true);
 
+        $month = now('Asia/Jakarta')->startOfMonth()->utc();
+        $money = fn ($from) => (clone $orders)->where('status', 'success')->where('created_at', '>=', $from)
+            ->selectRaw('COALESCE(SUM(price), 0) AS revenue, COALESCE(SUM(cost), 0) AS cost')->first();
+
         return [
             'counts' => (clone $orders)->where('created_at', '>=', $today)->selectRaw('status, COUNT(*) AS total')->groupBy('status')->pluck('total', 'status'),
+            'revenue' => ['today' => (int) $money($today)->revenue, 'month' => (int) $money($month)->revenue],
+            'cost' => ['today' => (int) $money($today)->cost, 'month' => (int) $money($month)->cost],
             'stale' => $stale->count(),
             'openAlerts' => DB::table('fraud_alerts')->whereIn('state', ['open', 'investigating'])->count(),
             'lastScan' => DB::table('settings')->where('key', 'monitor_last_scan')->value('value'),
@@ -35,6 +41,12 @@ class AdminPanel
                 ->orWhere(fn ($q) => $q->where('status', 'pending')->where('created_at', '<', now()->subMinutes(15))))
                 ->oldest('id')->limit(10)->get(),
         ];
+    }
+
+    public function announcements(): array
+    {
+        return ['announcements' => \App\Models\Announcement::with('author:id,name')->latest('id')->paginate(20),
+            'levels' => \App\Models\Announcement::LEVELS];
     }
 
     public function members(array $filters): array
@@ -66,6 +78,8 @@ class AdminPanel
             ->when($filters['mode'] ?? null, fn ($query, $mode) => $query->where('mode', $mode))
             ->when($filters['today'] ?? null, fn ($query) => $query->where('created_at', '>=', now('Asia/Jakarta')->startOfDay()->utc())
                 ->where('created_at', '<', now('Asia/Jakarta')->addDay()->startOfDay()->utc()))
+            ->when($filters['from'] ?? null, fn ($query, $from) => $query->where('created_at', '>=', \Illuminate\Support\Carbon::parse($from, 'Asia/Jakarta')->startOfDay()->utc()))
+            ->when($filters['until'] ?? null, fn ($query, $until) => $query->where('created_at', '<', \Illuminate\Support\Carbon::parse($until, 'Asia/Jakarta')->startOfDay()->addDay()->utc()))
             ->when($filters['review'] ?? null, fn ($query) => $query->where('needs_review', true))
             ->when($filters['stale'] ?? null, fn ($query) => $query->where('status', 'pending')->where('created_at', '<', now()->subMinutes(15)));
 
@@ -112,7 +126,8 @@ class AdminPanel
         abort_if($product && $product->environment !== TradingMode::current(), 404);
 
         return [
-            'product' => $product?->load(['price', 'sellers' => fn ($query) => $query->orderBy('priority')->orderBy('cost')]),
+            'product' => $product?->load(['price', 'sellers' => fn ($query) => $query->orderBy('priority')->orderBy('cost'),
+                'sellers.score']),
             'categories' => $this->categories(), 'margin' => app(AdminOperations::class)->settings()['default_margin'],
             'sellerLogs' => $product ? DB::table('seller_order_logs as l')->join('users as u', 'u.id', '=', 'l.actor_id')
                 ->where('l.product_id', $product->id)->orderByDesc('l.id')->limit(20)

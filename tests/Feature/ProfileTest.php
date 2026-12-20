@@ -47,6 +47,7 @@ class ProfileTest extends TestCase
             ->patch('/profile', [
                 'name' => 'Test User',
                 'email' => 'test@example.com',
+                'whatsapp' => '081234567890',
             ]);
 
         $response
@@ -69,6 +70,7 @@ class ProfileTest extends TestCase
             ->patch('/profile', [
                 'name' => 'Test User',
                 'email' => $user->email,
+                'whatsapp' => '081234567890',
             ]);
 
         $response
@@ -105,6 +107,7 @@ class ProfileTest extends TestCase
 
         $this->actingAs($user)->patch('/profile', [
             'name' => 'Test User',
+            'whatsapp' => '081234567890',
             'email' => '  USER.UPPER@Example.COM  ',
         ])->assertSessionHasNoErrors()->assertRedirect('/profile');
 
@@ -113,16 +116,19 @@ class ProfileTest extends TestCase
 
         $this->patch('/profile', [
             'name' => 'Test User',
+            'whatsapp' => '081234567890',
             'email' => 'EXISTING@EXAMPLE.COM',
         ])->assertSessionHasErrors('email');
 
         $this->patch('/profile', [
             'name' => 'Test User',
+            'whatsapp' => '081234567890',
             'email' => 'baru@mailinator.com',
         ])->assertSessionHasErrors('email');
 
         $this->patch('/profile', [
             'name' => 'Test User',
+            'whatsapp' => '081234567890',
             'email' => 'baru@sub.yopmail.com',
         ])->assertSessionHasErrors('email');
 

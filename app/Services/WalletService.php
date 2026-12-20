@@ -81,14 +81,16 @@ class WalletService
                     throw new H2hException('99', 'Batas saldo terlampaui.');
                 }
             }
+            // lockForUpdate: baca saldo sesudah update di transaksi yang sama, agar snapshot
+            // MySQL REPEATABLE READ tidak bisa memberi balance_after basi.
             $balanceAfter = Balance::where('user_id', $userId)->lockForUpdate()->value('amount');
             if ($balanceAfter === null) {
                 throw new H2hException('99', 'Saldo tidak dapat diverifikasi.', 503);
             }
             BalanceMutation::create([
                 'user_id' => $userId, 'type' => $type, 'amount' => $amount,
-                'balance_after' => (int) $balanceAfter, 'reference_type' => $referenceType,
-                'reference_id' => $referenceId, 'note' => $note,
+                'balance_after' => (int) $balanceAfter,
+                'reference_type' => $referenceType, 'reference_id' => $referenceId, 'note' => $note,
             ]);
         }, 3);
     }
