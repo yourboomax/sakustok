@@ -12,6 +12,7 @@ use App\Services\AdminOperations;
 use App\Services\H2hException;
 use App\Services\Suppliers\DigiflazzDriver;
 use App\Services\WalletService;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Routing\Router;
@@ -303,19 +304,24 @@ class WalletDriverLimiterHygieneTest extends TestCase
         $this->assertSame(0, BalanceMutation::where('user_id', 999999)->count());
     }
 
+    // Hapus dalam transaksi yang sama sebelum layanan membaca ulang saldo.
+    // DDL trigger akan memicu commit implisit di MySQL.
+    private function removeBalanceAfterWrite(User $user, string $operation): void
+    {
+        $prefix = $operation.' '.DB::connection()->getQueryGrammar()->wrapTable('balances').' ';
+        DB::listen(function (QueryExecuted $query) use ($prefix, $user) {
+            if (str_starts_with($query->sql, $prefix)) {
+                $this->assertSame(1, $query->connection->table('balances')->where('user_id', $user->id)->delete());
+            }
+        });
+    }
+
     public function test_silently_ignored_balance_insert_without_row_fails_with_503_not_overflow(): void
     {
         $user = User::factory()->create();
         $wallet = app(WalletService::class);
 
-        // Simulasikan trigger yang membatalkan inisialisasi tanpa error.
-        DB::unprepared(<<<'SQL'
-            CREATE TRIGGER ignore_balance_insert
-            BEFORE INSERT ON balances
-            BEGIN
-                SELECT RAISE(IGNORE);
-            END;
-        SQL);
+        $this->removeBalanceAfterWrite($user, 'insert into');
 
         try {
             $wallet->creditDeposit($user->id, 100, 1000);
@@ -324,8 +330,6 @@ class WalletDriverLimiterHygieneTest extends TestCase
             $this->assertSame('99', $exception->reason);
             $this->assertSame('Saldo tidak dapat diverifikasi.', $exception->getMessage());
             $this->assertSame(503, $exception->http);
-        } finally {
-            DB::unprepared('DROP TRIGGER IF EXISTS ignore_balance_insert;');
         }
 
         $this->assertSame(0, Balance::where('user_id', $user->id)->count());
@@ -335,14 +339,13 @@ class WalletDriverLimiterHygieneTest extends TestCase
     public function test_missing_balance_after_update_rolls_back_the_entire_credit(): void
     {
         $user = User::factory()->create();
-        DB::unprepared('CREATE TRIGGER lose_balance AFTER UPDATE ON balances BEGIN DELETE FROM balances WHERE id = NEW.id; END;');
+        $this->removeBalanceAfterWrite($user, 'update');
+
         try {
             app(WalletService::class)->creditDeposit($user->id, 1, 1000);
             $this->fail('Saldo akhir yang hilang tidak boleh dianggap nol.');
         } catch (H2hException $exception) {
             $this->assertSame(503, $exception->http);
-        } finally {
-            DB::unprepared('DROP TRIGGER IF EXISTS lose_balance');
         }
         $this->assertDatabaseCount('balances', 0);
         $this->assertDatabaseCount('balance_mutations', 0);
