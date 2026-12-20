@@ -2,12 +2,14 @@
 
 use App\Http\Controllers\AdminController;
 use App\Http\Controllers\MonitoringController;
+use App\Http\Controllers\SellerComparisonController;
 use App\Http\Controllers\SupplierCatalogController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('admin')->name('admin.')->controller(AdminController::class)
     ->middleware(['auth', 'verified', 'can:admin', 'cache.headers:no_store;private'])->group(function () {
         Route::get('/', 'index')->name('index');
+        Route::get('/pemasok/{id?}', [SellerComparisonController::class, '__invoke'])->whereNumber('id')->name('sellers');
         Route::prefix('monitoring')->name('monitor.')->controller(MonitoringController::class)->group(function () {
             Route::get('/', 'index')->name('index');
             Route::get('/log', 'logs')->name('logs');
