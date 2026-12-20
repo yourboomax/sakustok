@@ -2,14 +2,17 @@
 
 namespace Tests\Feature;
 
+use App\Jobs\ProcessTransaction;
 use App\Models\BalanceMutation;
 use App\Models\Product;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Services\TradingMode;
+use App\Services\TransactionService;
 use App\Services\WalletService;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Queue;
 use Symfony\Component\Process\Process;
 use Tests\RaceTestCase;
 
@@ -54,7 +57,24 @@ class WalletRaceTest extends RaceTestCase
         $this->assertSame($wallet->amount($user->id), $entries->sum('amount'));
     }
 
-    private function raceWallet(int $user, string|int $operation, int $snapshot, string $expected, callable $first): void
+    public function test_same_reference_from_panel_and_api_debits_once(): void
+    {
+        if (DB::getDriverName() !== 'mysql') {
+            $this->markTestSkipped('Memerlukan MySQL InnoDB.');
+        }
+        Queue::fake();
+        $this->seed();
+        $user = User::factory()->create();
+        app(WalletService::class)->creditDeposit($user->id, 1, 20000);
+        $input = ['ref_id' => 'SAME-1', 'sku' => 'ML86', 'destination' => '0012345', 'zone' => '1001', 'max_price' => 19500];
+        $this->raceWallet($user->id, $input, 20000, 'SAME-1',
+            fn () => app(TransactionService::class)->create($user, $input, 'production', 'panel'));
+        $this->assertSame('panel', Transaction::sole()->channel);
+        $this->assertSame([20000, 500], BalanceMutation::orderBy('id')->pluck('balance_after')->all());
+        Queue::assertPushed(ProcessTransaction::class, 1);
+    }
+
+    private function raceWallet(int $user, string|int|array $operation, int $snapshot, string $expected, callable $first): void
     {
         $child = new Process([PHP_BINARY, base_path('tests/wallet-process.php')], base_path(), ['APP_ENV' => 'testing']);
         $child->setInput(json_encode([$this->race->target(), $user, $operation])."\n")->setTimeout(20);

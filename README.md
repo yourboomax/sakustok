@@ -58,7 +58,7 @@ Untuk membaca [daftar harga resmi Buyer](https://developer.digiflazz.com/api/buy
 
 - **Member**: status akun dan koreksi rupiah bertanda, memakai konfirmasi kata sandi, alasan dan ID koreksi unik. **Transaksi**: review, data asli setiap percobaan, pemeriksaan ulang referensi tertunda yang masih aman, pemulihan refund yang hilang hanya untuk transaksi gagal. **Deposit**: penutupan review tidak menambah saldo.
 - **Produk dan harga**: buat kategori, buat SKU nonaktif, tambahkan pemetaan seller dan tetapkan harga yang memenuhi margin sebelum mengaktifkan SKU. Gunakan kunci bila ingin mempertahankan harga dan status saat sinkronisasi. Blokir seller untuk mengecualikannya dari routing.
-- **Rekonsiliasi**: scheduler menghitung modal transaksi sukses hari sebelumnya pukul 00:30 WIB dan memeriksa kecocokan saldo dengan mutasi per akun. Admin mengisi total debit bersih dari laporan pemasok untuk membandingkan. Belum ada impor otomatis mutasi eksternal.
+- **Rekonsiliasi**: scheduler menghitung modal transaksi sukses hari sebelumnya pukul 00:30 WIB dan memeriksa kecocokan saldo dengan mutasi per akun. Admin mengisi total debit bersih dari laporan pemasok untuk membandingkan. Belum ada impor otomatis mutasi eksternal. Ikuti [pemeriksaan jurnal sebelum rilis](docs/rekonsiliasi-saldo.md) untuk data lama.
 - **Company**: atur kontak bisnis, tindak lanjuti pesan, kelola pendaftar newsletter dan moderasi testimoni. Pengiriman kampanye email belum terhubung. Menu publik: `/tentang`, `/produk`, `/faq`, `/kontak`, `/testimoni`, `/ketentuan`, dan `/privasi`. Tinjau ketentuan dan kebijakan privasi sebelum rilis.
 
 ## Monitoring dan pemeriksaan anti-fraud

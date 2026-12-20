@@ -439,6 +439,20 @@ class SupplierRaceTest extends RaceTestCase
         });
     }
 
+    public function test_unbacked_callback_preserves_evidence_without_finalizing(): void
+    {
+        $this->supplier(fn ($n, $request) => [...$request, 'status' => 'Pending', 'rc' => '03']);
+        $this->processor->process($this->order->id);
+        $attempt = $this->order->attempts()->sole();
+        BalanceMutation::where('type', 'purchase')->delete();
+        $this->sendCallback($attempt->request, '00');
+        $this->assertSame('success', $attempt->refresh()->result);
+        $this->assertSame('pending', $this->order->refresh()->status);
+        $this->assertTrue($this->order->needs_review);
+        $this->assertDatabaseCount('webhook_deliveries', 0);
+        $this->assertCount(1, $this->posts);
+    }
+
     public function test_wallet_refund_retries_without_reposting_or_duplicating_webhook(): void
     {
         $this->supplier(fn ($n, $request) => [...$request, 'status' => 'Gagal', 'rc' => '54']);

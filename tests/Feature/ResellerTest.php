@@ -6,6 +6,7 @@ use App\Jobs\ProcessTransaction;
 use App\Models\Product;
 use App\Models\Transaction;
 use App\Models\User;
+use App\Services\WalletService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -70,7 +71,7 @@ class ResellerTest extends TestCase
     public function test_reorder_only_prepares_a_private_review_and_requires_a_new_post(): void
     {
         $member = User::factory()->create();
-        DB::table('balances')->updateOrInsert(['user_id' => $member->id], ['amount' => 100000]);
+        app(WalletService::class)->creditDeposit($member->id, 1, 100000);
         $input = ['sku' => 'ML86', 'destination' => '001234', 'zone' => '1200', 'max_price' => 19500, 'ref_id' => 'WEB-PREV'];
         $this->actingAs($member)->post('/order', $input)->assertRedirect('/riwayat');
         $order = Transaction::sole();
@@ -89,7 +90,7 @@ class ResellerTest extends TestCase
         $input['max_price'] = 20000;
         $this->post('/order', ['destination' => '?'] + $input)->assertSessionHasErrors('destination');
         $this->assertDatabaseHas('balances', ['user_id' => $member->id, 'amount' => 80500]);
-        $this->assertDatabaseCount('balance_mutations', 1);
+        $this->assertDatabaseCount('balance_mutations', 2);
         $this->assertDatabaseCount('transactions', 1);
         Queue::assertNothingPushed();
 
@@ -105,6 +106,6 @@ class ResellerTest extends TestCase
         $order->product->update(['status' => 'inactive']);
         $this->get($url)->assertSee('Produk tidak tersedia')->assertDontSee('001234');
         $this->post('/order', ['ref_id' => 'WEB-OFF'] + $input);
-        $this->assertDatabaseCount('balance_mutations', 2);
+        $this->assertDatabaseCount('balance_mutations', 3);
     }
 }
