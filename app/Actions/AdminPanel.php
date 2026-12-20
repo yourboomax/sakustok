@@ -126,7 +126,8 @@ class AdminPanel
         abort_if($product && $product->environment !== TradingMode::current(), 404);
 
         return [
-            'product' => $product?->load(['price', 'sellers' => fn ($query) => $query->orderBy('priority')->orderBy('cost')]),
+            'product' => $product?->load(['price', 'sellers' => fn ($query) => $query->orderBy('priority')->orderBy('cost'),
+                'sellers.score']),
             'categories' => $this->categories(), 'margin' => app(AdminOperations::class)->settings()['default_margin'],
             'sellerLogs' => $product ? DB::table('seller_order_logs as l')->join('users as u', 'u.id', '=', 'l.actor_id')
                 ->where('l.product_id', $product->id)->orderByDesc('l.id')->limit(20)

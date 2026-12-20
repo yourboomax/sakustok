@@ -1,0 +1,56 @@
+<?php
+
+namespace App\Services;
+
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Skor seller dari riwayat upaya transaksi nyata (production/live), bukan dari data uji.
+ *
+ * Skor 0-1000 = 70% tingkat sukses + 30% kecepatan. Seller dengan sampel sedikit
+ * diberi skor menengah agar tidak naik/turun karena 1-2 upaya saja. Skor hanya
+ * informasi untuk admin: urutan seller tidak pernah diubah otomatis.
+ */
+class SellerScoring
+{
+    private const MIN_SAMPLE = 5;
+
+    public function scoreAll(): int
+    {
+        $seconds = DB::connection()->getDriverName() === 'sqlite'
+            ? 'AVG(CASE WHEN a.result = \'success\' THEN (julianday(t.finalized_at) - julianday(a.created_at)) * 86400 END)'
+            : 'AVG(CASE WHEN a.result = \'success\' THEN TIMESTAMPDIFF(SECOND, a.created_at, t.finalized_at) END)';
+
+        $rows = DB::table('transaction_attempts as a')
+            ->join('transactions as t', 't.id', '=', 'a.transaction_id')
+            ->where('t.mode', 'production')->where('t.environment', 'live')
+            ->whereIn('a.result', ['success', 'failed'])
+            ->groupBy('a.supplier_product_id')
+            ->get([
+                'a.supplier_product_id',
+                DB::raw('COUNT(*) AS attempts'),
+                DB::raw("SUM(CASE WHEN a.result = 'success' THEN 1 ELSE 0 END) AS successes"),
+                DB::raw("SUM(CASE WHEN a.result = 'failed' THEN 1 ELSE 0 END) AS failures"),
+                DB::raw($seconds.' AS avg_seconds'),
+            ]);
+
+        foreach ($rows as $row) {
+            $attempts = (int) $row->attempts;
+            $rate = $attempts > 0 ? (int) $row->successes / $attempts : 0.0;
+            // Kecepatan: 0 detik = penuh, 120 detik atau lebih = nol.
+            $speed = $row->avg_seconds === null ? 0.5 : max(0.0, min(1.0, 1 - ((float) $row->avg_seconds / 120)));
+            $confidence = min(1.0, $attempts / self::MIN_SAMPLE);
+            $raw = (0.7 * $rate) + (0.3 * $speed);
+            $score = (int) round((500 * (1 - $confidence)) + (1000 * $raw * $confidence));
+
+            DB::table('seller_scores')->upsert([[
+                'supplier_product_id' => $row->supplier_product_id,
+                'attempts' => $attempts, 'successes' => (int) $row->successes, 'failures' => (int) $row->failures,
+                'avg_final_seconds' => $row->avg_seconds === null ? null : (int) round($row->avg_seconds),
+                'score' => $score, 'scored_at' => now(), 'created_at' => now(), 'updated_at' => now(),
+            ]], ['supplier_product_id'], ['attempts', 'successes', 'failures', 'avg_final_seconds', 'score', 'scored_at', 'updated_at']);
+        }
+
+        return $rows->count();
+    }
+}

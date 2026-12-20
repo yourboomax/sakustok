@@ -52,6 +52,11 @@ Artisan::command('h2h:monitor', function (FraudMonitor $monitor) {
     $this->info("Pemindaian selesai: $count sinyal terdeteksi.");
 })->purpose('Periksa sinyal keamanan dan anomali saldo tanpa mengubah transaksi');
 
+Artisan::command('h2h:score-sellers', function (\App\Services\SellerScoring $scoring) {
+    $count = $scoring->scoreAll();
+    $this->info("Skor diperbarui untuk $count seller.");
+})->purpose('Hitung skor seller dari riwayat upaya transaksi nyata tanpa mengubah urutan');
+
 Schedule::command('h2h:monitor')->everyMinute()->withoutOverlapping(5);
 
 // Cron hosting berjalan tiap 5 atau 6 menit, jadi jadwal harus jatuh di menit kelipatan 30
@@ -63,3 +68,4 @@ Schedule::call(fn () => app(TransactionProcessor::class)->poll())->name('h2h:pol
 Schedule::call(fn () => app(DepositService::class)->expire())->name('h2h:expire')->everyMinute()->withoutOverlapping(5);
 Schedule::command('h2h:sync')->everyThirtyMinutes()->withoutOverlapping(10)
     ->when(fn () => CatalogSyncService::source() === 'digiflazz' && CatalogSyncService::ready());
+Schedule::command('h2h:score-sellers')->hourly()->withoutOverlapping(10);
