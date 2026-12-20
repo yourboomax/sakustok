@@ -279,11 +279,22 @@
                                 @if ($delivery->http_status)
                                     HTTP {{ $delivery->http_status }}
                                 @elseif ($delivery->delivered_at)
-                                    Penerimaan dikonfirmasi pada {{ $delivery->delivered_at }} UTC ({{ $formatWib($delivery->delivered_at) }})
+                                    Penerimaan dikonfirmasi pada {{ $formatWib($delivery->delivered_at) }}
+                                @elseif ($delivery->next_retry_at)
+                                    Menunggu; percobaan berikutnya {{ $formatWib($delivery->next_retry_at) }}
                                 @else
                                     Menunggu
                                 @endif
+                                @if ($delivery->outcome)
+                                    · {{ ['superseded' => 'diganti percobaan lain', 'blocked' => 'diblokir (alamat tujuan tidak publik)', 'unknown' => 'hasil tidak diketahui', 'failed' => 'gagal', 'cancelled' => 'dibatalkan'][$delivery->outcome] ?? $delivery->outcome }}
+                                @endif
                             </p>
+                            @if (! $delivery->delivered_at && ! ($delivery->http_status >= 200 && $delivery->http_status < 300) && ! $delivery->post_started_at)
+                                <form method="POST" action="{{ route('webhooks.resend', $delivery->id) }}" class="mt-2">
+                                    @csrf
+                                    <button type="submit" class="rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-indigo-800 ring-1 ring-indigo-200 hover:bg-indigo-50">Kirim ulang</button>
+                                </form>
+                            @endif
                         </li>
                     @empty
                         <li class="text-slate-600">Belum ada webhook.</li>

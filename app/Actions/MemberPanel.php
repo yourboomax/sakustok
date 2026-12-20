@@ -124,6 +124,28 @@ class MemberPanel
         return $this->filteredOrders($user, $filters)->with('product:id,name,brand')->latest('id')->paginate(20)->withQueryString();
     }
 
+    public function orderDetail(User $user, int $id): ?Transaction
+    {
+        // Ownership lewat relasi user: ID pesanan milik orang lain selalu 404.
+        return $this->orders($user)->with(['product:id,name,brand', 'attempts' => fn ($query) => $query->oldest('id')])->find($id);
+    }
+
+    /** Status terbaru untuk polling JSON halaman riwayat; hanya milik user sendiri. */
+    public function orderStatuses(User $user, array $ids): array
+    {
+        $ids = array_values(array_filter($ids, fn ($id) => is_int($id) || ctype_digit((string) $id)));
+        if ($ids === []) {
+            return [];
+        }
+
+        return $this->orders($user)->whereKey($ids)->get(['id', 'status', 'sn', 'needs_review'])
+            ->map(fn (Transaction $order) => [
+                'id' => $order->id, 'status' => $order->status,
+                'label' => self::STATUSES[$order->status] ?? $order->status,
+                'sn' => $order->sn, 'needs_review' => (bool) $order->needs_review,
+            ])->all();
+    }
+
     public function filteredOrders(User $user, array $filters): Builder
     {
         $query = $this->orders($user);
@@ -229,7 +251,8 @@ class MemberPanel
             'requests' => DB::table('api_logs')->where('user_id', $user->id)->latest('id')->limit(10)->get(),
             'deliveries' => DB::table('webhook_deliveries')->join('transactions', 'transactions.id', '=', 'transaction_id')
                 ->where('transactions.user_id', $user->id)->latest('webhook_deliveries.id')->limit(10)
-                ->get(['ref_id', 'attempt', 'http_status', 'delivered_at']),
+                ->get(['webhook_deliveries.id', 'webhook_deliveries.transaction_id', 'ref_id', 'attempt', 'http_status', 'delivered_at',
+                    'outcome', 'next_retry_at', 'claim_token', 'post_started_at']),
         ];
     }
 }
