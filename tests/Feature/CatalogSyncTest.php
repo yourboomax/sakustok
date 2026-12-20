@@ -33,6 +33,16 @@ class CatalogSyncTest extends TestCase
         $this->admin = User::factory()->create(['role' => 'admin']);
     }
 
+    // Windows tidak memakai bit izin POSIX; chmod di sana hanya mengubah atribut baca-saja.
+    private function assertEnvFileIsPrivate(string $path): void
+    {
+        $this->assertFileExists($path);
+        if (PHP_OS_FAMILY === 'Windows') {
+            return;
+        }
+        $this->assertSame('600', substr(sprintf('%o', fileperms($path)), -3));
+    }
+
     private function development(): void
     {
         config(['h2h.catalog_driver' => 'digiflazz', 'h2h.username' => 'buyer-test', 'h2h.key' => 'key-test']);
@@ -198,7 +208,7 @@ class CatalogSyncTest extends TestCase
         $this->assertStringContainsString("DIGIFLAZZ_USERNAME=buyer-cli\n", $env);
         $this->assertStringContainsString("DIGIFLAZZ_API_KEY=key-cli-123\n", $env);
         $this->assertSame(1, substr_count($env, 'DIGIFLAZZ_USERNAME='));
-        $this->assertSame('600', substr(sprintf('%o', fileperms($dir.'/.env')), -3));
+        $this->assertEnvFileIsPrivate($dir.'/.env');
         $this->assertDatabaseHas('products', ['sku' => 'ML-NEW', 'status' => 'active']);
         $this->assertSame(16000, Product::where('sku', 'ML-NEW')->firstOrFail()->price->price);
         Http::assertSent(fn (Request $sent) => $sent['sign'] === md5('buyer-clikey-cli-123pricelist'));
@@ -227,7 +237,7 @@ class CatalogSyncTest extends TestCase
         $this->assertStringContainsString("DIGIFLAZZ_CATALOG_KEY=prod-key-123\n", $env);
         $this->assertStringContainsString("DIGIFLAZZ_API_KEY=dev-key-lama\n", $env);
         $this->assertSame('dev-key-lama', config('h2h.key'));
-        $this->assertSame('600', substr(sprintf('%o', fileperms($dir.'/.env')), -3));
+        $this->assertEnvFileIsPrivate($dir.'/.env');
         Http::assertSent(fn (Request $sent) => $sent['sign'] === md5('buyer-cliprod-key-123pricelist'));
         unlink($dir.'/.env');
         rmdir($dir);
