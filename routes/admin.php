@@ -32,6 +32,7 @@ Route::prefix('admin')->name('admin.')->controller(AdminController::class)
         });
         Route::match(['get', 'post'], '/simulasi-harga/{product?}', [\App\Http\Controllers\PriceSimulationController::class, '__invoke'])->whereNumber('product')->name('simulation');
         Route::get('/produk', 'products')->name('products.index');
+        Route::get('/produk/massal', 'bulkProducts')->name('products.bulk');
         Route::get('/produk/baru', 'product')->name('products.create');
         Route::get('/produk/{product}', 'product')->name('products.show');
         Route::get('/rekonsiliasi', 'reconciliation')->name('reconciliation');
@@ -46,6 +47,9 @@ Route::prefix('admin')->name('admin.')->controller(AdminController::class)
             Route::post('/member/{member}', 'updateMember')->middleware('throttle:5,1,admin-sensitive')->name('members.update');
             Route::post('/transaksi/{transaction}', 'updateTransaction')->middleware('throttle:5,1,admin-sensitive')->name('transactions.update');
             Route::post('/deposit/{deposit}', 'updateDeposit')->name('deposits.update');
+            // Didaftarkan sebelum /produk/{product?} agar "massal" tidak terbaca sebagai ID produk.
+            Route::post('/produk/massal/pratinjau', 'previewBulkProducts')->middleware('throttle:30,1,admin-actions')->name('products.bulk.preview');
+            Route::post('/produk/massal', 'applyBulkProducts')->middleware('throttle:5,1,admin-sensitive')->name('products.bulk.apply');
             Route::post('/produk/{product?}', 'saveProduct')->name('products.save');
             Route::post('/produk/{product}/seller/restore', 'restoreSeller')->middleware('throttle:5,1,admin-sensitive')->name('sellers.restore');
             Route::post('/produk/{product}/seller/{seller?}', 'saveSeller')->name('sellers.save');
