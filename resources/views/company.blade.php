@@ -30,6 +30,7 @@
     <main class="mx-auto min-h-[40vh] max-w-6xl space-y-8 px-5 py-12 sm:px-8">
         @switch($page)
             @case('produk')
+                <div class="flex flex-wrap gap-3"><x-portal-action :href="route('catalog.index')" icon="panel">Jelajahi katalog publik</x-portal-action></div>
                 <x-company-products :services="$services" />
                 @foreach ($catalog as $key => $items)
                     <section id="{{ $key }}" class="scroll-mt-6 rounded-2xl border border-indigo-100 bg-white p-5 sm:p-7">

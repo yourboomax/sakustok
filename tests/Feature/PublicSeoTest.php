@@ -137,10 +137,11 @@ class PublicSeoTest extends TestCase
         $this->assertSame('http://www.sitemaps.org/schemas/sitemap/0.9', $xml->getDocNamespaces()['']);
 
         $locations = array_map(fn ($url) => (string) $url->loc, iterator_to_array($xml->url, false));
-        $expected = array_map(fn (string $path) => Seo::url($path), $this->publicPaths());
-        sort($locations);
-        sort($expected);
-        $this->assertSame($expected, $locations);
+        foreach ($this->publicPaths() as $path) {
+            // Halaman wajib ada; URL katalog tambahan diuji terpisah di PublicCatalogTest.
+            $this->assertContains(Seo::url($path), $locations, "Sitemap harus memuat {$path}.");
+        }
+        $this->assertSame($locations, array_values(array_unique($locations)), 'Sitemap tidak boleh memuat URL ganda.');
         foreach ($xml->url as $url) {
             $this->assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/', (string) $url->lastmod);
         }

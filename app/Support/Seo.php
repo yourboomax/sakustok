@@ -75,6 +75,64 @@ class Seo
         return $path === '/' ? $base.'/' : $base.$path;
     }
 
+    /** Slug URL yang stabil dari nama brand atau kategori (huruf kecil, tanda hubung). */
+    public static function slug(string $value): string
+    {
+        $slug = preg_replace('/[^a-z0-9]+/', '-', strtolower($value));
+
+        return trim((string) $slug, '-');
+    }
+
+    /**
+     * Judul dan deskripsi halaman katalog publik. Deskripsi menyebut isi halaman saja,
+     * tanpa harga atau janji ketersediaan.
+     *
+     * @return array{title: string, description: string}
+     */
+    public static function catalogIndex(): array
+    {
+        return [
+            'title' => 'Katalog Produk Digital',
+            'description' => 'Katalog publik SakuStok H2H: daftar kategori produk digital seperti top up game, pulsa, paket data, voucher, streaming, dan PPOB untuk reseller.',
+        ];
+    }
+
+    /** @return array{title: string, description: string} */
+    public static function catalogCategory(string $name): array
+    {
+        return [
+            'title' => 'Produk '.$name,
+            'description' => 'Daftar layanan dan brand produk '.$name.' yang tersedia di katalog SakuStok H2H. Harga dan pembelian tersedia di panel member.',
+        ];
+    }
+
+    /** @return array{title: string, description: string} */
+    public static function catalogBrand(string $brand, string $category): array
+    {
+        return [
+            'title' => $brand,
+            'description' => 'Layanan '.$brand.' dalam kategori '.$category.' di katalog SakuStok H2H. Harga dan pembelian tersedia di panel member.',
+        ];
+    }
+
+    /**
+     * @param  list<array{name: string, url: string}>  $trail
+     * @return array<string, mixed>
+     */
+    public static function itemList(array $items): array
+    {
+        return [
+            '@context' => 'https://schema.org',
+            '@type' => 'ItemList',
+            'itemListElement' => array_values(array_map(fn (array $item, int $index) => [
+                '@type' => 'ListItem',
+                'position' => $index + 1,
+                'name' => $item['name'],
+                'url' => $item['url'],
+            ], $items, array_keys($items))),
+        ];
+    }
+
     public static function pageTitle(string $title): string
     {
         return $title.' – '.self::SITE_NAME;
