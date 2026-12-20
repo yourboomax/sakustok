@@ -11,6 +11,7 @@
             <button type="submit" :disabled="busy" class="min-h-12 rounded-xl bg-teal-200 px-5 font-bold text-slate-950 hover:bg-teal-100" x-text="busy ? 'Memeriksa…' : 'Pindai sekarang'">Pindai sekarang</button>
         </form>
     </section>
+    <x-admin.readiness :report="$readiness" :cases="$attention" />
     @if ($overdue)
         <p class="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-950">Belum ada pemindaian dalam tiga menit terakhir. Periksa scheduler Laravel atau gunakan tombol Pindai sekarang. Data log tetap dapat diperiksa.</p>
     @endif

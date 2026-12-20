@@ -197,7 +197,12 @@ class H2hTest extends TestCase
         $this->fund();
         $this->api('transactions', $this->input)->assertOk();
         $order = Transaction::firstOrFail();
+        $this->assertSame('pending', $order->status);
         app(TransactionProcessor::class)->process($order->id);
+        app(TransactionProcessor::class)->process($order->id);
+        $this->assertSame(1, BalanceMutation::where('type', 'purchase')->count());
+        $this->assertSame(500, Balance::first()->amount);
+        $this->assertEquals(BalanceMutation::sum('amount'), Balance::first()->amount);
         $response = $this->api('transactions/INV-001')->assertJsonPath('data.status', 'success');
         foreach (['seller', 'tele', 'wa', 'cost', 'DEMO-ML86', '@demo'] as $private) {
             $response->assertDontSee($private);
@@ -231,6 +236,7 @@ class H2hTest extends TestCase
         $this->sendCallback($data)->assertOk();
         $this->sendCallback($data)->assertOk();
         $this->assertSame('failed', $order->refresh()->status);
+        $this->assertSame(1, BalanceMutation::where('type', 'purchase')->count());
         $this->assertSame(1, BalanceMutation::where('type', 'refund')->count());
         $this->assertSame(20000, Balance::first()->amount);
         $this->assertEquals(BalanceMutation::sum('amount'), Balance::first()->amount);

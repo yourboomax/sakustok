@@ -4,9 +4,7 @@
         <x-slot:actions>
             <span class="inline-flex min-h-11 items-center rounded-xl bg-white px-4 text-sm font-semibold ring-1 ring-indigo-100">Saldo <strong class="ml-2 tabular-nums">Rp{{ number_format($balance, 0, ',', '.') }}</strong></span>
         </x-slot:actions>
-        @unless ($ordersEnabled)
-            <p class="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">Pembelian belum tersedia. Anda tetap dapat melihat produk dan harga.</p>
-        @endunless
+        <x-service-status service="Pembelian" />
         <div id="pesan" class="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_320px]"
              x-data="{ products: @js($products), sku: @js($initialSku), q: '', sent: false, confirming: false,
                        submitConfirmed() {
