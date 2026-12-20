@@ -27,6 +27,8 @@ class OperationsMonitor
         $last = $last ? Carbon::parse($last) : null;
 
         return [
+            'readiness' => app(\App\Services\ServiceReadiness::class)->report(),
+            'attention' => $this->attention(),
             'lastScan' => $last, 'overdue' => ! $last || $last->lt(now()->subMinutes(3)),
             'alerts' => (clone $open)->count(), 'critical' => (clone $open)->where('level', 'critical')->count(),
             'recent' => $open->orderBy('level')->orderByDesc('last_seen_at')->limit(8)->get(),
@@ -39,6 +41,28 @@ class OperationsMonitor
             'deposits' => DB::table('deposits')->where('needs_review', true)->count(),
             'stale' => DB::table('transactions')->where('mode', 'production')->where('status', 'pending')->where('created_at', '<', now()->subMinutes(15))->count(),
         ];
+    }
+
+    private function attention(): array
+    {
+        $cases = [];
+        $mode = \App\Services\TradingMode::current();
+        foreach (DB::table('deposits')->where('environment', $mode)
+            ->where(fn ($query) => $query->where('needs_review', true)->orWhere('status', 'unpaid'))
+            ->orderByDesc('needs_review')->orderBy('expired_at')->limit(10)->get(['id', 'needs_review', 'expired_at']) as $row) {
+            $cases[] = ['Deposit', $row->id, $row->needs_review ? 'Tinjau pembayaran dan mutasi sebelum menindaklanjuti.'
+                : (Carbon::parse($row->expired_at)->isPast() ? 'Lewat tenggat. Periksa jadwal kedaluwarsa.' : 'Belum dibayar. Tunggu konfirmasi otomatis.')];
+        }
+        foreach (DB::table('transactions')->where('environment', $mode)->where('mode', 'production')
+            ->where(fn ($q) => $q->where('needs_review', true)->orWhere(fn ($q) => $q->where('status', 'pending')->where('created_at', '<', now()->subMinutes(15))))
+            ->oldest()->limit(10)->pluck('id') as $id) {
+            $cases[] = ['Pembelian', $id, 'Periksa riwayat dan status akhir dengan referensi yang sama.'];
+        }
+        foreach (app(\App\Services\AdminReconciliationService::class)->discrepancies()->select('u.id')->orderBy('u.id')->limit(10)->get() as $row) {
+            $cases[] = ['Akun', $row->id, 'Selisih saldo dan mutasi. Telusuri kredit, debit dan refund di Rekonsiliasi.'];
+        }
+
+        return $cases;
     }
 
     public function alerts(array $filters): array

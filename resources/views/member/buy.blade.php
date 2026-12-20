@@ -12,9 +12,7 @@
         @if ($unavailable)
             <p role="alert" class="rounded-xl bg-amber-50 p-4 text-amber-950">Produk tidak tersedia. Silakan pilih produk lain.</p>
         @endif
-        @unless ($ordersEnabled)
-            <p class="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">Pembelian belum tersedia. Anda tetap dapat melihat produk dan harga.</p>
-        @endunless
+        <x-service-status service="Pembelian" />
         <div id="pesan" class="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_320px]"
              x-data="{ products: @js($products), sku: @js($initialSku), q: '', sent: false, confirming: false,
                        submitConfirmed() {

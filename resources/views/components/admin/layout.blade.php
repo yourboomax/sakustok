@@ -51,7 +51,7 @@
         <main class="min-w-0 space-y-5 px-4 pb-28 pt-6 sm:px-7 lg:pb-12">
             <div class="flex flex-wrap items-center justify-between gap-3">
                 <h1 class="break-words text-2xl font-bold tracking-tight sm:text-3xl">{{ $title }}</h1>
-                <span class="rounded-lg bg-white px-3 py-2 text-xs font-bold uppercase tracking-wide text-indigo-800 ring-1 ring-indigo-100">{{ \App\Services\TradingMode::ordersEnabled() ? 'Transaksi aktif' : 'Transaksi nonaktif' }} · WIB</span>
+                <span class="rounded-lg bg-white px-3 py-2 text-xs font-bold uppercase tracking-wide text-indigo-800 ring-1 ring-indigo-100">{{ \App\Services\TradingMode::ordersEnabled() ? 'Akses transaksi terbuka' : 'Akses transaksi tertutup' }} · WIB</span>
             </div>
             @if (session('notice'))<p class="rounded-xl bg-emerald-50 p-4 text-emerald-900" role="status">{{ session('notice') }}</p>@endif
             @if ($errors->any())<div class="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-900" role="alert"><x-input-error :messages="$errors->all()" /></div>@endif

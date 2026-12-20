@@ -107,7 +107,7 @@ class DepositService
                 return;
             }
             if ($deposit->expired_at->lte(now()) || ($data['paid_at'] ?? 0) >= $deposit->expired_at->timestamp) {
-                $deposit->update(['status' => 'expired', 'needs_review' => $data['status'] === 'PAID']);
+                $deposit->update(['status' => 'expired', 'needs_review' => $deposit->needs_review || $data['status'] === 'PAID']);
 
                 return;
             }
