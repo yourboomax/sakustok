@@ -4,6 +4,8 @@
             @csrf
             <x-admin.field name="min_deposit" label="Minimal deposit (Rp)" type="number" :value="$min_deposit" min="10000" max="10000000" />
             <x-admin.field name="default_margin" label="Margin awal produk baru (Rp)" type="number" :value="$default_margin" min="0" max="10000000" />
+            <x-admin.field name="site_name" label="Nama situs di header publik (kosongkan untuk bawaan)" :value="$site_name" :required="false" maxlength="60" />
+            <x-admin.field name="maintenance_message" label="Pesan pemeliharaan (kosongkan untuk menonaktifkan banner)" :value="$maintenance_message" :required="false" maxlength="300" />
             <x-admin.field name="password" label="Kata sandi admin" type="password" />
             <x-admin.button>Simpan pengaturan</x-admin.button>
         </form>

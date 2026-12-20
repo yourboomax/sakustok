@@ -15,12 +15,15 @@
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
 <body class="portal-home font-sans antialiased">
+    @if ($maintenance)
+        <div role="alert" class="bg-amber-100 px-5 py-3 text-center text-sm font-semibold text-amber-950">Pemeliharaan: {{ $maintenance }}</div>
+    @endif
     <div class="portal-hero">
         <header class="relative z-20 mx-auto max-w-6xl px-5 sm:px-8" x-data="{ open: false }"
                 @keydown.escape.window="if (open) { open = false; $refs.toggle.focus() }">
             <nav aria-label="Navigasi utama" class="flex h-20 items-center justify-between gap-4"
                  @click.outside="open = false" @focusin.window="if (!$el.contains($event.target)) open = false">
-                <a href="{{ route('home') }}" aria-label="Beranda SakuStok"><img src="{{ asset('images/sakustok/sakustok-h2h-dark.svg') }}" alt="SakuStok H2H" class="h-auto w-44 sm:w-52" width="560" height="100"></a>
+                <a href="{{ route('home') }}" aria-label="Beranda SakuStok"><img src="{{ asset('images/sakustok/sakustok-h2h-dark.svg') }}" alt="{{ $siteName ?? 'SakuStok H2H' }}" class="h-auto w-44 sm:w-52" width="560" height="100"></a>
                 <button type="button" class="grid h-11 w-11 place-items-center rounded-xl border border-white/40 bg-white/10 shadow-sm hover:bg-white/20 active:bg-white/30 lg:hidden" @click="open = !open" :aria-expanded="open" aria-label="Menu navigasi" aria-controls="menu" x-ref="toggle">
                     <svg viewBox="0 0 24 24" class="h-6 w-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
                         <path d="M4 6h16M4 12h16M4 18h16" :d="open ? 'M5 5L19 19M19 5L5 19' : 'M4 6h16M4 12h16M4 18h16'" />

@@ -85,10 +85,12 @@ class CompanyService
 
     public function publicData(): array
     {
-        $info = DB::table('settings')->whereIn('key', ['address', 'hotline', 'support_email', 'min_deposit'])->pluck('value', 'key');
+        $info = DB::table('settings')->whereIn('key', ['address', 'hotline', 'support_email', 'min_deposit', 'site_name', 'maintenance_message'])->pluck('value', 'key');
 
         return [
             'company' => $info,
+            'siteName' => filled($info['site_name'] ?? null) ? $info['site_name'] : null,
+            'maintenance' => filled($info['maintenance_message'] ?? null) ? $info['maintenance_message'] : null,
             'minimum' => (int) ($info['min_deposit'] ?? config('h2h.tripay.minimum')),
             'testimonials' => DB::table('testimonials')->where('published', true)->latest('updated_at')->limit(6)->get(['display_name', 'quote']),
         ];
