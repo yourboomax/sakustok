@@ -66,10 +66,14 @@ class MemberPanel
         ];
     }
 
-    /**
-     * Alur seperti panel reseller: kategori, lalu layanan, lalu nominal. Hanya nominal milik
-     * layanan terpilih yang dimuat karena katalog penuh berisi belasan ribu produk.
-     */
+    public function reorder(User $user, int $id): array
+    {
+        $previous = $this->orders($user)->where('status', 'success')->where('environment', TradingMode::guard())->findOrFail($id);
+        abort_unless(Product::whereKey($previous->product_id)->where('sku', $previous->sku)->exists(), 404);
+
+        return [...$this->buy($user, ['sku' => $previous->sku, 'repeat' => true]), 'previous' => $previous];
+    }
+
     public function buy(User $user, array $filters): array
     {
         $selected = isset($filters['sku'])
@@ -81,7 +85,14 @@ class MemberPanel
         $brands = $catalog[$category] ?? [];
         $brand = $selected['brand'] ?? $filters['brand'] ?? '';
         $brand = in_array($brand, array_column($brands, 'brand'), true) ? $brand : '';
-        $products = $brand === '' ? [] : $this->catalog->products('production', ['category' => $category, 'brand' => $brand]);
+        // Beli lagi hanya menampilkan SKU asal. Tautan katalog tetap memberi pilihan nominal lain.
+        $pages = $brand !== '' && ! isset($filters['repeat'])
+            ? $this->catalog->paginate('production', ['category' => $category, 'brand' => $brand], 24)
+            : null;
+        $products = $pages?->items() ?? [];
+        if ($selected && ! in_array($selected['sku'], array_column($products, 'sku'), true)) {
+            array_unshift($products, $selected);
+        }
         if ($products !== []) {
             $metaBySku = Product::with('category:id,type')
                 ->whereIn('sku', array_column($products, 'sku'))
@@ -111,6 +122,8 @@ class MemberPanel
             'products' => $products,
             'initialCategory' => $category,
             'initialBrand' => $brand,
+            'pages' => $pages,
+            'unavailable' => isset($filters['sku']) && ! $selected,
             'initialSku' => $selected['sku'] ?? '',
         ];
     }
@@ -199,7 +212,7 @@ class MemberPanel
         ];
     }
 
-    public function prices(array $filters): array
+    public function prices(User $user, array $filters): array
     {
         $catalog = $this->catalog->brands('production');
         $category = $filters['kategori'] ?? null;
@@ -211,6 +224,7 @@ class MemberPanel
             'ordersEnabled' => TradingMode::ordersEnabled(),
             'brands' => $brands,
             'products' => $this->catalog->paginate('production', [
+                'member' => $user->id, 'favorites' => $filters['favorit'] ?? false,
                 'category' => $category, 'brand' => $filters['brand'] ?? null, 'q' => $filters['q'] ?? null,
             ]),
             'counts' => $this->categoryCounts($catalog),

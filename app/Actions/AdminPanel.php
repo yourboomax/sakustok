@@ -8,6 +8,7 @@ use App\Models\Deposit;
 use App\Models\Product;
 use App\Models\Transaction;
 use App\Models\User;
+use App\Services\AdminBulkCatalog;
 use App\Services\AdminOperations;
 use App\Services\AdminReconciliationService;
 use App\Services\TradingMode;
@@ -33,7 +34,7 @@ class AdminPanel
             'cost' => ['today' => (int) $money($today)->cost, 'month' => (int) $money($month)->cost],
             'stale' => $stale->count(),
             'openAlerts' => DB::table('fraud_alerts')->whereIn('state', ['open', 'investigating'])->count(),
-            'lastScan' => DB::table('settings')->where('key', 'monitor_last_scan')->value('value'),
+            'lastScan' => \App\Services\ServiceReadiness::lastScan(),
             'balance' => TradingMode::ordersEnabled() && ($snapshot['environment'] ?? null) === $mode ? $snapshot : null,
             'members' => User::where('role', 'member')->count(),
             'deposits' => Deposit::where('environment', $mode)->where('needs_review', true)->count(),
@@ -107,13 +108,27 @@ class AdminPanel
     public function products(array $filters): array
     {
         return [
-            'products' => Product::with(['category', 'price', 'sellers'])->where('environment', TradingMode::current())
-                ->when($filters['q'] ?? null, fn ($query, $q) => $query->where(fn ($query) => $query
-                    ->where('sku', 'like', "%$q%")->orWhere('name', 'like', "%$q%")->orWhere('brand', 'like', "%$q%")))
-                ->when($filters['status'] ?? null, fn ($query, $status) => $query->where('status', $status))
-                ->orderBy('sku')->paginate(20)->withQueryString(),
+            'products' => $this->productQuery($filters)->orderBy('sku')->paginate(20)->withQueryString(),
             'categories' => $this->categories(),
         ];
+    }
+
+    public function bulkProducts(array $filters): array
+    {
+        // Daftar penuh hasil filter (dibatasi) agar "pilih semua" berlaku untuk seluruh hasil, bukan satu halaman.
+        return [
+            'products' => $this->productQuery($filters)->orderBy('sku')->limit(AdminBulkCatalog::MAX_SELECTION + 1)->get(),
+            'categories' => $this->categories(),
+        ];
+    }
+
+    private function productQuery(array $filters): \Illuminate\Database\Eloquent\Builder
+    {
+        return Product::with(['category', 'price', 'sellers'])->where('environment', TradingMode::current())
+            ->when($filters['q'] ?? null, fn ($query, $q) => $query->where(fn ($query) => $query
+                ->where('sku', 'like', "%$q%")->orWhere('name', 'like', "%$q%")->orWhere('brand', 'like', "%$q%")))
+            ->when($filters['status'] ?? null, fn ($query, $status) => $query->where('status', $status))
+            ->when($filters['category'] ?? null, fn ($query, $category) => $query->where('category_id', (int) $category));
     }
 
     private function categories()

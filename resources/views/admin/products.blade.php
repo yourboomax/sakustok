@@ -1,8 +1,11 @@
 <x-admin.layout title="Produk dan harga">
     <x-admin.card>
         <div class="flex flex-wrap items-end justify-between gap-4">
-            <x-admin.filter label="SKU, merek, atau nama" :statuses="['active' => 'Aktif', 'inactive' => 'Nonaktif', 'disturbed' => 'Gangguan']" />
+            <x-admin.filter label="SKU, merek, atau nama" :statuses="['active' => 'Aktif', 'inactive' => 'Nonaktif', 'disturbed' => 'Gangguan']" :categories="$categories" />
             <div class="flex flex-wrap gap-3">
+                <x-portal-action :href="route('admin.products.bulk', request()->only('q', 'status', 'category'))" icon="panel" tone="putih">Aksi massal</x-portal-action>
+                <x-portal-action :href="route('admin.sellers')" icon="panel" tone="putih">Bandingkan pemasok</x-portal-action>
+                <x-portal-action :href="route('admin.simulation')" icon="panel" tone="putih">Simulasi harga</x-portal-action>
                 <x-portal-action :href="route('admin.catalog.index')" icon="panduan" tone="putih">Katalog pemasok</x-portal-action>
                 <x-portal-action :href="route('admin.products.create')" icon="panel">Tambah produk</x-portal-action>
             </div>

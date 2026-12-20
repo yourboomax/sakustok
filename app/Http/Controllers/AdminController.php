@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Actions\AdminPanel;
 use App\Http\Requests\Admin\AnnouncementRequest;
+use App\Http\Requests\Admin\BulkProductRequest;
 use App\Http\Requests\Admin\CatalogRequest;
 use App\Http\Requests\Admin\CompanySettingsRequest;
 use App\Http\Requests\Admin\MemberActionRequest;
@@ -19,6 +20,7 @@ use App\Models\Product;
 use App\Models\SupplierProduct;
 use App\Models\Transaction;
 use App\Models\User;
+use App\Services\AdminBulkCatalog;
 use App\Services\AdminCatalog;
 use App\Services\AdminOperations;
 use App\Services\AdminReconciliationService;
@@ -149,6 +151,27 @@ class AdminController
         $product = $catalog->product($request->user(), $request->validated(), $product);
 
         return redirect()->route('admin.products.show', $product)->with('notice', 'Produk dan harga disimpan.');
+    }
+
+    public function bulkProducts(MemberIndexRequest $request): View
+    {
+        return view('admin.products-bulk', $this->panel->bulkProducts($request->validated()) + ['preview' => null, 'input' => []]);
+    }
+
+    public function previewBulkProducts(BulkProductRequest $request, AdminBulkCatalog $bulk): View
+    {
+        $input = $request->safe()->except('password');
+
+        return view('admin.products-bulk', $this->panel->bulkProducts($request->only('q', 'status', 'category')) + [
+            'preview' => $bulk->preview($request->user(), $input), 'input' => $input,
+        ]);
+    }
+
+    public function applyBulkProducts(BulkProductRequest $request, AdminBulkCatalog $bulk): RedirectResponse
+    {
+        $result = $bulk->apply($request->user(), $request->safe()->except('password'));
+
+        return redirect()->route('admin.products.bulk')->with('notice', $result['applied'].' produk diperbarui dan tercatat di log audit.');
     }
 
     public function restoreSeller(RestoreSellerRequest $request, AdminCatalog $catalog, Product $product): RedirectResponse

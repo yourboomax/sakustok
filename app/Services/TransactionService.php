@@ -15,7 +15,8 @@ class TransactionService
 
     public function find(User $user, string $ref, string $mode): Transaction
     {
-        $transaction = Transaction::where('user_id', $user->id)->where('ref_id', $ref)->where('mode', $mode)->first();
+        $transaction = Transaction::where('user_id', $user->id)->where('ref_id', $ref)->where('mode', $mode)
+            ->where('environment', $mode === 'sandbox' ? 'sandbox' : TradingMode::current())->first();
         if (! $transaction || $transaction->ref_id !== $ref) {
             throw new H2hException('25', 'Transaksi tidak ditemukan.', 404);
         }
@@ -48,7 +49,7 @@ class TransactionService
             throw new H2hException('23', $product->needs_zone ? 'Zone ID wajib diisi.' : 'Produk ini tidak menggunakan Zone ID.');
         }
         $price = $product->price->price;
-        if (isset($input['max_price']) && $price > (int) $input['max_price']) {
+        if (isset($input['max_price']) && ($price > (int) $input['max_price'] || ($channel === 'panel' && $price !== (int) $input['max_price']))) {
             throw new H2hException('22', 'Harga berubah. Periksa kembali sebelum memesan.');
         }
         $maxCost = $price - max(0, $product->price->min_margin);
@@ -83,7 +84,8 @@ class TransactionService
 
     private function replay(Transaction $existing, array $order): Transaction
     {
-        if ($existing->only(array_keys($order)) !== $order) {
+        if ($existing->environment !== ($order['mode'] === 'sandbox' ? 'sandbox' : TradingMode::current())
+            || $existing->only(array_keys($order)) !== $order) {
             throw new H2hException('24', 'ref_id sudah dipakai dengan data berbeda.', 409);
         }
 

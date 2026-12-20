@@ -30,7 +30,8 @@ class AdminCatalog
             $price = (int) $input['price'];
             $margin = (int) $input['min_margin'];
             if ($input['status'] === 'active' && ! $product->sellers->contains(
-                fn ($seller) => $seller->is_active && ! $seller->is_blocked && $seller->cost <= $price - $margin
+                fn ($seller) => $seller->supplier !== 'sandbox' && $seller->is_active && ! $seller->is_blocked
+                    && $seller->cost > 0 && $seller->cost <= $price - max(0, $margin)
             )) {
                 throw new H2hException('22', 'Aktifkan setelah ada seller di bawah harga dan margin.');
             }
@@ -113,9 +114,9 @@ class AdminCatalog
             if ($priorities !== $result) {
                 $this->logPriority($admin, $seller, $priorities, $result);
             }
-            $ceiling = $product->price ? $product->price->price - $product->price->min_margin : 0;
+            $ceiling = $product->price ? $product->price->price - max(0, $product->price->min_margin) : 0;
             $before['product_status'] = $product->status;
-            if ($product->status === 'active' && ! $product->sellers()->available()->where('cost', '<=', $ceiling)->exists()) {
+            if ($product->status === 'active' && ! $product->sellers()->available()->where('supplier', '!=', 'sandbox')->where('cost', '<=', $ceiling)->exists()) {
                 $product->update(['status' => 'inactive']);
             }
             AdminAudit::record($admin, 'seller.saved', 'supplier_product', $seller->id, $before, [...$input, 'product_status' => $product->status]);

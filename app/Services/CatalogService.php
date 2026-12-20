@@ -39,10 +39,22 @@ class CatalogService
             ->all();
     }
 
+    public function setFavorite(int $userId, string $sku, bool $save): void
+    {
+        $id = Product::where('environment', $this->environment('production'))->where('sku', $sku)->firstOrFail()->id;
+        $key = ['user_id' => $userId, 'product_id' => $id];
+        if ($save) {
+            DB::table('product_favorites')->upsert([$key], array_keys($key), ['product_id']);
+        } else {
+            DB::table('product_favorites')->where($key)->delete();
+        }
+    }
+
     private function query(string $mode, array $filters): Builder
     {
         // Seller harus menutup harga modal plus margin minimum; sama dengan aturan saat pesanan dibuat.
-        $covered = 'EXISTS (SELECT 1 FROM supplier_products s WHERE s.product_id = p.id AND s.is_active = ? AND s.is_blocked = ?'
+        $supplier = $mode === 'sandbox' ? "s.supplier = 'sandbox'" : "s.supplier <> 'sandbox'";
+        $covered = "EXISTS (SELECT 1 FROM supplier_products s WHERE s.product_id = p.id AND $supplier AND s.is_active = ? AND s.is_blocked = ?"
             .' AND s.cost > 0 AND s.cost <= pp.price - CASE WHEN pp.min_margin > 0 THEN pp.min_margin ELSE 0 END)';
         $query = DB::table('products as p')
             ->leftJoin('categories as c', 'c.id', '=', 'p.category_id')
@@ -52,12 +64,20 @@ class CatalogService
             ->selectRaw($covered.' AS covered', [true, false])
             ->when($filters['category'] ?? null, fn ($query, $type) => $query->where('c.type', $type))
             ->when($filters['brand'] ?? null, fn ($query, $brand) => $query->where('p.brand', $brand))
-            ->when($filters['sku'] ?? null, fn ($query, $sku) => $query->where('p.sku', $sku))
-            ->when($filters['q'] ?? null, fn ($query, $q) => $query->where(fn ($query) => $query
-                ->where('p.sku', 'like', '%'.addcslashes($q, '%_\\').'%')->orWhere('p.name', 'like', '%'.addcslashes($q, '%_\\').'%')))
+            ->when(isset($filters['sku']), fn ($query) => $query->where('p.sku', $filters['sku']))
+            ->when(filled($filters['q'] ?? null), function ($query) use ($filters) {
+                $term = '%'.strtr(mb_strtolower($filters['q']), ['!' => '!!', '%' => '!%', '_' => '!_']).'%';
+                $query->whereRaw("(LOWER(p.sku) LIKE ? ESCAPE '!' OR LOWER(p.name) LIKE ? ESCAPE '!')", [$term, $term]);
+            })
             ->orderBy('p.brand')->orderBy('p.sku');
+        if (isset($filters['member'])) {
+            $query->leftJoin('product_favorites as f', fn ($join) => $join->on('f.product_id', '=', 'p.id')->where('f.user_id', $filters['member']))
+                ->addSelect('f.product_id as favorite_id')
+                ->when($filters['favorites'], fn ($query) => $query->whereNotNull('f.product_id'));
+        }
         if ($filters['available'] ?? false) {
-            $query->where('p.status', 'active')->whereRaw($covered, [true, false]);
+            $query->where('p.status', 'active')->whereRaw($covered, [true, false])
+                ->when(! $this->sellable($mode), fn ($query) => $query->whereRaw('1 = 0'));
         }
 
         return $query->when($filters['limit'] ?? null, fn ($query, $limit) => $query->limit($limit));
@@ -68,6 +88,7 @@ class CatalogService
         $available = $sellable && $row->status === 'active' && (bool) $row->covered;
 
         return [
+            ...(property_exists($row, 'favorite_id') ? ['favorite' => $row->favorite_id !== null] : []),
             'sku' => $row->sku, 'name' => $row->name, 'brand' => $row->brand, 'needs_zone' => (bool) $row->needs_zone,
             'category' => $row->category, 'price' => (int) ($row->price ?? 0), 'status' => $available ? 'active' : 'inactive',
         ];
@@ -92,8 +113,8 @@ class CatalogService
 
     public function product(string $sku, string $mode): Product
     {
-        $environment = $mode === 'sandbox' ? 'sandbox' : TradingMode::guard();
-        $product = Product::with(['price', 'sellers' => fn ($seller) => $seller->available()->when($mode === 'production', fn ($query) => $query->where('supplier', '!=', 'sandbox'))])
+        $environment = $this->environment($mode);
+        $product = Product::with(['price', 'sellers' => fn ($seller) => $seller->available()->where('supplier', $mode === 'sandbox' ? '=' : '!=', 'sandbox')])
             ->where('environment', $environment)->where('sku', $sku)->first();
         if (! $product || $product->sku !== $sku) {
             throw new H2hException('21', 'Produk tidak ditemukan.', 404);

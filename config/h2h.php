@@ -11,6 +11,7 @@ return [
     'catalog_key' => env('DIGIFLAZZ_CATALOG_KEY'),
     'callback_secret' => env('DIGIFLAZZ_WEBHOOK_SECRET'),
     'tripay' => [
+        'reconcile' => env('TRIPAY_RECONCILE', false),
         'merchant' => env('TRIPAY_MERCHANT_CODE'),
         'key' => env('TRIPAY_API_KEY'),
         'private_key' => env('TRIPAY_PRIVATE_KEY'),

@@ -3,6 +3,7 @@
 namespace App\Actions;
 
 use App\Services\FraudMonitor;
+use App\Services\ServiceReadiness;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -23,11 +24,12 @@ class OperationsMonitor
         $open = DB::table('fraud_alerts')->whereIn('state', ['open', 'investigating']);
         $api = DB::table('api_logs')->where('created_at', '>=', $since);
         $webhooks = DB::table('webhook_deliveries')->where('updated_at', '>=', $since);
-        $last = DB::table('settings')->where('key', 'monitor_last_scan')->value('value');
-        $last = $last ? Carbon::parse($last) : null;
+        $last = ServiceReadiness::lastScan();
 
         return [
-            'lastScan' => $last, 'overdue' => ! $last || $last->lt(now()->subMinutes(3)),
+            'readiness' => app(\App\Services\ServiceReadiness::class)->report(),
+            'attention' => $this->attention(),
+            'lastScan' => $last, 'overdue' => ! $last || $last->lt(now()->subMinutes(ServiceReadiness::SCAN_MINUTES)),
             'alerts' => (clone $open)->count(), 'critical' => (clone $open)->where('level', 'critical')->count(),
             'recent' => $open->orderBy('level')->orderByDesc('last_seen_at')->limit(8)->get(),
             'apiCount' => (clone $api)->count(), 'apiErrors' => $api->where('status_code', '>=', 400)->count(),
@@ -36,9 +38,31 @@ class OperationsMonitor
             'failedJobs' => DB::table('failed_jobs')->where('failed_at', '>=', $since)->count(),
             'queues' => DB::table('jobs')->groupBy('queue')->orderBy('queue')
                 ->selectRaw('queue, COUNT(*) AS total, MIN(available_at) AS first_due, SUM(CASE WHEN available_at <= ? AND reserved_at IS NULL THEN 1 ELSE 0 END) AS ready', [now()->timestamp])->get(),
-            'deposits' => DB::table('deposits')->where('needs_review', true)->count(),
-            'stale' => DB::table('transactions')->where('mode', 'production')->where('status', 'pending')->where('created_at', '<', now()->subMinutes(15))->count(),
+            'deposits' => DB::table('deposits')->where('environment', \App\Services\TradingMode::current())->where('needs_review', true)->count(),
+            'stale' => DB::table('transactions')->where('environment', \App\Services\TradingMode::current())->where('mode', 'production')->where('status', 'pending')->where('created_at', '<', now()->subMinutes(15))->count(),
         ];
+    }
+
+    private function attention(): array
+    {
+        $cases = [];
+        $mode = \App\Services\TradingMode::current();
+        foreach (DB::table('deposits')->where('environment', $mode)
+            ->where(fn ($query) => $query->where('needs_review', true)->orWhere('status', 'unpaid'))
+            ->orderByDesc('needs_review')->orderBy('expired_at')->limit(10)->get(['id', 'needs_review', 'expired_at']) as $row) {
+            $cases[] = ['Deposit', $row->id, $row->needs_review ? 'Tinjau pembayaran dan mutasi sebelum menindaklanjuti.'
+                : (Carbon::parse($row->expired_at)->isPast() ? 'Lewat tenggat. Periksa jadwal kedaluwarsa.' : 'Belum dibayar. Tunggu konfirmasi otomatis.')];
+        }
+        foreach (DB::table('transactions')->where('environment', $mode)->where('mode', 'production')
+            ->where(fn ($q) => $q->where('needs_review', true)->orWhere(fn ($q) => $q->where('status', 'pending')->where('created_at', '<', now()->subMinutes(15))))
+            ->oldest()->limit(10)->pluck('id') as $id) {
+            $cases[] = ['Pembelian', $id, 'Periksa riwayat dan status akhir dengan referensi yang sama.'];
+        }
+        foreach (app(\App\Services\AdminReconciliationService::class)->discrepancies()->select('u.id')->orderBy('u.id')->limit(10)->get() as $row) {
+            $cases[] = ['Akun', $row->id, 'Selisih saldo dan mutasi. Telusuri kredit, debit dan refund di Rekonsiliasi.'];
+        }
+
+        return $cases;
     }
 
     public function alerts(array $filters): array

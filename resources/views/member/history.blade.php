@@ -23,12 +23,22 @@
                     <span>Tanggal</span><span>Produk</span><span>Tujuan</span><span class="text-right">Harga</span><span>Status</span>
                 </div>
                 @forelse ($orders as $order)
-                    <article class="grid grid-cols-2 gap-x-3 gap-y-1 py-3 md:grid-cols-[1fr_1.6fr_1.2fr_0.9fr_auto] md:items-center" data-order="{{ $order->id }}">
+                    <article class="grid grid-cols-2 gap-x-3 gap-y-1 py-3 md:grid-cols-[1fr_1.6fr_1.2fr_0.9fr_auto] md:items-center" @if ($order->status === 'pending') data-order="{{ $order->id }}" @endif>
                         <div class="text-slate-600">{{ $order->created_at->timezone('Asia/Jakarta')->format('d/m/Y H:i') }}<p class="text-xs uppercase">{{ $order->channel }}</p></div>
                         <div class="min-w-0 break-words"><a class="font-semibold hover:underline" href="{{ route('orders.show', $order) }}">{{ $order->product?->name ?? $order->sku }}</a><p class="break-all font-mono text-xs text-slate-600">{{ $order->ref_id }}</p></div>
-                        <div class="min-w-0 break-all">{{ $order->destination }}{{ $order->zone ? ' ('.$order->zone.')' : '' }}@if ($order->sn)<p class="text-xs text-slate-600">SN: {{ $order->sn }}</p>@endif</div>
+                        <div class="min-w-0 break-all">
+                            {{ $order->destination }}{{ $order->zone ? ' ('.$order->zone.')' : '' }}
+                            <p data-serial @if (!filled($order->sn))hidden @endif class="text-xs text-slate-600">@if (filled($order->sn))SN: {{ $order->sn }}@endif</p>
+                        </div>
                         <strong class="tabular-nums md:text-right">Rp{{ number_format($order->price, 0, ',', '.') }}</strong>
-                        <span data-status><x-member-status :value="$order->status" /></span>
+                        <div>
+                            <span data-status><x-member-status :value="$order->status" /></span>
+                            @if (in_array($order->status, ['pending', 'success'], true))
+                                <div data-repeat @if ($order->status === 'pending')hidden @endif>
+                                    <a class="flex min-h-11 items-center font-semibold text-indigo-700 underline" href="{{ route('orders.repeat', $order->id) }}#nominal">Beli lagi</a>
+                                </div>
+                            @endif
+                        </div>
                     </article>
                 @empty
                     <p class="py-4 text-slate-600">Belum ada transaksi yang cocok.</p>

@@ -25,6 +25,12 @@ Route::middleware('guest')->group(function () {
     Route::post('register', [RegisteredUserController::class, 'store'])
         ->middleware(['throttle:register', 'bot:register']);
 
+    Route::get('{entry}', [AuthenticatedSessionController::class, 'create'])
+        ->where('entry', '[a-f0-9]{64}')->name('private.create');
+
+    Route::post('{entry}', [AuthenticatedSessionController::class, 'store'])
+        ->where('entry', '[a-f0-9]{64}')->middleware(['throttle:login-ip', 'bot:login'])->name('private.store');
+
     Route::get('login', [AuthenticatedSessionController::class, 'create'])
         ->name('login');
 
@@ -51,11 +57,11 @@ Route::middleware('auth')->group(function () {
         ->name('verification.notice');
 
     Route::get('verify-email/{id}/{hash}', VerifyEmailController::class)
-        ->middleware(['signed', 'throttle:6,1'])
+        ->middleware(['signed', 'throttle:6,1,verification-verify'])
         ->name('verification.verify');
 
     Route::post('email/verification-notification', [EmailVerificationNotificationController::class, 'store'])
-        ->middleware('throttle:6,1')
+        ->middleware('throttle:6,1,verification-send')
         ->name('verification.send');
 
     Route::get('confirm-password', [ConfirmablePasswordController::class, 'show'])

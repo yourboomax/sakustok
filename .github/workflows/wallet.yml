@@ -1,0 +1,119 @@
+name: Audit saldo
+on:
+    pull_request:
+        branches: [main]
+    push:
+        branches: [main, 'feat/**']
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+concurrency:
+    group: mysql-race-${{ github.event.pull_request.number || github.ref }}
+    cancel-in-progress: true
+
+jobs:
+    wallet:
+        name: MySQL 8.4 InnoDB race tests
+        runs-on: ubuntu-latest
+        timeout-minutes: 15
+        env:
+            APP_ENV: testing
+            DB_CONNECTION: mysql
+            DB_HOST: 127.0.0.1
+            DB_PORT: '3306'
+            DB_SOCKET: ''
+            DB_DATABASE: sakustok_ci_test
+            DB_USERNAME: sakustok_ci
+            DB_PASSWORD: local_ci_only
+        services:
+            mysql:
+                image: mysql:8.4
+                env:
+                    MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+                    MYSQL_DATABASE: sakustok_ci_test
+                    MYSQL_USER: sakustok_ci
+                    MYSQL_PASSWORD: local_ci_only
+                ports: ['127.0.0.1:3306:3306']
+                options: >-
+                    --health-cmd="mysqladmin ping -h 127.0.0.1"
+                    --health-interval=5s --health-timeout=5s --health-retries=15
+        steps:
+            - uses: actions/checkout@v4
+              with:
+                  persist-credentials: false
+            - uses: shivammathur/setup-php@v2
+              with:
+                  php-version: '8.2'
+                  # pdo_sqlite dibutuhkan WebhookRaceTest::test_refuses_a_different_physical_database_before_pop
+                  extensions: mbstring, pdo_mysql, pdo_sqlite, curl, dom, xml
+                  coverage: none
+                  tools: composer:2.11.4
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: 22
+                  cache: npm
+            - name: Pasang dependensi dan bangun aset frontend
+              run: |
+                  composer install --no-interaction --no-progress --prefer-dist --no-plugins --no-scripts
+                  # public/build dibutuhkan WebhookRaceTest saat merender GET /integrasi
+                  npm ci --ignore-scripts --no-audit
+                  npm run build
+                  printf 'APP_ENV=testing\nAPP_KEY=\n' > .env
+                  php artisan package:discover --no-interaction
+                  php artisan key:generate --no-interaction
+            - name: Tunggu MySQL 8.4 siap dan verifikasi mesin InnoDB
+              run: |
+                  php <<'PHP'
+                  <?php
+                  $dsn = 'mysql:host='.getenv('DB_HOST').';port='.getenv('DB_PORT').';dbname='.getenv('DB_DATABASE').';charset=utf8mb4';
+                  $pdo = null;
+                  for ($i = 0; $i < 30; $i++) {
+                      try {
+                          $pdo = new PDO($dsn, getenv('DB_USERNAME'), getenv('DB_PASSWORD'), [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+                          break;
+                      } catch (PDOException) {
+                          sleep(1);
+                      }
+                  }
+                  if (! $pdo) {
+                      fwrite(STDERR, "MySQL tidak siap.\n");
+                      exit(1);
+                  }
+                  $row = $pdo->query('SELECT VERSION() AS version, @@default_storage_engine AS engine, DATABASE() AS db')->fetch(PDO::FETCH_ASSOC);
+                  echo 'MySQL '.$row['version'].' | engine='.$row['engine'].' | db='.$row['db']."\n";
+                  if (! str_starts_with($row['version'], '8.4.') || $row['engine'] !== 'InnoDB' || $row['db'] !== getenv('DB_DATABASE')) {
+                      fwrite(STDERR, "Versi, engine, atau database tidak sesuai.\n");
+                      exit(1);
+                  }
+                  PHP
+            - name: Verifikasi migrasi maju dan engine tabel InnoDB
+              run: |
+                  php artisan migrate --force --no-interaction
+                  php artisan migrate:status --no-interaction
+                  php <<'PHP'
+                  <?php
+                  $dsn = 'mysql:host='.getenv('DB_HOST').';port='.getenv('DB_PORT').';dbname='.getenv('DB_DATABASE').';charset=utf8mb4';
+                  $pdo = new PDO($dsn, getenv('DB_USERNAME'), getenv('DB_PASSWORD'), [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+                  $rows = $pdo->query("SELECT table_name AS table_name, engine AS engine FROM information_schema.tables WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE' ORDER BY table_name")->fetchAll(PDO::FETCH_ASSOC);
+                  if (! $rows) {
+                      fwrite(STDERR, "Tidak ada tabel hasil migrasi.\n");
+                      exit(1);
+                  }
+                  foreach ($rows as $row) {
+                      if ($row['engine'] !== 'InnoDB') {
+                          fwrite(STDERR, 'Tabel non-InnoDB terdeteksi: '.json_encode($row)."\n");
+                          exit(1);
+                      }
+                  }
+                  echo 'Terverifikasi '.count($rows)." tabel menggunakan InnoDB.\n";
+                  PHP
+            - name: Jalankan WalletRaceTest (serial, MySQL 8.4 InnoDB)
+              run: vendor/bin/phpunit --testdox --fail-on-skipped --fail-on-incomplete --fail-on-warning tests/Feature/WalletRaceTest.php
+            - name: Jalankan TripayRaceTest (serial, MySQL 8.4 InnoDB)
+              run: vendor/bin/phpunit --testdox --fail-on-skipped --fail-on-incomplete --fail-on-warning tests/Feature/TripayRaceTest.php
+            - name: Jalankan SupplierRaceTest (serial, MySQL 8.4 InnoDB)
+              run: vendor/bin/phpunit --testdox --fail-on-skipped --fail-on-incomplete --fail-on-warning tests/Feature/SupplierRaceTest.php
+            - name: Jalankan WebhookRaceTest (serial, MySQL 8.4 InnoDB)
+              run: vendor/bin/phpunit --testdox --fail-on-skipped --fail-on-incomplete --fail-on-warning tests/Feature/WebhookRaceTest.php

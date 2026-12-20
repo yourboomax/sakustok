@@ -22,11 +22,97 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 class H2hTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_unbacked_adjustment_rolls_back_the_audit_record(): void
+    {
+        $this->fund();
+        Balance::query()->update(['amount' => 20001]);
+        $admin = User::factory()->create(['role' => 'admin']);
+        try {
+            app(WalletService::class)->adjust($admin, $this->user, -100, 'Koreksi uji');
+            $this->fail('Koreksi menggunakan saldo yang berbeda dari jurnal.');
+        } catch (H2hException $error) {
+            $this->assertSame(503, $error->http);
+        }
+        $this->assertSame(20001, Balance::sole()->amount);
+        $this->assertDatabaseCount('balance_mutations', 1);
+        $this->assertDatabaseMissing('audit_logs', ['action' => 'balance.adjusted']);
+    }
+
+    public function test_unbacked_cache_cannot_fund_an_order(): void
+    {
+        Balance::create(['user_id' => $this->user->id, 'amount' => 20000]);
+        try {
+            app(TransactionService::class)->create($this->user, $this->input);
+            $this->fail('Saldo tanpa jurnal dibelanjakan.');
+        } catch (H2hException $error) {
+            $this->assertSame(503, $error->http);
+        }
+        $this->assertSame(20000, Balance::sole()->amount);
+        $this->assertDatabaseCount('transactions', 0);
+        $this->assertDatabaseCount('balance_mutations', 0);
+        Queue::assertNothingPushed();
+    }
+
+    public function test_unbacked_credit_cannot_restart_a_missing_cache_at_zero(): void
+    {
+        $this->fund();
+        Balance::query()->delete();
+        try {
+            app(WalletService::class)->creditDeposit($this->user->id, 901, 1000);
+            $this->fail('Saldo lama diabaikan.');
+        } catch (H2hException $error) {
+            $this->assertSame(503, $error->http);
+        }
+        $this->assertDatabaseCount('balances', 0);
+        $this->assertDatabaseCount('balance_mutations', 1);
+    }
+
+    public function test_unbacked_order_cannot_be_sent_after_refund(): void
+    {
+        $this->fund();
+        $order = app(TransactionService::class)->create($this->user, $this->input);
+        app(WalletService::class)->refund($order);
+        app(TransactionProcessor::class)->process($order->id);
+        $this->assertDatabaseCount('transaction_attempts', 0);
+        $this->assertTrue($order->refresh()->needs_review);
+        $this->assertSame('pending', $order->status);
+        $this->assertDatabaseCount('webhook_deliveries', 0);
+    }
+
+    public function test_price_simulation_preserves_catalog_wallet_and_existing_order(): void
+    {
+        $this->fund();
+        $order = app(TransactionService::class)->create($this->user, $this->input);
+        $product = Product::where('sku', 'ML86')->firstOrFail();
+        $snapshot = function () use ($product, $order) {
+            $this->actingAs($this->user)->get('/daftar-harga')->assertOk()
+                ->assertSee(number_format($product->price->price, 0, ',', '.'));
+
+            return [
+                $this->api('products')->assertOk()->json('data'),
+                $this->get('/integrasi/produk.csv')->assertOk()->streamedContent(),
+                DB::table('product_prices')->orderBy('id')->get()->toJson(),
+                $order->fresh()->getAttributes(),
+                Balance::first()->amount, BalanceMutation::count(), Transaction::count(),
+            ];
+        };
+        $before = $snapshot();
+        $this->actingAs(User::factory()->create(['role' => 'admin']))
+            ->post(route('admin.simulation', $product), [
+                'modal' => 10000, 'biaya' => 100, 'minimum' => 0, 'kenaikan' => 500,
+                'unit' => 'rupiah', 'member' => 300, 'reseller' => 100, 'vip' => 50,
+            ])->assertOk()->assertSee('Tidak layak')->assertSee('Rugi')
+            ->assertViewHas('result', fn ($result) => $result['minimum'] === $product->price->min_margin);
+        $this->assertSame($before, $snapshot());
+        Http::assertNothingSent();
+    }
 
     public function test_overdue_unsent_orders_recover_once(): void
     {
@@ -197,7 +283,12 @@ class H2hTest extends TestCase
         $this->fund();
         $this->api('transactions', $this->input)->assertOk();
         $order = Transaction::firstOrFail();
+        $this->assertSame('pending', $order->status);
         app(TransactionProcessor::class)->process($order->id);
+        app(TransactionProcessor::class)->process($order->id);
+        $this->assertSame(1, BalanceMutation::where('type', 'purchase')->count());
+        $this->assertSame(500, Balance::first()->amount);
+        $this->assertEquals(BalanceMutation::sum('amount'), Balance::first()->amount);
         $response = $this->api('transactions/INV-001')->assertJsonPath('data.status', 'success');
         foreach (['seller', 'tele', 'wa', 'cost', 'DEMO-ML86', '@demo'] as $private) {
             $response->assertDontSee($private);
@@ -231,9 +322,63 @@ class H2hTest extends TestCase
         $this->sendCallback($data)->assertOk();
         $this->sendCallback($data)->assertOk();
         $this->assertSame('failed', $order->refresh()->status);
+        $this->assertSame(1, BalanceMutation::where('type', 'purchase')->count());
         $this->assertSame(1, BalanceMutation::where('type', 'refund')->count());
         $this->assertSame(20000, Balance::first()->amount);
         $this->assertEquals(BalanceMutation::sum('amount'), Balance::first()->amount);
+    }
+
+    public function test_seller_selection_ignores_sandbox_for_panel_orders(): void
+    {
+        $this->fund();
+        $product = Product::where('sku', 'ML86')->sole();
+        $seller = $product->sellers()->sole();
+        $seller->update(['priority' => 2]);
+        $product->sellers()->create(['supplier' => 'sandbox', 'buyer_sku_code' => 'WRONG', 'priority' => 1, 'cost' => 17000]);
+        $order = app(TransactionService::class)->create($this->user, $this->input, 'production', 'panel');
+        app(TransactionProcessor::class)->process($order->id);
+        $attempt = $order->attempts()->sole();
+        $this->assertSame($seller->buyer_sku_code, $attempt->request['buyer_sku_code']);
+        $this->assertSame($seller->cost, $attempt->request['max_price']);
+        $this->assertSame('success', $order->refresh()->status);
+        $this->assertSame(500, Balance::sole()->amount);
+    }
+
+    public function test_seller_selection_refunds_once_when_only_sandbox_remains(): void
+    {
+        $this->fund();
+        $product = Product::where('sku', 'ML86')->sole();
+        $order = app(TransactionService::class)->create($this->user, $this->input);
+        $product->sellers()->update(['is_blocked' => true]);
+        $product->sellers()->create(['supplier' => 'sandbox', 'buyer_sku_code' => 'WRONG', 'cost' => 17000]);
+        foreach ([1, 2] as $run) {
+            app(TransactionProcessor::class)->process($order->id);
+        }
+        $this->assertSame('failed', $order->refresh()->status);
+        $this->assertDatabaseCount('transaction_attempts', 0);
+        $this->assertSame([20000, -19500, 19500], BalanceMutation::orderBy('id')->pluck('amount')->all());
+        $this->assertSame(20000, Balance::sole()->amount);
+    }
+
+    public function test_seller_selection_after_deleted_failed_seller(): void
+    {
+        $this->fund();
+        $product = Product::where('sku', 'ML86')->sole();
+        $seller = $product->sellers()->sole();
+        $seller->update(['buyer_sku_code' => 'TEST-FAILED', 'priority' => 1]);
+        $order = app(TransactionService::class)->create($this->user, $this->input);
+        $processor = app(TransactionProcessor::class);
+        $processor->process($order->id);
+        $seller->delete();
+        $this->assertNull($order->attempts()->sole()->supplier_product_id);
+        $product->sellers()->create(['supplier' => 'sandbox', 'buyer_sku_code' => 'WRONG', 'priority' => 1, 'cost' => 17000]);
+        $product->sellers()->create(['buyer_sku_code' => 'OVER', 'priority' => 2, 'cost' => $order->max_cost + 1]);
+        $product->sellers()->create(['buyer_sku_code' => 'BACKUP', 'priority' => 3, 'cost' => $order->max_cost]);
+        $processor->process($order->id);
+        $this->assertSame('success', $order->refresh()->status);
+        $this->assertSame('BACKUP', $order->attempts()->latest('id')->first()->request['buyer_sku_code']);
+        $this->assertSame($order->max_cost, $order->cost);
+        $this->assertSame([20000, -19500], BalanceMutation::orderBy('id')->pluck('amount')->all());
     }
 
     public function test_only_definitive_failure_can_change_seller_within_margin(): void
@@ -273,6 +418,78 @@ class H2hTest extends TestCase
         $this->assertEquals(2, Transaction::where('needs_review', true)->count());
         $this->assertDatabaseCount('balance_mutations', 0);
         Http::assertNothingSent();
+    }
+
+    #[TestWith(['live', false])]
+    #[TestWith(['testing', true])]
+    public function test_production_balance_checks_database_mode_before_wallet_access(string $database, bool $testing): void
+    {
+        config(['h2h.driver' => 'digiflazz', 'h2h.testing' => $testing]);
+        DB::table('settings')->updateOrInsert(['key' => 'trading_mode'], ['value' => $database]);
+        app(WalletService::class)->creditDeposit($this->user->id, 1, 50000);
+        $ledger = fn () => [DB::table('balances')->get()->toJson(), DB::table('balance_mutations')->get()->toJson()];
+        $before = $ledger();
+        $this->api('balance')->assertOk()->assertJsonPath('data.balance', 50000);
+
+        config(['h2h.testing' => ! $testing]);
+        $this->api('products')->assertStatus(503);
+        DB::enableQueryLog();
+        $this->api('balance')->assertStatus(503)->assertJsonPath('code', '99')->assertJsonMissingPath('data');
+        $queries = DB::getQueryLog();
+        DB::disableQueryLog();
+        $this->assertStringNotContainsString('balances', implode(' ', array_column($queries, 'query')));
+        $this->api('transactions/INV-001')->assertStatus(503);
+        $this->api('transactions', $this->input)->assertStatus(503);
+        $this->api('check-id', array_diff_key($this->input, ['ref_id' => true]))->assertStatus(503);
+
+        $this->keys = app(CredentialService::class)->issue($this->user, 'sandbox', [], null);
+        $this->api('balance')->assertOk()->assertJsonPath('data.balance', 1000000);
+        $this->assertSame($database, DB::table('settings')->where('key', 'trading_mode')->value('value'));
+        $this->assertSame($before, $ledger());
+        $this->assertDatabaseCount('transactions', 0);
+        Queue::assertNothingPushed();
+        Http::assertNothingSent();
+    }
+
+    public function test_api_does_not_read_or_replay_an_order_from_another_environment(): void
+    {
+        $this->fund();
+        $order = app(TransactionService::class)->create($this->user, $this->input);
+        DB::table('transactions')->where('id', $order->id)->update(['environment' => 'live']);
+        $this->api('transactions/'.$order->ref_id)->assertNotFound();
+        $this->api('transactions', $this->input)->assertStatus(409);
+        $this->assertDatabaseCount('transactions', 1);
+        DB::table('transactions')->where('id', $order->id)->update(['created_at' => now()->subHour()]);
+        $this->assertSame(0, app(\App\Actions\OperationsMonitor::class)->summary()['stale']);
+    }
+
+    public function test_revocation_preserves_one_delivery_for_an_already_accepted_order(): void
+    {
+        $this->fund();
+        Http::fake();
+        $key = ApiCredential::first();
+        $key->update(['webhook_url' => 'https://1.1.1.1/receive']);
+        $order = app(TransactionService::class)->create($this->user, $this->input);
+        app(TransactionProcessor::class)->process($order->id);
+        $id = DB::table('webhook_deliveries')->sole()->id;
+        $key->update(['revoked_at' => now()]);
+        $service = app(WebhookService::class);
+        $service->deliver($id);
+        $service->deliver($id);
+        Http::assertSentCount(1);
+        $this->assertDatabaseCount('webhook_deliveries', 1);
+        $this->assertDatabaseHas('webhook_deliveries', ['id' => $id, 'outcome' => 'delivered']);
+    }
+
+    public function test_sandbox_finalization_never_queues_external_webhooks(): void
+    {
+        app(CredentialService::class)->issue($this->user, 'sandbox', [], 'https://1.1.1.1/receive');
+        $order = app(TransactionService::class)->create($this->user, [
+            'ref_id' => 'sandbox-only', 'sku' => 'TEST-SUCCESS', 'destination' => '00123',
+        ], 'sandbox');
+        app(TransactionProcessor::class)->process($order->id);
+        $this->assertSame('success', $order->fresh()->status);
+        Queue::assertNotPushed(DispatchMemberWebhook::class);
     }
 
     public function test_signed_webhook_uses_only_public_fields_and_retries(): void

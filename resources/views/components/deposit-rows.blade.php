@@ -11,7 +11,7 @@
             <strong class="tabular-nums md:text-right">Rp{{ number_format($deposit->amount, 0, ',', '.') }}</strong>
             <span class="flex flex-wrap items-center gap-2">
                 <x-member-status :value="$deposit->status" />
-                @if ($deposit->status === 'unpaid' && $deposit->expired_at->isFuture() && str_starts_with((string) $deposit->checkout_url, 'https://tripay.co.id/'))
+                @if (app(\App\Services\Deposits\DepositService::class)->canReopen(auth()->user(), $deposit))
                     <a href="{{ route('deposits.continue', $deposit) }}" class="font-bold text-indigo-700 hover:underline">Bayar</a>
                 @endif
             </span>

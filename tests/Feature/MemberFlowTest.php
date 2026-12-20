@@ -104,6 +104,8 @@ class MemberFlowTest extends TestCase
             ->assertSee(route('deposits.continue', $mine), false)
             ->assertDontSee(route('deposits.continue', $paid), false)
             ->assertDontSee(route('deposits.continue', $late), false)
+            ->assertDontSee(route('deposits.continue', $review), false)
+            ->assertDontSee(route('deposits.continue', $otherMode), false)
             ->assertDontSee(route('deposits.continue', $unsafe), false);
         $this->get(route('deposits.continue', $mine))->assertRedirect('https://tripay.co.id/checkout/ABC');
         foreach ([$paid, $late, $review, $otherMode, $foreign, $unsafe] as $deposit) {
@@ -124,7 +126,7 @@ class MemberFlowTest extends TestCase
         $this->actingAs($user)->get('/beli')->assertOk()->assertSee('Pembelian belum tersedia')
             ->assertDontSee('Mode demo')->assertDontSee('DEMO-ML86');
         $this->get('/deposit')->assertOk()->assertSee('Deposit belum tersedia')->assertDontSee('name="method"', false);
-        $this->get('/dashboard')->assertOk()->assertSee('Belum ada produk')->assertSee('Deposit tersedia setelah gateway pembayaran resmi dikonfigurasi.');
+        $this->get('/dashboard')->assertOk()->assertSee('Belum ada produk')->assertSee('Deposit belum tersedia.')->assertSee('Pembelian belum tersedia.');
         try {
             app(TransactionService::class)->create($user, [
                 'ref_id' => 'LOCAL-FAIL-1', 'sku' => 'ML86', 'destination' => '123456', 'max_price' => 19500,
@@ -160,7 +162,7 @@ class MemberFlowTest extends TestCase
     {
         config(['h2h.tripay.private_key' => 'unit-test-secret']);
         $user = User::factory()->create();
-        $payload = ['merchant_ref' => 'INV-A', 'reference' => 'REF-A', 'payment_method_code' => 'QRIS', 'total_amount' => 51000, 'fee_customer' => 1000, 'amount_received' => 50000, 'is_closed_payment' => 1, 'paid_at' => now()->timestamp, 'status' => 'PAID'];
+        $payload = ['merchant_ref' => 'INV-A', 'reference' => 'REF-A', 'payment_method_code' => 'QRIS', 'total_amount' => 51000, 'fee_merchant' => 0, 'total_fee' => 1000, 'fee_customer' => 1000, 'amount_received' => 50000, 'is_closed_payment' => 1, 'paid_at' => now()->timestamp, 'status' => 'PAID'];
         $deposit = ['user_id' => $user->id, 'merchant_ref' => 'INV-A', 'gateway_ref' => 'REF-A', 'method' => 'QRIS', 'environment' => TradingMode::guard(), 'amount' => 50000, 'fee' => 1000, 'expired_at' => now()->addMinute()];
         Deposit::create($deposit);
         $send = function (array $data, bool $valid = true) {
@@ -168,6 +170,8 @@ class MemberFlowTest extends TestCase
 
             return $this->call('POST', '/api/callbacks/tripay', [], [], [], ['CONTENT_TYPE' => 'application/json', 'HTTP_X_CALLBACK_EVENT' => 'payment_status', 'HTTP_X_CALLBACK_SIGNATURE' => $valid ? hash_hmac('sha256', $body, 'unit-test-secret') : 'invalid'], $body);
         };
+        app(DepositService::class)->expire();
+        $this->assertDatabaseHas('deposits', ['merchant_ref' => 'INV-A', 'status' => 'unpaid']);
         $send($payload, false)->assertForbidden();
         $send([...$payload, 'reference' => 'wrong'])->assertStatus(409);
         $this->assertDatabaseCount('balance_mutations', 0);
@@ -181,9 +185,14 @@ class MemberFlowTest extends TestCase
         $send([...$payload, 'merchant_ref' => 'INV-D', 'reference' => 'REF-D', 'total_amount' => 1000])->assertOk();
         $this->assertDatabaseHas('deposits', ['merchant_ref' => 'INV-D', 'needs_review' => true]);
         $this->travel(2)->minutes();
+        $send([...$payload, 'merchant_ref' => 'INV-D', 'reference' => 'REF-D', 'status' => 'EXPIRED'])->assertOk();
         $send([...$payload, 'merchant_ref' => 'INV-B', 'reference' => 'REF-B'])->assertOk();
         app(DepositService::class)->expire();
         $send([...$payload, 'merchant_ref' => 'INV-C', 'reference' => 'REF-C'])->assertOk();
+        $this->assertDatabaseHas('deposits', ['merchant_ref' => 'INV-A', 'status' => 'paid']);
+        $this->assertDatabaseHas('deposits', ['merchant_ref' => 'INV-D', 'status' => 'expired', 'needs_review' => true]);
+        $this->assertDatabaseHas('balance_mutations', ['type' => 'deposit', 'amount' => 50000, 'balance_after' => 50000]);
+        $this->assertDatabaseHas('balances', ['user_id' => $user->id, 'amount' => 50000]);
         foreach (['INV-B', 'INV-C'] as $ref) {
             $this->assertDatabaseHas('deposits', ['merchant_ref' => $ref, 'status' => 'expired', 'needs_review' => true]);
         }

@@ -59,7 +59,13 @@ class DigiflazzDriver implements SupplierDriver
     {
         $amount = $this->post('cek-saldo', 'depo', ['cmd' => 'deposit'], self::readKey())['deposit'] ?? null;
 
-        return is_int($amount) && $amount >= 0 ? $amount : null;
+        if (! is_int($amount) && ! (is_string($amount) && ctype_digit($amount))) {
+            return null;
+        }
+
+        $parsed = filter_var($amount, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
+
+        return $parsed === false ? null : $parsed;
     }
 
     public function pricelist(): array

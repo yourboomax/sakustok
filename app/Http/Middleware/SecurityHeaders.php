@@ -15,6 +15,20 @@ class SecurityHeaders
         $headers->set('X-Content-Type-Options', 'nosniff');
         $headers->set('X-Frame-Options', 'DENY');
         $headers->set('Referrer-Policy', 'strict-origin-when-cross-origin');
+        // Respons bersesi (login, panel, mutasi) tidak boleh disimpan proxy bersama. LiteSpeed
+        // mengabaikan Cache-Control aplikasi dan menimpanya dengan s-maxage=10, jadi lapisan
+        // proxy harus diberi perintah sendiri.
+        $sensitive = $request->routeIs('private.*', 'admin.*', 'login', 'register', 'password.*', 'two-factor.*', 'verification.*')
+            || $request->user() !== null;
+        if ($request->routeIs('private.*')) {
+            $headers->set('Referrer-Policy', 'no-referrer');
+            $headers->set('X-Robots-Tag', 'noindex, nofollow');
+        }
+        if ($sensitive) {
+            $headers->set('Cache-Control', 'no-store, private');
+            // LiteSpeed membaca header ini sendiri; tanpa itu proxy tetap memberi s-maxage pada respons.
+            $headers->set('X-LiteSpeed-Cache-Control', 'no-cache');
+        }
         $headers->set('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
         $headers->set('Cross-Origin-Opener-Policy', 'same-origin');
         // Alpine mengevaluasi ekspresi lewat Function, jadi 'unsafe-eval' dibutuhkan; skrip inline tetap diblokir.

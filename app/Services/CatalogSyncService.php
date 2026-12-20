@@ -180,7 +180,8 @@ class CatalogSyncService
                             $seller->save();
                         }
                     }
-                    $best = $product->sellers->filter(fn ($s) => $s->is_active && ! $s->is_blocked && $s->cost > 0)
+                    $available = $product->sellers->filter(fn ($s) => $s->supplier !== 'sandbox' && $s->is_active && ! $s->is_blocked && $s->cost > 0);
+                    $best = $available
                         ->sortBy([['priority', 'asc'], ['cost', 'asc'], ['id', 'asc']])->first();
                     if (! $product->locked && $best && $product->price) {
                         $price = $best->cost + max(0, $product->price->min_margin);
@@ -195,8 +196,8 @@ class CatalogSyncService
                             $product->update(['status' => $status]);
                         }
                     }
-                    $ceiling = $product->price ? $product->price->price - $product->price->min_margin : 0;
-                    if ($product->status !== 'active' || ! $product->sellers->contains(fn ($s) => $s->is_active && ! $s->is_blocked && $s->cost > 0 && $s->cost <= $ceiling)) {
+                    $ceiling = $product->price ? $product->price->price - max(0, $product->price->min_margin) : 0;
+                    if ($product->status !== 'active' || ! $available->contains(fn ($s) => $s->cost <= $ceiling)) {
                         $stats['unavailable']++;
                     }
                 }
