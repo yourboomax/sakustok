@@ -27,10 +27,10 @@ class DepositService
 
     public function create(User $user, array $input): ?string
     {
-        if (! $user->hasVerifiedEmail() || $user->isFrozen()) {
+        if (! $user->hasVerifiedEmail() || $user->isFrozen() || ($user->role ?? 'member') !== 'member') {
             throw new H2hException('13', 'Akun belum dapat mengisi saldo.', 403);
         }
-        if (! TradingMode::depositsEnabled()) {
+        if (! TradingMode::depositsEnabled() || (TradingMode::current() === 'live' && ! $this->tripay->configured())) {
             throw new H2hException('99', 'Deposit belum tersedia.', 503);
         }
         $environment = $this->environment();
@@ -44,6 +44,7 @@ class DepositService
             $this->callback([
                 'reference' => $deposit->gateway_ref, 'merchant_ref' => $deposit->merchant_ref,
                 'total_amount' => $deposit->amount, 'fee_customer' => 0, 'amount_received' => $deposit->amount,
+                'fee_merchant' => 0, 'total_fee' => 0, 'is_closed_payment' => 1,
                 'payment_method_code' => $deposit->method, 'status' => 'PAID', 'paid_at' => now()->timestamp,
             ]);
 
@@ -55,9 +56,16 @@ class DepositService
             $deposit->update(['needs_review' => true]);
             throw $error;
         }
-        $deposit->update(['gateway_ref' => $data['reference'], 'fee' => $data['fee_customer'], 'checkout_url' => $data['checkout_url']]);
+        $deposit->fill(['gateway_ref' => $data['reference'], 'fee' => $data['fee_customer'], 'checkout_url' => $data['checkout_url']]);
+        $deposit->invoice_mac = $this->tripay->invoiceMac($deposit);
+        try {
+            $deposit->save();
+        } catch (\Illuminate\Database\UniqueConstraintViolationException) {
+            Deposit::whereKey($deposit->id)->update(['needs_review' => true]);
+            throw new H2hException('99', 'Referensi tagihan perlu diperiksa admin.', 503);
+        }
 
-        return $data['checkout_url'];
+        return $this->checkoutUrl($user, $deposit->refresh());
     }
 
     /**
@@ -66,22 +74,27 @@ class DepositService
      */
     public function checkoutUrl(User $user, Deposit $deposit): string
     {
-        if ($user->isFrozen()) {
+        if ($user->isFrozen() || ! $user->hasVerifiedEmail()) {
             throw new H2hException('13', 'Akun belum dapat mengisi saldo.', 403);
         }
-        if ($deposit->user_id !== $user->id || $deposit->status !== 'unpaid' || $deposit->needs_review
-            || ! $deposit->checkout_url || $deposit->expired_at->lte(now())) {
-            throw new H2hException('23', 'Tagihan ini tidak bisa dibayar lagi. Buat deposit baru.', 409);
+        if (! $this->canReopen($user, $deposit)) {
+            throw new H2hException('23', 'Tagihan tidak dapat dibuka. Periksa riwayat atau hubungi admin.', 409);
         }
         if ($deposit->environment !== TradingMode::guard()) {
             throw new H2hException('23', 'Tagihan ini dibuat di mode lain. Buat deposit baru.', 409);
         }
-        // Jangan pernah mengalihkan ke alamat dari basis data yang bukan halaman pembayaran resmi.
-        if (! str_starts_with($deposit->checkout_url, 'https://tripay.co.id/')) {
-            throw new H2hException('23', 'Tautan pembayaran tidak valid. Buat deposit baru.', 409);
-        }
 
         return $deposit->checkout_url;
+    }
+
+    public function canReopen(User $user, Deposit $deposit): bool
+    {
+        return $deposit->user_id === $user->id && ($user->role ?? 'member') === 'member'
+            && ! $user->isFrozen() && $user->hasVerifiedEmail()
+            && $deposit->status === 'unpaid' && ! $deposit->needs_review && filled($deposit->gateway_ref)
+            && $deposit->expired_at->isFuture() && $deposit->environment === TradingMode::current()
+            && $this->tripay->matchesInvoice($deposit)
+            && str_starts_with((string) $deposit->checkout_url, 'https://tripay.co.id/');
     }
 
     public function callback(array $data): void
@@ -92,6 +105,11 @@ class DepositService
             if (! $deposit || $deposit->environment !== $environment || ! $deposit->gateway_ref
                 || $deposit->gateway_ref !== $data['reference'] || $deposit->merchant_ref !== $data['merchant_ref']) {
                 throw new H2hException('23', 'Referensi deposit tidak sesuai.', 409);
+            }
+            if (($data['is_closed_payment'] ?? null) !== 1) {
+                $deposit->update(['needs_review' => true]);
+
+                return;
             }
             $this->settle($deposit, $data);
         }, 3);
@@ -112,7 +130,7 @@ class DepositService
                 || $user->role !== 'member' || $user->email !== $evidence['customer_email'])) {
                 $problem = 'account';
             }
-            foreach (['user_id', 'merchant_ref', 'gateway_ref', 'amount', 'fee', 'method', 'expired_at'] as $field) {
+            foreach (['user_id', 'merchant_ref', 'gateway_ref', 'amount', 'fee', 'method', 'expired_at', 'invoice_mac', 'checkout_url'] as $field) {
                 if ($row->getRawOriginal($field) !== $snapshot->getRawOriginal($field)) {
                     $problem = 'changed';
                 }
@@ -150,14 +168,22 @@ class DepositService
 
     private function settle(Deposit $deposit, array $data): void
     {
-        if ($data['payment_method_code'] !== $deposit->method || $data['total_amount'] !== $deposit->amount + $deposit->fee
-            || $data['fee_customer'] !== $deposit->fee || $data['status'] === 'REFUND') {
+        $paid = $data['status'] === 'PAID';
+        $time = $data['paid_at'] ?? null;
+        if (! $this->tripay->matchesInvoice($deposit) || $deposit->amount <= 0 || $deposit->fee < 0
+            || $deposit->fee > PHP_INT_MAX - $deposit->amount
+            || $data['payment_method_code'] !== $deposit->method || $data['total_amount'] !== $deposit->amount + $deposit->fee
+            || $data['fee_customer'] !== $deposit->fee || ($data['fee_merchant'] ?? null) !== 0
+            || ($data['total_fee'] ?? null) !== $deposit->fee || $data['amount_received'] !== $deposit->amount
+            || ! in_array($data['status'], ['PAID', 'FAILED', 'EXPIRED'], true)
+            || ($paid && (! is_int($time) || $time < $deposit->created_at->timestamp || $time > now()->timestamp))
+            || (! $paid && $time !== null)) {
             $deposit->update(['needs_review' => true]);
 
             return;
         }
         if ($deposit->status !== 'unpaid') {
-            if (strtolower($data['status']) !== $deposit->status) {
+            if (strtolower($data['status']) !== $deposit->status || ($paid && $deposit->paid_at?->timestamp !== $time)) {
                 $deposit->update(['needs_review' => true]);
             }
 
@@ -170,7 +196,11 @@ class DepositService
         }
         if ($data['status'] === 'PAID') {
             // Biaya harus dibebankan ke pelanggan, bukan mengurangi dana penjamin saldo.
-            if ($data['amount_received'] !== $deposit->amount || $deposit->needs_review) {
+            $user = $deposit->user()->lockForUpdate()->first();
+            if ($deposit->needs_review || $deposit->paid_at || ! $user || ! $user->hasVerifiedEmail()
+                || $user->isFrozen() || $user->role !== 'member'
+                || DB::table('balance_mutations')->where('reference_type', 'deposit')
+                    ->where('reference_id', $deposit->id)->exists()) {
                 $deposit->update(['needs_review' => true]);
 
                 return;

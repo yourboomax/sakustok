@@ -115,7 +115,9 @@ class ServiceReadinessTest extends TestCase
         $this->assertDatabaseHas('reconciliations', ['day' => $day, 'reported' => 0, 'expected' => 0]);
         $this->assertSame('Belum terverifikasi', $service->report()['Deposit']['state']);
         $deposit = $this->invoice($user);
+        $deposit->update(['invoice_mac' => app(\App\Services\Deposits\TripayDriver::class)->invoiceMac($deposit)]);
         app(DepositService::class)->callback([
+            'fee_merchant' => 0, 'total_fee' => 0, 'is_closed_payment' => 1,
             'merchant_ref' => $deposit->merchant_ref, 'reference' => $deposit->gateway_ref,
             'payment_method_code' => 'QRIS', 'total_amount' => 50000, 'fee_customer' => 0,
             'amount_received' => 50000, 'status' => 'PAID', 'paid_at' => now()->timestamp,

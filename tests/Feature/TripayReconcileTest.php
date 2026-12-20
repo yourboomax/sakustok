@@ -34,17 +34,19 @@ class TripayReconcileTest extends TestCase
         $this->row = Deposit::create(['user_id' => $user->id, 'merchant_ref' => 'DEP1', 'gateway_ref' => 'T1',
             'method' => 'QRIS', 'environment' => 'live', 'status' => 'unpaid', 'amount' => 50000,
             'fee' => 500, 'expired_at' => now()->addHour(), 'created_at' => now()->subMinutes(10)]);
+        $this->row->update(['invoice_mac' => app(\App\Services\Deposits\TripayDriver::class)->invoiceMac($this->row)]);
         $this->detail = ['reference' => 'T1', 'merchant_ref' => 'DEP1', 'payment_method' => 'QRIS',
             'amount' => 50500, 'fee_customer' => 500, 'fee_merchant' => 0, 'total_fee' => 500,
             'amount_received' => 50000, 'status' => 'PAID', 'paid_at' => (string) now()->timestamp,
             'expired_time' => now()->addHour()->timestamp, 'customer_email' => $user->email];
     }
 
-    private function sendCallback(string $status = 'PAID'): void
+    private function sendCallback(string $status = 'PAID', array $changes = []): void
     {
         $body = json_encode(['reference' => 'T1', 'merchant_ref' => 'DEP1', 'payment_method_code' => 'QRIS',
             'total_amount' => 50500, 'fee_customer' => 500, 'amount_received' => 50000,
-            'status' => $status, 'paid_at' => $status === 'PAID' ? now()->timestamp : null, 'is_closed_payment' => 1]);
+            'fee_merchant' => 0, 'total_fee' => 500,
+            'status' => $status, 'paid_at' => $status === 'PAID' ? now()->timestamp : null, 'is_closed_payment' => 1, ...$changes]);
         $this->call('POST', '/api/callbacks/tripay', [], [], [], ['CONTENT_TYPE' => 'application/json',
             'HTTP_X_CALLBACK_EVENT' => 'payment_status',
             'HTTP_X_CALLBACK_SIGNATURE' => hash_hmac('sha256', $body, 'fake-secret')], $body)->assertOk();
@@ -74,6 +76,193 @@ class TripayReconcileTest extends TestCase
         Http::assertSent(fn ($request) => $request->method() === 'GET'
             && $request->url() === 'https://tripay.co.id/api/transaction/detail?reference=T1'
             && $request->hasHeader('Authorization', 'Bearer fake'));
+    }
+
+    public static function contradictions(): array
+    {
+        return [[['fee_merchant' => 10]], [['total_fee' => 1]], [['paid_at' => 1]], [['payment_method_code' => ' QRIS ']]];
+    }
+
+    #[DataProvider('contradictions')]
+    public function test_signed_contradiction_is_held(array $changes): void
+    {
+        $this->sendCallback('PAID', $changes);
+        $this->outcome('unpaid', true);
+    }
+
+    public function test_future_payment_is_not_money(): void
+    {
+        $this->sendCallback('PAID', ['paid_at' => now()->addMinute()->timestamp]);
+        $this->outcome('unpaid', true);
+    }
+
+    public function test_changed_merchant_cannot_settle_or_reopen(): void
+    {
+        config(['h2h.tripay.merchant' => 'another']);
+        $this->assertFalse(app(\App\Services\Deposits\DepositService::class)->canReopen($this->row->user, $this->row));
+        $this->sendCallback();
+        $this->outcome('unpaid', true);
+    }
+
+    public function test_missing_local_proof_stops_before_http_even_in_preview(): void
+    {
+        $this->row->update(['invoice_mac' => null]);
+        $this->artisan('tripay:reconcile --dry-run')->expectsOutputToContain('review-invoice')->assertSuccessful();
+        $this->outcome('unpaid');
+        $this->artisan('tripay:reconcile')->assertSuccessful();
+        $this->outcome('unpaid', true);
+        Http::assertNothingSent();
+    }
+
+    public function test_conflicting_paid_time_preserves_final_credit(): void
+    {
+        $this->sendCallback();
+        $this->sendCallback('PAID', ['paid_at' => now()->subMinute()->timestamp]);
+        $this->outcome('paid', true);
+        $this->assertSame(now()->timestamp, $this->row->paid_at->timestamp);
+    }
+
+    public function test_review_requires_admin_and_audits_without_credit(): void
+    {
+        $url = route('admin.deposits.update', $this->row);
+        $flag = ['action' => 'flag', 'reason' => 'Periksa tagihan ini'];
+        $this->actingAs($this->row->user)->post($url, $flag)->assertForbidden();
+        $admin = User::factory()->create(['role' => 'admin']);
+        $this->actingAs($admin)->post($url, $flag)->assertRedirect()->assertSessionHasNoErrors();
+        $this->outcome('unpaid', true);
+        $this->assertDatabaseHas('audit_logs', ['subject_id' => $this->row->id, 'actor_id' => $admin->id, 'action' => 'deposit.flag']);
+        $resolve = ['action' => 'resolve', 'reason' => 'Bukti diperiksa admin'];
+        $this->post($url, $resolve)->assertSessionHasErrors('h2h');
+        $this->sendCallback();
+        $this->outcome('unpaid', true);
+        $this->travel(61)->minutes();
+        app(\App\Services\Deposits\DepositService::class)->expire();
+        $this->post($url, $resolve)->assertRedirect()->assertSessionHasNoErrors();
+        $this->outcome('expired');
+        $this->assertDatabaseHas('audit_logs', ['subject_id' => $this->row->id, 'actor_id' => $admin->id, 'action' => 'deposit.resolve']);
+    }
+
+    public function test_exact_expiry_during_lookup_is_never_credited(): void
+    {
+        Http::fake(function () {
+            $this->travelTo($this->row->expired_at);
+
+            return Http::response(['success' => true, 'data' => $this->detail]);
+        });
+        $this->artisan('tripay:reconcile')->assertSuccessful();
+        $this->outcome('expired', true);
+    }
+
+    public function test_frozen_account_blocks_even_signed_payment(): void
+    {
+        $this->row->user()->update(['status' => 'frozen']);
+        $this->sendCallback();
+        $this->outcome('unpaid', true);
+    }
+
+    public function test_duplicate_gateway_reference_keeps_original_ownership(): void
+    {
+        Http::fake(function ($request) {
+            return Http::response(['success' => true, 'data' => [
+                ...$this->detail, 'merchant_ref' => $request['merchant_ref'], 'status' => 'UNPAID',
+                'paid_at' => null, 'checkout_url' => 'https://tripay.co.id/checkout/T1',
+            ]]);
+        });
+        try {
+            app(\App\Services\Deposits\DepositService::class)->create($this->row->user, ['amount' => 50000, 'method' => 'QRIS']);
+            $this->fail('Duplicate accepted');
+        } catch (\App\Services\H2hException $error) {
+            $this->assertStringNotContainsString('T1', $error->getMessage());
+        }
+        $this->assertDatabaseHas('deposits', ['gateway_ref' => null, 'needs_review' => true]);
+        $this->outcome('unpaid');
+    }
+
+    public function test_changed_owner_cannot_receive_signed_credit(): void
+    {
+        $this->row->update(['user_id' => User::factory()->create()->id]);
+        $this->sendCallback();
+        $this->outcome('unpaid', true);
+    }
+
+    public function test_create_and_reopen_one_invoice_then_settle(): void
+    {
+        Http::fake(function ($request) {
+            return Http::response(['success' => true, 'data' => [
+                ...$this->detail, 'merchant_ref' => $request['merchant_ref'], 'reference' => 'T2',
+                'status' => 'UNPAID', 'paid_at' => null, 'checkout_url' => 'https://tripay.co.id/checkout/T2',
+            ]]);
+        });
+        $service = app(\App\Services\Deposits\DepositService::class);
+        $user = $this->row->user;
+        $url = $service->create($user, ['amount' => 50000, 'method' => 'QRIS']);
+        $this->row = Deposit::where('gateway_ref', 'T2')->firstOrFail();
+        $this->assertSame($url, $service->checkoutUrl($user, $this->row));
+        Http::assertSentCount(1);
+        Http::assertSent(fn ($request) => $request->method() === 'POST'
+            && $request->url() === 'https://tripay.co.id/api/transaction/create'
+            && $request['signature'] === hash_hmac('sha256', 'test'.$this->row->merchant_ref.'50000', 'fake-secret'));
+        $this->sendCallback('PAID', ['merchant_ref' => $this->row->merchant_ref, 'reference' => 'T2']);
+        $this->outcome('paid');
+    }
+
+    public function test_creation_timeout_quarantines_without_another_request(): void
+    {
+        Http::fake(['*' => Http::failedConnection()]);
+        try {
+            app(\App\Services\Deposits\DepositService::class)->create($this->row->user, ['amount' => 50000, 'method' => 'QRIS']);
+            $this->fail('Timeout accepted');
+        } catch (\App\Services\H2hException $error) {
+            $this->assertStringNotContainsString('fake-secret', $error->getMessage());
+            $this->assertDatabaseHas('deposits', ['gateway_ref' => null, 'needs_review' => true, 'checkout_url' => null]);
+        }
+        $this->assertDatabaseCount('deposits', 2);
+        $this->outcome('unpaid');
+    }
+
+    public function test_failed_wallet_rolls_back_status_and_counters(): void
+    {
+        Http::fake(['*' => Http::response(['success' => true, 'data' => $this->detail])]);
+        $this->mock(WalletService::class)->shouldReceive('creditDeposit')->once()->andThrow(new \RuntimeException('rollback'));
+        try {
+            app(\App\Services\Deposits\DepositService::class)->reconcile($this->row->refresh(), app(\App\Services\Deposits\TripayDetail::class), false);
+            $this->fail('Missing rollback');
+        } catch (\RuntimeException $error) {
+            $this->assertSame('rollback', $error->getMessage());
+        }
+        $this->assertSame('unpaid', $this->row->refresh()->status);
+        $this->assertNull($this->row->checked_at);
+        $this->assertDatabaseCount('balance_mutations', 0);
+        $this->assertDatabaseCount('balances', 0);
+    }
+
+    public function test_two_readers_of_same_snapshot_cannot_double_credit(): void
+    {
+        $service = app(\App\Services\Deposits\DepositService::class);
+        $driver = app(\App\Services\Deposits\TripayDetail::class);
+        $snapshot = $this->row->refresh();
+        Http::fake(['*' => Http::response(['success' => true, 'data' => $this->detail])]);
+        $this->assertSame('paid', $service->reconcile($snapshot, $driver, false));
+        $this->assertSame('skipped', $service->reconcile($snapshot, $driver, false));
+        $this->outcome('paid');
+    }
+
+    public function test_create_rejects_inconsistent_invoice(): void
+    {
+        Http::fake(function ($request) {
+            return Http::response(['success' => true, 'data' => [
+                ...$this->detail, 'merchant_ref' => $request['merchant_ref'], 'reference' => 'T2',
+                'payment_method' => 'BRIVA', 'status' => 'UNPAID', 'paid_at' => null,
+                'checkout_url' => 'https://tripay.co.id/checkout/T2',
+            ]]);
+        });
+        try {
+            app(\App\Services\Deposits\DepositService::class)->create($this->row->user, ['amount' => 50000, 'method' => 'QRIS']);
+            $this->fail('Wrong channel accepted');
+        } catch (\App\Services\H2hException) {
+            $this->assertDatabaseHas('deposits', ['gateway_ref' => null, 'needs_review' => true]);
+        }
+        $this->outcome('unpaid');
     }
 
     public static function cases(): array

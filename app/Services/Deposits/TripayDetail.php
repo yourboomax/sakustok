@@ -10,20 +10,17 @@ use Illuminate\Support\Facades\Http;
 
 class TripayDetail
 {
+    public function __construct(private TripayDriver $tripay) {}
+
     public function enabled(): bool
     {
         if (config('h2h.tripay.reconcile') !== true || config('h2h.driver') !== 'digiflazz'
             || ! TradingMode::depositsEnabled()) {
             return false;
         }
-        foreach (['merchant', 'key', 'private_key'] as $field) {
-            $value = config("h2h.tripay.$field");
-            if (! is_string($value) || preg_match('/\s/', $value)) {
-                return false;
-            }
-        }
 
-        return DB::table('settings')->where('key', 'trading_mode')->value('value') === 'live';
+        return $this->tripay->configured()
+            && DB::table('settings')->where('key', 'trading_mode')->value('value') === 'live';
     }
 
     /** Return normalized callback evidence or a safe diagnostic code. */
@@ -31,6 +28,9 @@ class TripayDetail
     {
         if (! $this->enabled() || $deposit->environment !== 'live' || ! filled($deposit->gateway_ref)) {
             return 'configuration';
+        }
+        if (! $this->tripay->matchesInvoice($deposit)) {
+            return 'invoice';
         }
         try {
             $response = Http::withoutRedirecting()->withToken(config('h2h.tripay.key'))
@@ -76,6 +76,7 @@ class TripayDetail
             'reference' => $d['reference'], 'merchant_ref' => $d['merchant_ref'],
             'payment_method_code' => $d['payment_method'], 'total_amount' => $d['amount'],
             'fee_customer' => $d['fee_customer'], 'amount_received' => $d['amount_received'],
+            'fee_merchant' => $d['fee_merchant'], 'total_fee' => $d['total_fee'],
             'status' => $d['status'], 'paid_at' => $paid, 'customer_email' => $d['customer_email'],
         ];
     }

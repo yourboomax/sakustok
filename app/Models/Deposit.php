@@ -8,6 +8,8 @@ class Deposit extends Model
 {
     protected $guarded = ['id'];
 
+    protected $hidden = ['invoice_mac'];
+
     public function user()
     {
         return $this->belongsTo(User::class);
