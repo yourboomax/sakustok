@@ -98,10 +98,13 @@ class ResellerTest extends TestCase
         $this->assertDatabaseCount('transactions', 2);
         Queue::assertPushed(ProcessTransaction::class, 1);
         $this->get('/riwayat/'.Transaction::latest('id')->first()->id.'/beli-lagi')->assertNotFound();
+        $sandbox = $order->replicate();
+        $sandbox->fill(['mode' => 'sandbox', 'ref_id' => 'DEMO-REVIEW', 'trx_id' => 'SKS'.\Illuminate\Support\Str::ulid()])->save();
+        $this->get('/riwayat/'.$sandbox->id.'/beli-lagi')->assertNotFound()->assertDontSee('001234');
+
         $order->product->update(['status' => 'inactive']);
         $this->get($url)->assertSee('Produk tidak tersedia')->assertDontSee('001234');
         $this->post('/order', ['ref_id' => 'WEB-OFF'] + $input);
         $this->assertDatabaseCount('balance_mutations', 2);
     }
 }
-

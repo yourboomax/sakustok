@@ -7,7 +7,7 @@
         <section class="member-card space-y-4">
             <div class="flex flex-wrap gap-4 text-sm font-semibold text-indigo-700">
                 <a class="inline-flex min-h-11 items-center rounded-xl bg-indigo-50 px-4" href="{{ route('prices.index', ['favorit' => 1]) }}">Favorit saya</a>
-                <a class="inline-flex min-h-11 items-center underline" href="{{ route('prices.index') }}">Semua produk &amp; atur ulang filter</a>
+                <a class="inline-flex min-h-11 items-center underline" href="{{ route('prices.index') }}">Atur ulang filter</a>
             </div>
             @if (request()->boolean('favorit'))<h2 class="font-bold">Favorit saya</h2>@endif
             <nav aria-label="Kategori" class="flex flex-wrap gap-x-1 border-b border-slate-200">
