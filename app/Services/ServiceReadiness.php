@@ -40,6 +40,9 @@ class ServiceReadiness
     {
         $name = 'Antrean '.$queue;
         $action = 'Periksa worker dan log kegagalan sebelum mencoba ulang.';
+        if (in_array(config('queue.default'), ['sync', 'null'], true)) {
+            return $this->check($name, false, 'Worker asinkron tidak digunakan.', $action);
+        }
         if (DB::table('failed_jobs')->where('queue', $queue)->where('failed_at', '>=', now()->subDay())->exists()) {
             return $this->check($name, false, 'Ada pekerjaan gagal dalam 24 jam.', $action);
         }
@@ -102,7 +105,13 @@ class ServiceReadiness
         $common = [
             $this->recent('Pemeriksaan mutasi', DB::table('settings')->where('key', 'monitor_last_scan')->value('value'), 10, 'Periksa jadwal h2h:monitor dan hasil pemindaian.'),
             $this->check('Saldo dan refund', ! $wallet, $wallet ? 'Ada indikasi selisih yang belum ditutup.' : 'Tidak ada peringatan terbuka.', 'Periksa bukti di Anti-fraud dan mutasi terkait.'),
-            $this->check('Pengaman Digiflazz', $live, $live ? 'Parameter produksi lengkap.' : (TradingMode::current() !== 'live' ? 'Mode produksi tidak aktif.' : 'Identitas, kunci API atau kunci callback belum lengkap.'), 'Verifikasi mode dan konfigurasi di server.'),
+            $this->check('Pengaman Digiflazz', $live, match (true) {
+                TradingMode::current() !== 'live' => 'Mode produksi tidak aktif.',
+                blank(config('h2h.username')) => 'Identitas pemasok belum diatur.',
+                blank(config('h2h.key')) => 'Kunci API belum diatur.',
+                ! $live => 'Kunci callback belum diatur.',
+                default => 'Parameter produksi lengkap.',
+            }, 'Verifikasi mode dan konfigurasi di server.'),
             $this->check('Mode basis data', $mode === null ? null : $mode === 'live', match ($mode) {
                 null => 'Mode belum tercatat.', 'live' => 'Basis data produksi.', default => 'Basis data bukan untuk transaksi nyata.',
             }, 'Konfirmasi basis data yang dipakai. Jangan ubah penanda mode.'),
@@ -128,10 +137,22 @@ class ServiceReadiness
             ]),
             'Deposit' => $this->group([
                 ...$common,
-                $this->check('Pengaman TriPay', $gateway, $gateway ? 'Parameter produksi lengkap.' : (! $live ? 'Pengaman pembelian belum terpenuhi.' : (config('h2h.tripay.live') !== true ? 'Mode pembayaran produksi belum aktif.' : 'Identitas atau kunci pembayaran belum lengkap.')), 'Verifikasi pengaman pembelian, mode dan kunci pembayaran.'),
+                $this->check('Pengaman TriPay', $gateway, match (true) {
+                    ! $live => 'Pengaman pembelian belum terpenuhi.',
+                    config('h2h.tripay.live') !== true => 'Mode pembayaran produksi belum aktif.',
+                    blank(config('h2h.tripay.merchant')) => 'Identitas merchant belum diatur.',
+                    blank(config('h2h.tripay.key')) => 'Kunci API belum diatur.',
+                    ! $gateway => 'Kunci privat belum diatur.',
+                    default => 'Parameter produksi lengkap.',
+                }, 'Verifikasi pengaman pembelian, mode dan kunci pembayaran.'),
                 $this->recent('TriPay · pembayaran terverifikasi', $deposits->where('status', 'paid')->where('needs_review', false)->max('paid_at'), 1440, 'Periksa callback pembayaran dan riwayat deposit.'),
                 $this->recent('Jadwal kedaluwarsa', cache('operations.expire'), 10, 'Periksa cron dan tugas h2h:expire.'),
-                $this->check('Status tagihan', ! $review && ! $expired, ($review ? 'Ada deposit perlu ditinjau. ' : '').($expired ? 'Ada tagihan melewati tenggat.' : ($review ? '' : 'Tidak ada pengecualian.')), 'Cocokkan tagihan dengan laporan gateway tanpa mengkredit ulang.'),
+                $this->check('Status tagihan', ! $review && ! $expired, match (true) {
+                    $review && $expired => 'Ada deposit perlu ditinjau dan tagihan melewati tenggat.',
+                    $review => 'Ada deposit perlu ditinjau.',
+                    $expired => 'Ada tagihan melewati tenggat.',
+                    default => 'Tidak ada pengecualian.',
+                }, 'Cocokkan tagihan dengan laporan gateway tanpa mengkredit ulang.'),
             ]),
         ];
     }

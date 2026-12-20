@@ -90,6 +90,9 @@ class ServiceReadinessTest extends TestCase
         }
         $this->assertSame('Siap', $service->report()['Pembelian']['state']);
         $this->assertSame('Terhambat', $service->report()['Deposit']['state']);
+        config(['queue.default' => 'sync']);
+        $this->assertSame('Terhambat', $service->report()['Pembelian']['state']);
+        config(['queue.default' => 'database']);
         DB::table('catalog_syncs')->update(['updated_at' => now()->subHours(2)]);
         $this->assertSame('Belum terverifikasi', $service->report()['Pembelian']['state']);
         $mapping->update(['is_blocked' => true]);
