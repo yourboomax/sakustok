@@ -85,16 +85,21 @@ class MemberOrderTrackingTest extends TestCase
     {
         $order = $this->order();
         $order = Transaction::findOrFail($order->id);
-        $order->update(['status' => 'pending']);
+        $order->update(['status' => 'pending', 'sn' => null]);
         $this->assertSame('pending', $order->refresh()->status);
         $html = $this->actingAs($this->user)->get('/riwayat')->assertOk()->getContent();
         $this->assertStringContainsString('data-order="'.$order->id.'"', $html);
         $this->assertStringContainsString('x-data="orderStatus"', $html);
+        $this->assertStringContainsString('data-serial hidden', $html);
+        $this->assertStringContainsString('data-repeat hidden', $html);
+        $this->assertStringContainsString(route('orders.repeat', $order->id).'#nominal', $html);
         $this->assertStringContainsString('/riwayat/'.$order->id, $html);
 
         // Tanpa pesanan pending, polling tidak dipasang.
         $order->update(['status' => 'failed']);
-        $this->assertStringNotContainsString('x-data="orderStatus"', $this->actingAs($this->user)->get('/riwayat')->getContent());
+        $failed = $this->actingAs($this->user)->get('/riwayat')->getContent();
+        $this->assertStringNotContainsString('x-data="orderStatus"', $failed);
+        $this->assertStringNotContainsString('Beli lagi', $failed);
     }
 
     public function test_resend_requeues_only_own_undelivered_webhook(): void

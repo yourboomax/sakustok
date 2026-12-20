@@ -66,8 +66,18 @@ Alpine.data('orderStatus', () => ({
                 const row = rows.find((item) => item.dataset.order === String(order.id));
                 if (!row) continue;
                 const cell = row.querySelector('[data-status]');
+                if (order.status === 'pending') {
+                    pending = true;
+                    continue;
+                }
                 if (cell) cell.textContent = order.label;
-                if (order.status === 'pending') pending = true;
+                delete row.dataset.order;
+                const serial = row.querySelector('[data-serial]');
+                serial.textContent = order.sn ? `SN: ${order.sn}` : '';
+                serial.hidden = !order.sn;
+                const repeat = row.querySelector('[data-repeat]');
+                if (order.status === 'success') repeat.hidden = false;
+                else repeat.remove();
             }
             if (!pending) return;
         } catch {
