@@ -28,7 +28,12 @@
                         <div class="min-w-0 break-words"><a class="font-semibold hover:underline" href="{{ route('orders.show', $order) }}">{{ $order->product?->name ?? $order->sku }}</a><p class="break-all font-mono text-xs text-slate-600">{{ $order->ref_id }}</p></div>
                         <div class="min-w-0 break-all">{{ $order->destination }}{{ $order->zone ? ' ('.$order->zone.')' : '' }}@if ($order->sn)<p class="text-xs text-slate-600">SN: {{ $order->sn }}</p>@endif</div>
                         <strong class="tabular-nums md:text-right">Rp{{ number_format($order->price, 0, ',', '.') }}</strong>
-                        <span data-status><x-member-status :value="$order->status" /></span>
+                        <div>
+                            <span data-status><x-member-status :value="$order->status" /></span>
+                            @if ($order->status === 'success')
+                                <a class="flex min-h-11 items-center font-semibold text-indigo-700 underline" href="{{ route('orders.repeat', $order->id) }}#nominal">Beli lagi</a>
+                            @endif
+                        </div>
                     </article>
                 @empty
                     <p class="py-4 text-slate-600">Belum ada transaksi yang cocok.</p>
