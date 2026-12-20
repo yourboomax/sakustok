@@ -11,7 +11,9 @@ Baca `AGENTS.md` dan `docs/PRD.md` sebelum mulai. Bagian 5 PRD (aturan bisnis kr
 5. Buka Pull Request ke `main`. Tim `SakuStok Developers` otomatis diminta review.
 6. Merge setelah CI hijau dan minimal satu rekan menyetujui. Repo memakai squash merge, dan branch otomatis terhapus setelah merge.
 
-Jangan push langsung ke `main`. Paket GitHub Free belum bisa mengunci `main` untuk repo privat, jadi aturan ini dijaga bersama.
+Jangan push langsung ke `main`. Branch `main` dilindungi: perubahan hanya lewat Pull Request, wajib satu persetujuan rekan, dan CI (`Laravel 12, PHP 8.2 dan frontend` serta `Laravel 12, PHP 8.4 dan frontend`) harus hijau. Admin organisasi tetap bisa mendorong perubahan darurat.
+
+Repo ini publik, tetapi kredensial produksi tidak pernah masuk ke repo. Semua rahasia hanya di `.env` server atau pengelola sandi tim.
 
 ## Menjalankan lokal
 
