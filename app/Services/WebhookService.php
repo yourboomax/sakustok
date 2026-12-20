@@ -131,8 +131,42 @@ class WebhookService
         }, 3);
     }
 
-    public function recoverStopped(int $id, string $token, bool $retryUnknown, bool $received): bool
+    /**
+     * Kirim ulang manual satu percobaan webhook milik user. Percobaan yang masih diklaim
+     * pengirim hidup tidak pernah diubah; hanya baris berjadwal atau yang klaimnya tertinggal
+     * (proses mati) yang dipulihkan lalu diantrekan ulang.
+     */
+    public function resend(int $id, int $userId): bool
     {
+        return DB::transaction(function () use ($id, $userId) {
+            $delivery = DB::table('webhook_deliveries')->join('transactions', 'transactions.id', '=', 'webhook_deliveries.transaction_id')
+                ->where('webhook_deliveries.id', $id)->where('transactions.user_id', $userId)
+                ->lockForUpdate()->first(['webhook_deliveries.*']);
+            if (! $delivery || $delivery->delivered_at !== null
+                || ($delivery->http_status >= 200 && $delivery->http_status < 300)) {
+                return false;
+            }
+            if ($delivery->claim_token !== null) {
+                // Klaim tertinggal tanpa POST: lepaskan. Klaim dengan POST sudah mulai: jangan kirim ulang otomatis.
+                if ($delivery->post_started_at !== null) {
+                    return false;
+                }
+                DB::table('webhook_deliveries')->where('id', $id)->where('claim_token', $delivery->claim_token)
+                    ->update(['claim_token' => null, 'updated_at' => now()]);
+            }
+            DB::table('webhook_deliveries')->where('id', $id)->whereNull('claim_token')
+                ->update(['next_retry_at' => now(), 'outcome' => null, 'updated_at' => now()]);
+            DispatchMemberWebhook::dispatch($id)->onQueue('webhooks');
+            DB::table('audit_logs')->insert([
+                'action' => 'webhook.manual_resend', 'subject_type' => 'webhook_delivery', 'subject_id' => $id,
+                'after' => json_encode(['user_id' => $userId], JSON_THROW_ON_ERROR), 'created_at' => now(),
+            ]);
+
+            return true;
+        }, 3);
+    }
+
+    public function recoverStopped(int $id, string $token, bool $retryUnknown, bool $received): bool    {
         return DB::transaction(function () use ($id, $token, $retryUnknown, $received) {
             $row = DB::table('webhook_deliveries')->where('id', $id)->where('claim_token', $token)->whereNotNull('next_retry_at');
             $delivery = $row->lockForUpdate()->first();

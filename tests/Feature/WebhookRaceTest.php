@@ -182,8 +182,9 @@ class WebhookRaceTest extends RaceTestCase
             $this->assertDatabaseHas('webhook_deliveries', ['outcome' => 'confirmed', 'http_status' => null]);
             $confirmed = DB::table('webhook_deliveries')->sole();
             $this->assertNotNull($confirmed->delivered_at);
+            $wib = \Illuminate\Support\Carbon::parse($confirmed->delivered_at)->timezone('Asia/Jakarta')->format('d M Y, H:i').' WIB';
             $this->actingAs(User::sole())->get('/integrasi')->assertOk()
-                ->assertSeeText('WEB-1')->assertSeeText('Penerimaan dikonfirmasi pada '.$confirmed->delivered_at.' UTC')
+                ->assertSeeText('WEB-1')->assertSeeText('Penerimaan dikonfirmasi pada '.$wib)
                 ->assertDontSeeText('Menunggu');
             $this->assertNull($this->race->popWebhook());
 
