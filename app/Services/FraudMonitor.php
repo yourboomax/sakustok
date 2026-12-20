@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\User;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
@@ -44,32 +45,42 @@ class FraudMonitor
                 'api' => [DB::table('api_logs')->where('created_at', '>=', $since)->whereNotNull('ip')->whereIn('status_code', [401, 403]), 10],
             ];
             foreach ($sources as $rule => [$query, $limit]) {
+                $signals = [];
                 foreach ($query->selectRaw('ip, COUNT(*) AS hits, MAX(id) AS last_id')->groupBy('ip')->havingRaw('COUNT(*) >= ?', [$limit])->get() as $row) {
-                    $this->signal($rule, $row->ip, $rule === 'api' ? 'api' : 'security', $row->last_id,
-                        $row->hits.' kejadian dalam 5 menit', ['jumlah' => $row->hits, 'menit' => 5],
-                        ip: $row->ip);
-                    $found++;
+                    $signals[$row->ip] = [
+                        'subject_id' => (int) $row->last_id, 'summary' => $row->hits.' kejadian dalam 5 menit',
+                        'evidence' => ['jumlah' => $row->hits, 'menit' => 5],
+                        'subject_type' => $rule === 'api' ? 'api' : 'security', 'user_id' => null, 'ip' => $row->ip,
+                    ];
                 }
+                $found += $this->signalMany($rule, $signals);
             }
 
             $orders = DB::table('transactions')->where('mode', 'production')->where('environment', TradingMode::current());
             $bursts = (clone $orders)->where('created_at', '>=', $since)->groupBy('user_id')
                 ->selectRaw('user_id, COUNT(*) AS hits, MAX(id) AS last_id')->havingRaw('COUNT(*) >= 10')->get();
+            $signals = [];
             foreach ($bursts as $row) {
-                $this->signal('velocity', (string) $row->user_id, 'transaction', $row->last_id,
-                    $row->hits.' pesanan dalam 5 menit', ['pesanan' => $row->hits, 'menit' => 5], $row->user_id);
-                $found++;
+                $signals[(string) $row->user_id] = [
+                    'subject_id' => (int) $row->last_id, 'summary' => $row->hits.' pesanan dalam 5 menit',
+                    'evidence' => ['pesanan' => $row->hits, 'menit' => 5], 'subject_type' => 'transaction',
+                    'user_id' => (int) $row->user_id, 'ip' => null,
+                ];
             }
+            $found += $this->signalMany('velocity', $signals);
             $shared = (clone $orders)->where('created_at', '>=', $now->copy()->subMinutes(15))->groupBy('sku', 'destination', 'zone')
                 ->selectRaw('sku, destination, zone, COUNT(DISTINCT user_id) AS members, MAX(id) AS last_id')
                 ->havingRaw('COUNT(DISTINCT user_id) >= 3')->get();
+            $signals = [];
             foreach ($shared as $row) {
                 $scope = hash_hmac('sha256', json_encode([$row->sku, $row->destination, $row->zone]), config('app.key'));
-                $this->signal('destination', $scope, 'transaction', $row->last_id, $row->members.' akun untuk satu tujuan', [
-                    'sku' => $row->sku, 'akun' => $row->members, 'menit' => 15, 'akhir_tujuan' => '***'.substr($row->destination, -2),
-                ]);
-                $found++;
+                $signals[$scope] = [
+                    'subject_id' => (int) $row->last_id, 'summary' => $row->members.' akun untuk satu tujuan',
+                    'evidence' => ['sku' => $row->sku, 'akun' => $row->members, 'menit' => 15, 'akhir_tujuan' => '***'.substr($row->destination, -2)],
+                    'subject_type' => 'transaction', 'user_id' => null, 'ip' => null,
+                ];
             }
+            $found += $this->signalMany('destination', $signals);
             $missingRefunds = (clone $orders)->where('status', 'failed')
                 ->whereExists(fn ($q) => $q->from('balance_mutations as debit')->where('debit.reference_type', 'transaction')
                     ->where('debit.type', 'purchase')->whereColumn('debit.reference_id', 'transactions.id')
@@ -77,28 +88,34 @@ class FraudMonitor
                 ->whereNotExists(fn ($q) => $q->from('balance_mutations as credit')->where('credit.reference_type', 'transaction')
                     ->where('credit.type', 'refund')->whereColumn('credit.reference_id', 'transactions.id')
                     ->whereColumn('credit.user_id', 'transactions.user_id')->whereColumn('credit.amount', 'transactions.price'));
-            foreach ($missingRefunds->select('id', 'price', 'user_id')->lazyById() as $row) {
-                $this->signal('refund', (string) $row->id, 'transaction', $row->id, 'Periksa refund transaksi #'.$row->id,
-                    ['rupiah' => (int) $row->price], $row->user_id);
-                $found++;
+            foreach ($this->batched($missingRefunds->select('id', 'price', 'user_id')) as $rows) {
+                $found += $this->signalMany('refund', $rows->mapWithKeys(fn ($row) => [(string) $row->id => [
+                    'subject_id' => (int) $row->id, 'summary' => 'Periksa refund transaksi #'.$row->id,
+                    'evidence' => ['rupiah' => (int) $row->price], 'subject_type' => 'transaction',
+                    'user_id' => (int) $row->user_id, 'ip' => null,
+                ]])->all());
             }
             $deposits = DB::table('deposits')->where('needs_review', true)->where('environment', TradingMode::current());
-            foreach ($deposits->select('id', 'user_id', 'status', 'amount', 'updated_at')->lazyById() as $row) {
-                $this->signal('deposit', (string) $row->id, 'deposit', $row->id, 'Periksa pembayaran #'.$row->id,
-                    ['status' => $row->status, 'rupiah' => $row->amount, 'versi' => $row->updated_at], $row->user_id);
-                $found++;
+            foreach ($this->batched($deposits->select('id', 'user_id', 'status', 'amount', 'updated_at')) as $rows) {
+                $found += $this->signalMany('deposit', $rows->mapWithKeys(fn ($row) => [(string) $row->id => [
+                    'subject_id' => (int) $row->id, 'summary' => 'Periksa pembayaran #'.$row->id,
+                    'evidence' => ['status' => $row->status, 'rupiah' => $row->amount, 'versi' => $row->updated_at],
+                    'subject_type' => 'deposit', 'user_id' => (int) $row->user_id, 'ip' => null,
+                ]])->all());
             }
             $conflicts = DB::table('audit_logs')->where('action', 'transaction.conflict')->where('created_at', '>=', $now->copy()->subDay())
                 ->selectRaw('subject_id, MAX(id) AS last_id, COUNT(*) AS hits')->groupBy('subject_id')->get();
-            foreach ($conflicts as $row) {
-                $this->signal('conflict', (string) $row->subject_id, 'transaction', $row->subject_id,
-                    'Konflik status transaksi #'.$row->subject_id, ['jumlah' => $row->hits, 'audit' => $row->last_id]);
-                $found++;
-            }
-            foreach ($this->reconciliation->discrepancies()->lazyById(200, 'u.id', 'id') as $row) {
-                $this->signal('wallet', (string) $row->id, 'member', $row->id, 'Selisih saldo akun #'.$row->id,
-                    ['saldo' => (int) $row->balance, 'mutasi' => (int) $row->ledger, 'selisih' => (int) $row->balance - (int) $row->ledger], $row->id);
-                $found++;
+            $found += $this->signalMany('conflict', $conflicts->mapWithKeys(fn ($row) => [(string) $row->subject_id => [
+                'subject_id' => (int) $row->subject_id, 'summary' => 'Konflik status transaksi #'.$row->subject_id,
+                'evidence' => ['jumlah' => $row->hits, 'audit' => $row->last_id], 'subject_type' => 'transaction',
+                'user_id' => null, 'ip' => null,
+            ]])->all());
+            foreach ($this->batched($this->reconciliation->discrepancies(), 200, 'u.id') as $rows) {
+                $found += $this->signalMany('wallet', $rows->mapWithKeys(fn ($row) => [(string) $row->id => [
+                    'subject_id' => (int) $row->id, 'summary' => 'Selisih saldo akun #'.$row->id,
+                    'evidence' => ['saldo' => (int) $row->balance, 'mutasi' => (int) $row->ledger, 'selisih' => (int) $row->balance - (int) $row->ledger],
+                    'subject_type' => 'member', 'user_id' => (int) $row->id, 'ip' => null,
+                ]])->all());
             }
             DB::transaction(function () use ($actor, $found) {
                 DB::table('settings')->updateOrInsert(['key' => 'monitor_last_scan'], ['value' => now()->toIso8601String()]);
@@ -113,38 +130,79 @@ class FraudMonitor
         }
     }
 
-    private function signal(string $rule, string $scope, string $type, int $id, string $summary, array $evidence, ?int $userId = null, ?string $ip = null): void
+    /**
+     * Pecah hasil query panjang menjadi potongan pendek agar satu pemindaian tidak memegang ribuan baris sekaligus.
+     */
+    private function batched(Builder|\Illuminate\Database\Eloquent\Builder $query, int $size = 500, string $column = 'id'): \Generator
     {
-        $fingerprint = hash('sha256', $rule.':'.$scope);
-        $data = [
-            'subject_id' => $id, 'summary' => $summary, 'evidence' => json_encode($evidence, JSON_THROW_ON_ERROR),
-            'last_seen_at' => now(), 'updated_at' => now(),
-        ];
-        DB::transaction(function () use ($fingerprint, $rule, $type, $data, $userId, $ip) {
-            $query = DB::table('fraud_alerts')->where('fingerprint', $fingerprint);
-            $existing = $query->lockForUpdate()->first();
-            if (! $existing) {
-                DB::table('fraud_alerts')->insert([
-                    ...$data, 'fingerprint' => $fingerprint, 'rule' => $rule, 'level' => self::RULES[$rule][0],
-                    'subject_type' => $type, 'user_id' => $userId, 'ip' => $ip, 'created_at' => now(),
-                ]);
+        $last = 0;
+        do {
+            $rows = (clone $query)->where($column, '>', $last)->orderBy($column)->limit($size)->get();
+            if ($rows->isNotEmpty()) {
+                $last = $rows->last()->id;
+                yield $rows;
+            }
+        } while ($rows->count() === $size);
+    }
 
-                return;
+    /**
+     * Simpan banyak sinyal untuk satu aturan dalam beberapa query tetap: satu baca kunci yang sudah ada,
+     * satu upsert massal, tanpa transaksi per sinyal.
+     *
+     * @param  array<string, array{subject_id:int, summary:string, evidence:array, subject_type:string, user_id:?int, ip:?string}>  $signals
+     */
+    private function signalMany(string $rule, array $signals): int
+    {
+        if (! $signals) {
+            return 0;
+        }
+        $now = now();
+        $fingerprints = [];
+        foreach (array_keys($signals) as $scope) {
+            $fingerprints[hash('sha256', $rule.':'.$scope)] = (string) $scope;
+        }
+        $existing = [];
+        foreach (array_chunk(array_keys($fingerprints), 500) as $chunk) {
+            foreach (DB::table('fraud_alerts')->whereIn('fingerprint', $chunk)->get(['fingerprint', 'subject_id', 'evidence', 'state', 'reviewer_id', 'note', 'created_at']) as $row) {
+                $existing[$row->fingerprint] = $row;
             }
-            // Pengulangan scheduler dan keluarnya kejadian lama dari jendela waktu bukan bukti baru.
-            $oldEvidence = json_decode($existing->evidence, true);
-            $newEvidence = json_decode($data['evidence'], true);
-            $changed = (int) $existing->subject_id !== $data['subject_id']
-                || ($rule === 'conflict' && $oldEvidence['audit'] !== $newEvidence['audit'])
-                || (in_array($rule, ['wallet', 'deposit', 'refund'], true) && $oldEvidence != $newEvidence);
-            if (! $changed) {
-                return;
+        }
+        // Upsert menyusun daftar kolom dari baris pertama, jadi setiap baris dalam satu batch wajib punya kunci yang sama.
+        $records = [];
+        foreach ($fingerprints as $fingerprint => $scope) {
+            $signal = $signals[$scope];
+            $evidence = json_encode($signal['evidence'], JSON_THROW_ON_ERROR);
+            $old = $existing[$fingerprint] ?? null;
+            $reopen = $old && in_array($old->state, ['resolved', 'dismissed'], true);
+            if ($old) {
+                // Pengulangan scheduler dan keluarnya kejadian lama dari jendela waktu bukan bukti baru.
+                $oldEvidence = json_decode($old->evidence, true);
+                $newEvidence = json_decode($evidence, true);
+                $isNew = (int) $old->subject_id !== $signal['subject_id']
+                    || ($rule === 'conflict' && $oldEvidence['audit'] !== $newEvidence['audit'])
+                    || (in_array($rule, ['wallet', 'deposit', 'refund'], true) && $oldEvidence != $newEvidence);
+                if (! $isNew) {
+                    continue;
+                }
             }
-            if (in_array($existing->state, ['resolved', 'dismissed'], true)) {
-                $data += ['state' => 'open', 'reviewer_id' => null, 'note' => null];
-            }
-            $query->update($data);
-        }, 3);
+            $records[] = [
+                'fingerprint' => $fingerprint, 'rule' => $rule, 'level' => self::RULES[$rule][0],
+                'subject_type' => $signal['subject_type'], 'subject_id' => $signal['subject_id'],
+                'user_id' => $signal['user_id'], 'ip' => $signal['ip'], 'summary' => $signal['summary'],
+                'evidence' => $evidence, 'last_seen_at' => $now, 'updated_at' => $now,
+                'state' => $reopen ? 'open' : ($old->state ?? 'open'),
+                'reviewer_id' => $reopen ? null : ($old->reviewer_id ?? null),
+                'note' => $reopen ? null : ($old->note ?? null),
+                'created_at' => $old->created_at ?? $now,
+            ];
+        }
+        foreach (array_chunk($records, 100) as $batch) {
+            DB::table('fraud_alerts')->upsert($batch, ['fingerprint'],
+                ['subject_id', 'summary', 'evidence', 'last_seen_at', 'updated_at', 'state', 'reviewer_id', 'note']);
+        }
+
+        // Hitungan tetap jumlah sinyal yang terdeteksi (perilaku lama), walau hanya $changed yang ditulis.
+        return count($signals);
     }
 
     public function review(User $actor, int $id, array $input): void

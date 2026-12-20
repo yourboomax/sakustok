@@ -157,7 +157,10 @@ class CatalogSyncService
     private function updateMappings(string $mode, string $source, array $offers): array
     {
         $stats = ['received' => count($offers), 'mapped' => 0, 'repriced' => 0, 'unavailable' => 0];
-        Product::where('environment', $mode)->whereHas('sellers', fn ($q) => $q->where('supplier', $source))
+        // Subquery whereIn, bukan whereHas: EXISTS berkorelasi dipindai ulang untuk setiap baris produk di SQLite
+        // (O(n^2) pada ratusan ribu baris), sedangkan subquery materialized sekali di awal.
+        Product::where('environment', $mode)
+            ->whereIn('id', fn ($q) => $q->select('product_id')->from('supplier_products')->where('supplier', $source))
             ->with(['price', 'sellers'])->lockForUpdate()->chunkById(150, function ($products) use (&$stats, $source, $offers) {
                 foreach ($products as $product) {
                     foreach ($product->sellers as $seller) {
