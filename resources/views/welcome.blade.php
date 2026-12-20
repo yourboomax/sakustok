@@ -4,9 +4,13 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#222059">
-    <title>SakuStok H2H — Pusat reseller pulsa dan top up game</title>
-    <meta name="description" content="Jual pulsa dan top up game melalui panel reseller SakuStok atau hubungkan toko Anda dengan API H2H.">
-    <link rel="canonical" href="{{ route('home') }}">
+    <x-seo-head
+        :title="'SakuStok H2H – Pusat reseller pulsa dan top up game'"
+        description="Jual pulsa dan top up game melalui panel reseller SakuStok atau hubungkan toko Anda dengan API H2H. Keduanya memakai satu saldo."
+        :canonical="\App\Support\Seo::url('/')"
+        :image-alt="'Logo SakuStok H2H'"
+        :json-ld="[\App\Support\Seo::organization(), \App\Support\Seo::website()]"
+    />
     <x-site-icons />
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>

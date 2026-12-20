@@ -1,11 +1,17 @@
-@php($title = ['tentang' => 'Tentang Kami', 'produk' => 'Daftar Layanan', 'faq' => 'Pertanyaan Umum', 'kontak' => 'Kontak Admin', 'testimoni' => 'Testimoni', 'ketentuan' => 'Ketentuan Layanan', 'privasi' => 'Kebijakan Privasi'][$page])
+@php
+    $seo = \App\Support\Seo::companyPage($page);
+    $title = $seo['title'];
+    $jsonLd = [\App\Support\Seo::breadcrumb([['name' => 'Beranda', 'url' => \App\Support\Seo::url('/')], ['name' => $title, 'url' => \App\Support\Seo::url($page)]])];
+    if ($page === 'faq') {
+        $jsonLd[] = \App\Support\Seo::faqPage(\App\Support\Faq::items($minimum, $ordersEnabled, $depositsEnabled));
+    }
+@endphp
 <!DOCTYPE html>
 <html lang="id">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>{{ $title }} · SakuStok H2H</title>
-    <link rel="canonical" href="{{ route('company.page', $page) }}">
+    <x-seo-head :title="\App\Support\Seo::pageTitle($title)" :description="$seo['description']" :canonical="\App\Support\Seo::url($page)" :json-ld="$jsonLd" />
     <x-site-icons />
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>

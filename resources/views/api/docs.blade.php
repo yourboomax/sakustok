@@ -1,9 +1,10 @@
+@php($seo = \App\Support\Seo::docs())
 <!DOCTYPE html>
 <html lang="id">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Dokumentasi API H2H · SakuStok</title>
+    <x-seo-head :title="\App\Support\Seo::pageTitle($seo['title'])" :description="$seo['description']" :canonical="\App\Support\Seo::url('docs')" />
     <x-site-icons />
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>

@@ -111,7 +111,22 @@ class SecurityHardeningTest extends TestCase
         $this->assertStringNotContainsString("'unsafe-inline' https://challenges", $csp);
         $this->assertMatchesRegularExpression("/script-src 'self' 'unsafe-eval' https:\/\/challenges\.cloudflare\.com;/", $csp);
         foreach (['/', '/login', '/register', '/forgot-password', '/kontak', '/produk', '/docs'] as $page) {
-            $this->assertDoesNotMatchRegularExpression('/<script(?![^>]*\bsrc=)[^>]*>|\son(click|submit|load)=/i', $this->get($page)->getContent(), $page);
+            $content = $this->get($page)->getContent();
+            // application/ld+json adalah blok data schema.org yang tidak dieksekusi browser, jadi dikecualikan.
+            $this->assertDoesNotMatchRegularExpression('/<script(?![^>]*\bsrc=)(?![^>]*application\/ld\+json)[^>]*>|\son(click|submit|load)=/i', $content, $page);
+        }
+    }
+
+    public function test_json_ld_data_blocks_are_escaped_and_never_executable(): void
+    {
+        foreach (['/', '/faq', '/tentang'] as $page) {
+            $content = $this->get($page)->getContent();
+            preg_match_all('/<script type="application\/ld\+json">(.*?)<\/script>/s', $content, $matches);
+            $this->assertNotEmpty($matches[1], $page);
+            foreach ($matches[1] as $json) {
+                $this->assertStringNotContainsString('<', $json);
+                $this->assertIsArray(json_decode($json, true, flags: JSON_THROW_ON_ERROR));
+            }
         }
     }
 }
