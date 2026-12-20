@@ -22,6 +22,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 class H2hTest extends TestCase
@@ -306,6 +307,37 @@ class H2hTest extends TestCase
         $processor->poll();
         $this->assertEquals(2, Transaction::where('needs_review', true)->count());
         $this->assertDatabaseCount('balance_mutations', 0);
+        Http::assertNothingSent();
+    }
+
+    #[TestWith(['live', false])]
+    #[TestWith(['testing', true])]
+    public function test_production_balance_checks_database_mode_before_wallet_access(string $database, bool $testing): void
+    {
+        config(['h2h.driver' => 'digiflazz', 'h2h.testing' => $testing]);
+        DB::table('settings')->updateOrInsert(['key' => 'trading_mode'], ['value' => $database]);
+        app(WalletService::class)->creditDeposit($this->user->id, 1, 50000);
+        $ledger = fn () => [DB::table('balances')->get()->toJson(), DB::table('balance_mutations')->get()->toJson()];
+        $before = $ledger();
+        $this->api('balance')->assertOk()->assertJsonPath('data.balance', 50000);
+
+        config(['h2h.testing' => ! $testing]);
+        $this->api('products')->assertStatus(503);
+        DB::enableQueryLog();
+        $this->api('balance')->assertStatus(503)->assertJsonPath('code', '99')->assertJsonMissingPath('data');
+        $queries = DB::getQueryLog();
+        DB::disableQueryLog();
+        $this->assertStringNotContainsString('balances', implode(' ', array_column($queries, 'query')));
+        $this->api('transactions/INV-001')->assertStatus(503);
+        $this->api('transactions', $this->input)->assertStatus(503);
+        $this->api('check-id', array_diff_key($this->input, ['ref_id' => true]))->assertStatus(503);
+
+        $this->keys = app(CredentialService::class)->issue($this->user, 'sandbox', [], null);
+        $this->api('balance')->assertOk()->assertJsonPath('data.balance', 1000000);
+        $this->assertSame($database, DB::table('settings')->where('key', 'trading_mode')->value('value'));
+        $this->assertSame($before, $ledger());
+        $this->assertDatabaseCount('transactions', 0);
+        Queue::assertNothingPushed();
         Http::assertNothingSent();
     }
 
