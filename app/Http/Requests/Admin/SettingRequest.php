@@ -18,6 +18,8 @@ class SettingRequest extends FormRequest
                 }
             }],
             'password' => ['required', 'current_password'],
+            'site_name' => ['nullable', 'string', 'max:60'],
+            'maintenance_message' => ['nullable', 'string', 'max:300'],
         ];
     }
 }
