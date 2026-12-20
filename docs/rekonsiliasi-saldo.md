@@ -1,0 +1,40 @@
+# Pemeriksaan saldo sebelum rilis
+
+Migrasi awal `2026_12_18_000003` mewajibkan `balance_after` berupa BIGINT tanpa NULL. Migrasi `2026_12_20_220001` hanya menambah indeks. Jadwalkan pembuatan indeks sesuai ukuran jurnal dan pantau waktu tunggu kunci.
+
+Setiap perubahan membandingkan saldo sebelum mutasi dengan `balance_after` terbaru, atau nol untuk akun tanpa jurnal. Jika berbeda, transaksi basis data dibatalkan, termasuk kredit deposit, koreksi admin atau finalisasi gagal yang membutuhkan refund. Debit dengan dana kurang tetap ditolak. Akun tanpa riwayat dan saldo nol dapat menerima kredit pertama. Pembacaan saldo saja tidak memastikan jurnal benar.
+
+## Sebelum mengaktifkan penulisan
+
+Gunakan salinan konsisten yang terlindungi. Pastikan skema sesuai migrasi, termasuk kolom wajib dan indeks unik referensi mutasi. Tunda rilis bila skema impor berbeda. Jalankan kedua kueri baca berikut. Hasil yang diharapkan kosong.
+
+```sql
+WITH riwayat AS (
+    SELECT user_id, id, balance_after,
+           SUM(amount) OVER (PARTITION BY user_id ORDER BY id
+                             ROWS UNBOUNDED PRECEDING) AS berjalan
+    FROM balance_mutations
+)
+SELECT user_id, id, balance_after, berjalan
+FROM riwayat
+WHERE balance_after IS NULL OR balance_after <> berjalan OR berjalan < 0;
+
+WITH jurnal AS (
+    SELECT user_id, SUM(amount) AS total
+    FROM balance_mutations GROUP BY user_id
+), akun AS (
+    SELECT user_id FROM balances UNION SELECT user_id FROM jurnal
+)
+SELECT a.user_id, b.amount, j.total
+FROM akun a
+LEFT JOIN balances b ON b.user_id = a.user_id
+LEFT JOIN jurnal j ON j.user_id = a.user_id
+WHERE COALESCE(b.amount, 0) <> COALESCE(j.total, 0);
+```
+
+## Jika ada selisih
+
+1. Tahan penulisan untuk akun terdampak, termasuk worker dan percobaan ulang. Simpan cadangan serta bukti callback dan upaya pemasok. Jangan mengirim ulang pesanan atau menghapus token. Ikuti [pemulihan pengiriman](pemulihan-pengiriman.md) untuk hasil yang belum pasti.
+2. Cocokkan setiap referensi dengan laporan pembayaran, debit pesanan, refund dan audit koreksi. Saldo awal positif tanpa jurnal memerlukan bukti asal dana. Jangan membuat kredit pengimbang dari angka cache atau mengubah jurnal untuk meloloskan pemeriksaan.
+3. Jika hanya cache rusak, siapkan pemulihan cache dari jurnal terverifikasi dalam prosedur terpisah yang disetujui dan diaudit. Jika jurnal rusak atau data impor tidak lengkap, eskalasikan ke penanggung jawab keuangan untuk pemulihan dari bukti asli. Uji pemulihan pada salinan terlebih dahulu. Tidak ada koreksi otomatis.
+4. Ulangi kedua kueri pada snapshot terbaru saat penulisan dihentikan. Verifikasi status deposit dan pesanan tertahan beserta referensi uniknya sebelum melanjutkan pemrosesan. Catat persetujuan, hasil dan waktu pemulihan.
