@@ -7,6 +7,23 @@ use Illuminate\Support\Facades\DB;
 
 class ServiceReadiness
 {
+    public const SCAN_MINUTES = 10;
+
+    public static function lastScan(): ?Carbon
+    {
+        $raw = DB::table('settings')->where('key', 'monitor_last_scan')->value('value');
+        if (! $raw) {
+            return null;
+        }
+        try {
+            $at = Carbon::createFromFormat(DATE_ATOM, $raw);
+
+            return $at && $at->toIso8601String() === $raw && ! $at->isFuture() ? $at : null;
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
     private const READY = 'Siap';
 
     private const BLOCKED = 'Terhambat';
@@ -121,7 +138,7 @@ class ServiceReadiness
         $live = TradingMode::current() === 'live' && TradingMode::ordersEnabled();
         $wallet = DB::table('fraud_alerts')->whereIn('rule', ['wallet', 'refund'])->whereIn('state', ['open', 'investigating'])->exists();
         $common = [
-            $this->recent('Pemeriksaan mutasi', DB::table('settings')->where('key', 'monitor_last_scan')->value('value'), 10, 'Periksa jadwal h2h:monitor dan hasil pemindaian.'),
+            $this->recent('Pemeriksaan mutasi', self::lastScan(), self::SCAN_MINUTES, 'Periksa jadwal h2h:monitor dan hasil pemindaian.'),
             $this->check('Saldo dan refund', ! $wallet, $wallet ? 'Ada indikasi selisih yang belum ditutup.' : 'Tidak ada peringatan terbuka.', 'Periksa bukti di Anti-fraud dan mutasi terkait.'),
             $this->check('Pengaman Digiflazz', $live, match (true) {
                 TradingMode::current() !== 'live' => 'Mode produksi tidak aktif.',

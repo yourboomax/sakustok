@@ -3,6 +3,7 @@
 namespace App\Actions;
 
 use App\Services\FraudMonitor;
+use App\Services\ServiceReadiness;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -23,13 +24,12 @@ class OperationsMonitor
         $open = DB::table('fraud_alerts')->whereIn('state', ['open', 'investigating']);
         $api = DB::table('api_logs')->where('created_at', '>=', $since);
         $webhooks = DB::table('webhook_deliveries')->where('updated_at', '>=', $since);
-        $last = DB::table('settings')->where('key', 'monitor_last_scan')->value('value');
-        $last = $last ? Carbon::parse($last) : null;
+        $last = ServiceReadiness::lastScan();
 
         return [
             'readiness' => app(\App\Services\ServiceReadiness::class)->report(),
             'attention' => $this->attention(),
-            'lastScan' => $last, 'overdue' => ! $last || $last->lt(now()->subMinutes(3)),
+            'lastScan' => $last, 'overdue' => ! $last || $last->lt(now()->subMinutes(ServiceReadiness::SCAN_MINUTES)),
             'alerts' => (clone $open)->count(), 'critical' => (clone $open)->where('level', 'critical')->count(),
             'recent' => $open->orderBy('level')->orderByDesc('last_seen_at')->limit(8)->get(),
             'apiCount' => (clone $api)->count(), 'apiErrors' => $api->where('status_code', '>=', 400)->count(),
@@ -38,8 +38,8 @@ class OperationsMonitor
             'failedJobs' => DB::table('failed_jobs')->where('failed_at', '>=', $since)->count(),
             'queues' => DB::table('jobs')->groupBy('queue')->orderBy('queue')
                 ->selectRaw('queue, COUNT(*) AS total, MIN(available_at) AS first_due, SUM(CASE WHEN available_at <= ? AND reserved_at IS NULL THEN 1 ELSE 0 END) AS ready', [now()->timestamp])->get(),
-            'deposits' => DB::table('deposits')->where('needs_review', true)->count(),
-            'stale' => DB::table('transactions')->where('mode', 'production')->where('status', 'pending')->where('created_at', '<', now()->subMinutes(15))->count(),
+            'deposits' => DB::table('deposits')->where('environment', \App\Services\TradingMode::current())->where('needs_review', true)->count(),
+            'stale' => DB::table('transactions')->where('environment', \App\Services\TradingMode::current())->where('mode', 'production')->where('status', 'pending')->where('created_at', '<', now()->subMinutes(15))->count(),
         ];
     }
 

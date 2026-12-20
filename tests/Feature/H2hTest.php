@@ -22,6 +22,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 class H2hTest extends TestCase
@@ -417,6 +418,78 @@ class H2hTest extends TestCase
         $this->assertEquals(2, Transaction::where('needs_review', true)->count());
         $this->assertDatabaseCount('balance_mutations', 0);
         Http::assertNothingSent();
+    }
+
+    #[TestWith(['live', false])]
+    #[TestWith(['testing', true])]
+    public function test_production_balance_checks_database_mode_before_wallet_access(string $database, bool $testing): void
+    {
+        config(['h2h.driver' => 'digiflazz', 'h2h.testing' => $testing]);
+        DB::table('settings')->updateOrInsert(['key' => 'trading_mode'], ['value' => $database]);
+        app(WalletService::class)->creditDeposit($this->user->id, 1, 50000);
+        $ledger = fn () => [DB::table('balances')->get()->toJson(), DB::table('balance_mutations')->get()->toJson()];
+        $before = $ledger();
+        $this->api('balance')->assertOk()->assertJsonPath('data.balance', 50000);
+
+        config(['h2h.testing' => ! $testing]);
+        $this->api('products')->assertStatus(503);
+        DB::enableQueryLog();
+        $this->api('balance')->assertStatus(503)->assertJsonPath('code', '99')->assertJsonMissingPath('data');
+        $queries = DB::getQueryLog();
+        DB::disableQueryLog();
+        $this->assertStringNotContainsString('balances', implode(' ', array_column($queries, 'query')));
+        $this->api('transactions/INV-001')->assertStatus(503);
+        $this->api('transactions', $this->input)->assertStatus(503);
+        $this->api('check-id', array_diff_key($this->input, ['ref_id' => true]))->assertStatus(503);
+
+        $this->keys = app(CredentialService::class)->issue($this->user, 'sandbox', [], null);
+        $this->api('balance')->assertOk()->assertJsonPath('data.balance', 1000000);
+        $this->assertSame($database, DB::table('settings')->where('key', 'trading_mode')->value('value'));
+        $this->assertSame($before, $ledger());
+        $this->assertDatabaseCount('transactions', 0);
+        Queue::assertNothingPushed();
+        Http::assertNothingSent();
+    }
+
+    public function test_api_does_not_read_or_replay_an_order_from_another_environment(): void
+    {
+        $this->fund();
+        $order = app(TransactionService::class)->create($this->user, $this->input);
+        DB::table('transactions')->where('id', $order->id)->update(['environment' => 'live']);
+        $this->api('transactions/'.$order->ref_id)->assertNotFound();
+        $this->api('transactions', $this->input)->assertStatus(409);
+        $this->assertDatabaseCount('transactions', 1);
+        DB::table('transactions')->where('id', $order->id)->update(['created_at' => now()->subHour()]);
+        $this->assertSame(0, app(\App\Actions\OperationsMonitor::class)->summary()['stale']);
+    }
+
+    public function test_revocation_preserves_one_delivery_for_an_already_accepted_order(): void
+    {
+        $this->fund();
+        Http::fake();
+        $key = ApiCredential::first();
+        $key->update(['webhook_url' => 'https://1.1.1.1/receive']);
+        $order = app(TransactionService::class)->create($this->user, $this->input);
+        app(TransactionProcessor::class)->process($order->id);
+        $id = DB::table('webhook_deliveries')->sole()->id;
+        $key->update(['revoked_at' => now()]);
+        $service = app(WebhookService::class);
+        $service->deliver($id);
+        $service->deliver($id);
+        Http::assertSentCount(1);
+        $this->assertDatabaseCount('webhook_deliveries', 1);
+        $this->assertDatabaseHas('webhook_deliveries', ['id' => $id, 'outcome' => 'delivered']);
+    }
+
+    public function test_sandbox_finalization_never_queues_external_webhooks(): void
+    {
+        app(CredentialService::class)->issue($this->user, 'sandbox', [], 'https://1.1.1.1/receive');
+        $order = app(TransactionService::class)->create($this->user, [
+            'ref_id' => 'sandbox-only', 'sku' => 'TEST-SUCCESS', 'destination' => '00123',
+        ], 'sandbox');
+        app(TransactionProcessor::class)->process($order->id);
+        $this->assertSame('success', $order->fresh()->status);
+        Queue::assertNotPushed(DispatchMemberWebhook::class);
     }
 
     public function test_signed_webhook_uses_only_public_fields_and_retries(): void

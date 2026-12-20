@@ -28,6 +28,8 @@ class TelegramSignals
 
         // The readiness report evaluates production dependencies only.
         if ($mode === 'live') {
+            $scan = ServiceReadiness::lastScan();
+            $signals['Pemindaian operasional usang'] = ! $scan || $scan->lt(now()->subMinutes(ServiceReadiness::SCAN_MINUTES));
             try {
                 $report = $this->readiness->report();
             } catch (Throwable) {

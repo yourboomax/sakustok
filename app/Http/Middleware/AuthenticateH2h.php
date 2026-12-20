@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use App\Models\ApiCredential;
 use App\Services\H2hException;
+use App\Services\TradingMode;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -43,6 +44,10 @@ class AuthenticateH2h
                 throw new H2hException('23', 'Gunakan JSON tanpa parameter URL.');
             }
             $credential = $key;
+            // Check the database before any production read, including balance and order replay.
+            if ($key->mode === 'production') {
+                TradingMode::guard();
+            }
             $credential->update(['last_used_at' => now()]);
             $request->setUserResolver(fn () => $key->user);
             $request->attributes->set('mode', $key->mode);

@@ -8,7 +8,7 @@ class TelegramAlerts
 {
     public function __construct(private TelegramSignals $signals, private TelegramTransport $transport) {}
 
-    public function run(bool $preview = false, bool $status = false): string
+    public function run(bool $preview = false, bool $status = false, bool $retryFailed = false): string
     {
         $enabled = config('telegram_ops.enabled') === true;
         if (! $enabled && ! $preview && ! $status) {
@@ -20,12 +20,17 @@ class TelegramAlerts
         $row = $query->firstOrFail();
         $state = json_decode($row->incidents, true, flags: JSON_THROW_ON_ERROR);
         if ($status) {
-            $summary = ($enabled ? 'Aktif' : 'Nonaktif')." ($mode) | diperiksa $row->checked_at | terakhir $row->result | terkirim $row->sent_at";
+            $label = ! $enabled ? 'Nonaktif' : ($this->transport->available() ? 'Aktif' : 'Simulasi tanpa pengiriman');
+            $summary = $label." ($mode) | diperiksa $row->checked_at | terakhir $row->result | terkirim $row->sent_at";
             if ($row->available > now()->timestamp) {
                 $summary .= ' | tunggu '.($row->available - now()->timestamp).' detik';
             }
 
             return $summary."\n".$row->incidents;
+        }
+
+        if (! $preview && ! $this->transport->available()) {
+            return 'Simulasi tanpa pengiriman';
         }
 
         $policy = [];
@@ -46,6 +51,18 @@ class TelegramAlerts
         $now = now()->timestamp;
         if (! $preview && $row->available > $now) {
             return 'Menunggu';
+        }
+        if ($retryFailed && ! $preview) {
+            foreach ($state as $label => $incident) {
+                if ($incident['attempts'] >= 3) {
+                    $state[$label]['attempts'] = 0;
+                }
+            }
+            $changed = $query->where('revision', $row->revision)->update([
+                'revision' => $row->revision + 1, 'incidents' => json_encode($state),
+            ]);
+
+            return $changed ? 'Percobaan diatur ulang untuk pemeriksaan berikutnya' : 'Menunggu';
         }
         $signals = $this->signals->read($mode, $policy);
         $changes = [];
