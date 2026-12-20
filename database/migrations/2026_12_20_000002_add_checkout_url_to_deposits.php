@@ -19,6 +19,11 @@ return new class extends Migration
     public function down(): void
     {
         Schema::table('deposits', function (Blueprint $table) {
+            // InnoDB dapat membuang indeks otomatis FK ketika indeks gabungan dibuat.
+            if (in_array(Schema::getConnection()->getDriverName(), ['mysql', 'mariadb'], true)
+                && ! Schema::hasIndex('deposits', ['user_id'])) {
+                $table->index('user_id');
+            }
             $table->dropIndex('deposits_member_recent_index');
             $table->dropColumn('checkout_url');
         });
