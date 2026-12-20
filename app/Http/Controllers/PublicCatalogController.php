@@ -1,0 +1,69 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Services\CompanyService;
+use App\Support\Seo;
+use Illuminate\View\View;
+
+/**
+ * Katalog publik tanpa harga. Daftar brand diambil dari CompanyService, yang
+ * hanya memuat produk aktif dengan seller aktif dan harga di atas modal+margin.
+ */
+class PublicCatalogController extends Controller
+{
+    public function index(CompanyService $company): View
+    {
+        return view('catalog', [
+            'heading' => 'Katalog produk digital',
+            'seo' => Seo::catalogIndex(),
+            'canonical' => Seo::url('katalog'),
+            'trail' => [['name' => 'Beranda', 'url' => Seo::url('/')], ['name' => 'Katalog', 'url' => Seo::url('katalog')]],
+            'categories' => $company->categoryIndex(),
+        ]);
+    }
+
+    public function category(string $category, CompanyService $company): View
+    {
+        $found = $company->category($category);
+        abort_if($found === null, 404);
+
+        return view('catalog', [
+            'heading' => 'Produk '.$found['name'],
+            'seo' => Seo::catalogCategory($found['name']),
+            'canonical' => Seo::url('katalog/'.$found['slug']),
+            'trail' => [
+                ['name' => 'Beranda', 'url' => Seo::url('/')],
+                ['name' => 'Katalog', 'url' => Seo::url('katalog')],
+                ['name' => $found['name'], 'url' => Seo::url('katalog/'.$found['slug'])],
+            ],
+            'brands' => $found['brands']->map(fn ($row) => [
+                'name' => $row->brand, 'slug' => Seo::slug($row->brand), 'total' => (int) $row->total,
+                'url' => Seo::url('katalog/'.$found['slug'].'/'.Seo::slug($row->brand)),
+            ])->values(),
+            'category' => $found,
+        ]);
+    }
+
+    public function brand(string $category, string $brand, CompanyService $company): View
+    {
+        $found = $company->brand($category, $brand);
+        abort_if($found === null, 404);
+
+        $categoryUrl = Seo::url('katalog/'.$found['slug']);
+        $brandUrl = $categoryUrl.'/'.Seo::slug($found['brand']);
+
+        return view('catalog', [
+            'heading' => $found['brand'],
+            'seo' => Seo::catalogBrand($found['brand'], $found['name']),
+            'canonical' => $brandUrl,
+            'trail' => [
+                ['name' => 'Beranda', 'url' => Seo::url('/')],
+                ['name' => 'Katalog', 'url' => Seo::url('katalog')],
+                ['name' => $found['name'], 'url' => $categoryUrl],
+                ['name' => $found['brand'], 'url' => $brandUrl],
+            ],
+            'brand' => ['name' => $found['brand'], 'total' => $found['total'], 'category' => $found['name'], 'url' => $brandUrl],
+        ]);
+    }
+}

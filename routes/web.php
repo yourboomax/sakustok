@@ -6,6 +6,7 @@ use App\Http\Controllers\DepositController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\MemberController;
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\PublicCatalogController;
 use App\Http\Controllers\SitemapController;
 use Illuminate\Support\Facades\Route;
 
@@ -13,6 +14,11 @@ Route::get('/', HomeController::class)->name('home');
 Route::get('/sitemap.xml', SitemapController::class)->name('sitemap');
 
 Route::view('/docs', 'api.docs')->name('docs');
+Route::get('/katalog', [PublicCatalogController::class, 'index'])->name('catalog.index');
+Route::get('/katalog/{category}', [PublicCatalogController::class, 'category'])
+    ->where('category', '[a-z0-9-]{1,40}')->name('catalog.category');
+Route::get('/katalog/{category}/{brand}', [PublicCatalogController::class, 'brand'])
+    ->where('category', '[a-z0-9-]{1,40}')->where('brand', '[a-z0-9-]{1,40}')->name('catalog.brand');
 Route::get('/{page}', [HomeController::class, 'page'])->whereIn('page', ['tentang', 'produk', 'faq', 'kontak', 'ketentuan', 'privasi', 'testimoni'])->name('company.page');
 Route::post('/kontak', [HomeController::class, 'contact'])->middleware(['throttle:5,1', 'bot:contact'])->name('company.contact');
 Route::post('/newsletter', [HomeController::class, 'subscribe'])->middleware(['throttle:5,1', 'bot:newsletter'])->name('company.subscribe');

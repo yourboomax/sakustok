@@ -13,17 +13,74 @@ class CompanyService
      */
     public function catalog(): array
     {
-        $rows = DB::table('products as p')->join('categories as c', 'c.id', '=', 'p.category_id')
+        $rows = $this->sellable()
+            ->groupBy('c.type', 'p.brand')->orderBy('p.brand')
+            ->get(['c.type', 'p.brand', 'c.slug AS category_slug', DB::raw('COUNT(*) AS total')]);
+
+        return $rows->groupBy('type')->all();
+    }
+
+    /**
+     * Satu kategori untuk halaman /produk/{kategori}, atau null bila tidak ada produk siap jual.
+     * Slug kategori dibatasi huruf, angka, dan tanda hubung agar aman dipakai di URL.
+     */
+    public function category(string $slug): ?array
+    {
+        if (! preg_match('/\A[a-z0-9-]{1,40}\z/D', $slug)) {
+            return null;
+        }
+        $rows = $this->sellable()->where('c.slug', $slug)
+            ->groupBy('c.id', 'c.slug', 'c.name', 'c.type', 'p.brand')->orderBy('p.brand')
+            ->get(['c.slug', 'c.name', 'c.type', 'p.brand', DB::raw('COUNT(*) AS total')]);
+
+        return $rows->isEmpty() ? null : [
+            'slug' => $rows[0]->slug, 'name' => $rows[0]->name, 'type' => $rows[0]->type, 'brands' => $rows,
+        ];
+    }
+
+    /** Satu brand dalam kategori, atau null bila slug tidak dikenal atau tidak ada produk siap jual. */
+    public function brand(string $category, string $brand): ?array
+    {
+        if (! preg_match('/\A[a-z0-9-]{1,40}\z/D', $brand)) {
+            return null;
+        }
+        $category = $this->category($category);
+        if ($category === null) {
+            return null;
+        }
+        $wanted = str_replace('-', ' ', $brand);
+        $match = $category['brands']->first(fn ($row) => mb_strtolower($row->brand) === $wanted);
+
+        return $match === null ? null : [...$category, 'brand' => $match->brand, 'total' => (int) $match->total];
+    }
+
+    /** @return array<string, array{name: string, type: string, total: int}> */
+    public function categoryIndex(): array
+    {
+        $rows = $this->sellable()->groupBy('c.slug', 'c.name', 'c.type')->orderBy('c.name')
+            ->get(['c.slug', 'c.name', 'c.type', DB::raw('COUNT(*) AS total')]);
+
+        $index = [];
+        foreach ($rows as $row) {
+            $index[$row->slug] = ['name' => $row->name, 'type' => $row->type, 'total' => (int) $row->total];
+        }
+
+        return $index;
+    }
+
+    /**
+     * Hanya produk yang benar-benar bisa dijual: aktif, punya harga tier publik, dan
+     * minimal satu seller aktif dengan harga di atas modal ditambah margin minimum.
+     */
+    private function sellable(): \Illuminate\Database\Query\Builder
+    {
+        return DB::table('products as p')->join('categories as c', 'c.id', '=', 'p.category_id')
             ->join('product_prices as prices', 'prices.product_id', '=', 'p.id')
             ->where('prices.tier', 'public')->where('p.environment', TradingMode::current())
             ->where('p.status', 'active')->where('c.type', '!=', 'sandbox')->whereNotNull('p.brand')
             ->whereExists(fn ($query) => $query->from('supplier_products as s')
                 ->whereColumn('s.product_id', 'p.id')->where('s.is_active', true)->where('s.is_blocked', false)
-                ->where('s.cost', '>', 0)->whereRaw('s.cost + prices.min_margin <= prices.price'))
-            ->groupBy('c.type', 'p.brand')->orderBy('p.brand')
-            ->get(['c.type', 'p.brand', DB::raw('COUNT(*) AS total')]);
-
-        return $rows->groupBy('type')->all();
+                ->where('s.cost', '>', 0)->whereRaw('s.cost + prices.min_margin <= prices.price'));
     }
 
     public function publicData(): array

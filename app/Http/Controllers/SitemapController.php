@@ -10,8 +10,8 @@ use Illuminate\Support\Facades\DB;
 class SitemapController
 {
     /**
-     * Sitemap dinamis untuk halaman publik saja: beranda, halaman Company, dan /docs.
-     * Panel member, admin, integrasi, profil, dan API tidak pernah dimasukkan.
+     * Sitemap dinamis untuk halaman publik saja: beranda, halaman Company, katalog
+     * publik, dan /docs. Panel member, admin, integrasi, profil, dan API tidak pernah dimasukkan.
      */
     public function __invoke(): Response
     {
@@ -29,6 +29,21 @@ class SitemapController
             }];
         }
         $pages[] = ['loc' => Seo::url('docs'), 'lastmod' => $content];
+        if ($catalog !== null) {
+            // Halaman katalog hanya dimasukkan bila ada produk aktif, agar sitemap tidak memuat 404.
+            $public = app(\App\Services\CompanyService::class);
+            $pages[] = ['loc' => Seo::url('katalog'), 'lastmod' => $catalog];
+            foreach (array_keys($public->categoryIndex()) as $slug) {
+                $category = $public->category($slug);
+                if ($category === null) {
+                    continue;
+                }
+                $pages[] = ['loc' => Seo::url('katalog/'.$slug), 'lastmod' => $catalog];
+                foreach ($category['brands'] as $row) {
+                    $pages[] = ['loc' => Seo::url('katalog/'.$slug.'/'.Seo::slug($row->brand)), 'lastmod' => $catalog];
+                }
+            }
+        }
 
         $urls = '';
         foreach ($pages as $page) {
