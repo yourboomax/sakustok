@@ -88,6 +88,10 @@ class ServiceReadinessTest extends TestCase
         foreach (['poll', 'transactions', 'poller'] as $key) {
             cache()->put('operations.'.$key, now()->timestamp);
         }
+        $snapshot = ['environment' => 'live', 'as_of' => now('Asia/Jakarta')->format('d/m/Y H:i')];
+        DB::table('settings')->insert(['key' => 'supplier_balance', 'value' => json_encode($snapshot + ['amount' => 0])]);
+        $this->assertSame('Terhambat', $service->report()['Pembelian']['state']);
+        DB::table('settings')->where('key', 'supplier_balance')->update(['value' => json_encode($snapshot + ['amount' => 100000])]);
         $this->assertSame('Siap', $service->report()['Pembelian']['state']);
         $this->assertSame('Terhambat', $service->report()['Deposit']['state']);
         config(['queue.default' => 'sync']);

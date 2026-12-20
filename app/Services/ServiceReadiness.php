@@ -71,6 +71,24 @@ class ServiceReadiness
         return $this->check($name, $row->reported !== null ?: null, $row->reported === null ? 'Nominal pemasok belum dicatat.' : 'Laporan cocok.', $action);
     }
 
+    private function supplierBalance(): array
+    {
+        $name = 'Saldo Digiflazz';
+        $action = 'Periksa catatan saldo pemasok di beranda admin.';
+        $snapshot = json_decode(DB::table('settings')->where('key', 'supplier_balance')->value('value') ?? 'null', true);
+        if (($snapshot['environment'] ?? null) !== 'live' || ! is_int($snapshot['amount'] ?? null)
+            || ! is_string($snapshot['as_of'] ?? null) || ! Carbon::canBeCreatedFromFormat($snapshot['as_of'], 'd/m/Y H:i')) {
+            return $this->check($name, null, 'Belum ada catatan produksi yang valid.', $action);
+        }
+        $time = Carbon::createFromFormat('!d/m/Y H:i', $snapshot['as_of'], 'Asia/Jakarta');
+        $check = $this->recent($name, $time, 60, $action);
+        if ($check['state'] === self::READY && $snapshot['amount'] <= 0) {
+            return $this->check($name, false, 'Saldo pemasok kosong.', $action);
+        }
+
+        return $check;
+    }
+
     private function catalog(): array
     {
         $sync = DB::table('catalog_syncs')->where('source', 'digiflazz')->where('environment', 'live')->latest('id')->first();
@@ -129,6 +147,7 @@ class ServiceReadiness
             'Pembelian' => $this->group([
                 ...$common,
                 $this->recent('Digiflazz · sukses produksi', $orders->where('status', 'success')->max('finalized_at'), 1440, 'Periksa riwayat penyelesaian pemasok.'),
+                $this->supplierBalance(),
                 ...$this->catalog(),
                 $this->queue('transactions'), $this->queue('poller'),
                 $this->recent('Jadwal pemeriksaan status', cache('operations.poll'), 10, 'Periksa cron dan tugas h2h:poll.'),
