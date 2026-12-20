@@ -50,7 +50,7 @@ class TradingMode
         };
         if ($saved === null) {
             DB::table('settings')->insertOrIgnore(['key' => 'trading_mode', 'value' => $mode]);
-            $saved = DB::table('settings')->where('key', 'trading_mode')->value('value');
+            $saved = DB::table('settings')->where('key', 'trading_mode')->sharedLock()->value('value');
         }
         if ($modeClass((string) $saved) !== $modeClass($mode) || $modeClass($mode) === 'invalid') {
             throw new H2hException('99', 'Basis data dibuka dengan mode transaksi berbeda.', 503);
