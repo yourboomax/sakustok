@@ -34,6 +34,22 @@ class MonitoringTest extends TestCase
         $this->member = User::factory()->create(['role' => 'member']);
     }
 
+    public function test_scan_freshness_matches_hosting_cron_and_rejects_invalid_evidence(): void
+    {
+        $this->freezeSecond();
+        foreach ([6 => false, 11 => true, -1 => true] as $age => $overdue) {
+            DB::table('settings')->updateOrInsert(['key' => 'monitor_last_scan'], [
+                'value' => now()->subMinutes($age)->toIso8601String(),
+            ]);
+            $this->assertSame($overdue, app(OperationsMonitor::class)->summary()['overdue']);
+        }
+        DB::table('settings')->where('key', 'monitor_last_scan')->update(['value' => 'broken']);
+        $summary = app(OperationsMonitor::class)->summary();
+        $this->assertTrue($summary['overdue']);
+        $this->assertNull($summary['lastScan']);
+        $this->assertNull(app(\App\Actions\AdminPanel::class)->dashboard()['lastScan']);
+    }
+
     public function test_all_logs_require_admin_and_never_show_payloads_or_exceptions(): void
     {
         $this->get('/admin/monitoring')->assertNotFound();

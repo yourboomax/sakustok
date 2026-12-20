@@ -309,6 +309,47 @@ class H2hTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_api_does_not_read_or_replay_an_order_from_another_environment(): void
+    {
+        $this->fund();
+        $order = app(TransactionService::class)->create($this->user, $this->input);
+        DB::table('transactions')->where('id', $order->id)->update(['environment' => 'live']);
+        $this->api('transactions/'.$order->ref_id)->assertNotFound();
+        $this->api('transactions', $this->input)->assertStatus(409);
+        $this->assertDatabaseCount('transactions', 1);
+        DB::table('transactions')->where('id', $order->id)->update(['created_at' => now()->subHour()]);
+        $this->assertSame(0, app(\App\Actions\OperationsMonitor::class)->summary()['stale']);
+    }
+
+    public function test_revocation_preserves_one_delivery_for_an_already_accepted_order(): void
+    {
+        $this->fund();
+        Http::fake();
+        $key = ApiCredential::first();
+        $key->update(['webhook_url' => 'https://1.1.1.1/receive']);
+        $order = app(TransactionService::class)->create($this->user, $this->input);
+        app(TransactionProcessor::class)->process($order->id);
+        $id = DB::table('webhook_deliveries')->sole()->id;
+        $key->update(['revoked_at' => now()]);
+        $service = app(WebhookService::class);
+        $service->deliver($id);
+        $service->deliver($id);
+        Http::assertSentCount(1);
+        $this->assertDatabaseCount('webhook_deliveries', 1);
+        $this->assertDatabaseHas('webhook_deliveries', ['id' => $id, 'outcome' => 'delivered']);
+    }
+
+    public function test_sandbox_finalization_never_queues_external_webhooks(): void
+    {
+        app(CredentialService::class)->issue($this->user, 'sandbox', [], 'https://1.1.1.1/receive');
+        $order = app(TransactionService::class)->create($this->user, [
+            'ref_id' => 'sandbox-only', 'sku' => 'TEST-SUCCESS', 'destination' => '00123',
+        ], 'sandbox');
+        app(TransactionProcessor::class)->process($order->id);
+        $this->assertSame('success', $order->fresh()->status);
+        Queue::assertNotPushed(DispatchMemberWebhook::class);
+    }
+
     public function test_signed_webhook_uses_only_public_fields_and_retries(): void
     {
         $this->fund();

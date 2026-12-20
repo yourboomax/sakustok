@@ -116,7 +116,7 @@
                     @endif
 
                     <p class="text-sm leading-6 text-slate-600">
-                        {{ $production ? 'Transaksi memakai saldo panel dan hanya diproses saat layanan transaksi aktif.' : 'Uji pesanan dan webhook tanpa mengurangi saldo. Gunakan SKU uji dari dokumentasi API.' }}
+                        {{ $production ? 'Transaksi memakai saldo panel dan hanya diproses saat layanan transaksi aktif.' : 'Uji pesanan tanpa mengurangi saldo. Sandbox tidak mengirim webhook. Lihat contoh di playground.' }}
                     </p>
 
                     <div class="rounded-xl bg-slate-50 px-4 py-3 text-sm">

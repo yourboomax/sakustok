@@ -63,7 +63,7 @@ Untuk membaca [daftar harga resmi Buyer](https://developer.digiflazz.com/api/buy
 
 ## Monitoring dan pemeriksaan anti-fraud
 
-Buka `/admin/monitoring` untuk status antrean database, galat API, webhook, kasus aktif dan waktu pemindaian. Pemindaian manual: `/Applications/XAMPP/xamppfiles/bin/php artisan h2h:monitor`. Untuk pemindaian setiap menit, jalankan scheduler seperti di atas. Jika belum ada pemindaian selama tiga menit, panel menampilkan peringatan. Antrean kosong tidak membuktikan worker aktif.
+Buka `/admin/monitoring` untuk status antrean database, galat API, webhook, kasus aktif dan waktu pemindaian. Pemindaian manual: `/Applications/XAMPP/xamppfiles/bin/php artisan h2h:monitor`. Untuk pemindaian setiap menit, jalankan scheduler seperti di atas. Jika belum ada pemindaian valid selama sepuluh menit, panel menampilkan peringatan. Antrean kosong tidak membuktikan worker aktif.
 
 - `/admin/monitoring/log` menampilkan metadata dari 11 sumber. Filter menurut tanggal WIB, ID, IP atau HTTP sesuai sumber. Log keamanan baru dikumpulkan setelah migrasi dan listener aktif. Tidak membaca file log server mentah atau menampilkan payload job, token dan stack trace.
 - `/admin/monitoring/anti-fraud` menjelaskan 11 aturan (termasuk bot formulir) beserta ambang dan jendela waktu. Periksa bukti dan catat keputusan. Pemindaian tidak memblokir akun, mengirim transaksi, atau mentransfer dana. Sinyal dari IP bersama atau pelanggan yang memesan berkali-kali dapat merupakan aktivitas sah. Kasus yang ditutup dapat dibuka kembali jika ada bukti baru.

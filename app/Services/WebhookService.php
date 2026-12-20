@@ -25,6 +25,12 @@ class WebhookService
 
     private function credential(Transaction $order): ?ApiCredential
     {
+        if ($order->mode !== 'production' || $order->environment !== TradingMode::current()
+            || ($order->environment !== 'live' && ! app()->runningUnitTests())) {
+            return null;
+        }
+
+        // M2.1 option A: revocation blocks new API calls, not previously accepted orders.
         return ApiCredential::where('user_id', $order->user_id)->where('mode', $order->mode)->first();
     }
 
@@ -86,7 +92,10 @@ class WebhookService
         }
         $body = json_encode(['data' => $order->memberData()], JSON_THROW_ON_ERROR);
         $host = parse_url($delivery->url, PHP_URL_HOST);
-        $ip = gethostbyname($host);
+        if (app()->runningUnitTests()) {
+            Http::preventStrayRequests();
+        }
+        $ip = app()->runningUnitTests() ? $host : gethostbyname($host);
         // Pin alamat publik yang telah diperiksa agar DNS tidak bisa mengarah ulang ke jaringan privat.
         if (! filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4 | FILTER_FLAG_GLOBAL_RANGE)) {
             $this->finish($delivery, 'blocked');

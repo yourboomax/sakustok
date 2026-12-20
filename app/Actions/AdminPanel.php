@@ -33,7 +33,7 @@ class AdminPanel
             'cost' => ['today' => (int) $money($today)->cost, 'month' => (int) $money($month)->cost],
             'stale' => $stale->count(),
             'openAlerts' => DB::table('fraud_alerts')->whereIn('state', ['open', 'investigating'])->count(),
-            'lastScan' => DB::table('settings')->where('key', 'monitor_last_scan')->value('value'),
+            'lastScan' => \App\Services\ServiceReadiness::lastScan(),
             'balance' => TradingMode::ordersEnabled() && ($snapshot['environment'] ?? null) === $mode ? $snapshot : null,
             'members' => User::where('role', 'member')->count(),
             'deposits' => Deposit::where('environment', $mode)->where('needs_review', true)->count(),

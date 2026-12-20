@@ -9,8 +9,16 @@ class TelegramTransport
 {
     public function __construct(private Client $client) {}
 
+    public function available(): bool
+    {
+        return ! app()->runningUnitTests() && TradingMode::current() === 'live';
+    }
+
     public function send(string $message): array
     {
+        if (! $this->available() || config('telegram_ops.enabled') !== true) {
+            return ['nonaktif', 0];
+        }
         // Keep token-bearing URLs out of application HTTP events and exception reports.
         try {
             $response = $this->client->post('https://api.telegram.org/bot'.config('telegram_ops.token').'/sendMessage', [
