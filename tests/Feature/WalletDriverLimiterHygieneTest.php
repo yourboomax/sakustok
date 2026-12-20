@@ -88,6 +88,13 @@ class WalletDriverLimiterHygieneTest extends TestCase
         $this->assertSame(15000, $wallet->amount($user->id));
         $this->assertSame(1, BalanceMutation::where('user_id', $user->id)->count());
 
+        try {
+            $wallet->refund($trx);
+            $this->fail('Refund tanpa debit berhasil.');
+        } catch (H2hException $exception) {
+            $this->assertSame('24', $exception->reason);
+        }
+
         // Kredit deposit ganda dengan reference_id sama wajib gagal dan membatalkan increment saldo.
         try {
             $wallet->creditDeposit($user->id, 10, 15000);
@@ -323,6 +330,22 @@ class WalletDriverLimiterHygieneTest extends TestCase
 
         $this->assertSame(0, Balance::where('user_id', $user->id)->count());
         $this->assertSame(0, BalanceMutation::where('user_id', $user->id)->count());
+    }
+
+    public function test_missing_balance_after_update_rolls_back_the_entire_credit(): void
+    {
+        $user = User::factory()->create();
+        DB::unprepared('CREATE TRIGGER lose_balance AFTER UPDATE ON balances BEGIN DELETE FROM balances WHERE id = NEW.id; END;');
+        try {
+            app(WalletService::class)->creditDeposit($user->id, 1, 1000);
+            $this->fail('Saldo akhir yang hilang tidak boleh dianggap nol.');
+        } catch (H2hException $exception) {
+            $this->assertSame(503, $exception->http);
+        } finally {
+            DB::unprepared('DROP TRIGGER IF EXISTS lose_balance');
+        }
+        $this->assertDatabaseCount('balances', 0);
+        $this->assertDatabaseCount('balance_mutations', 0);
     }
 
     public function test_deposit_continue_quota_exhaustion_does_not_exhaust_deposit_store_bucket(): void

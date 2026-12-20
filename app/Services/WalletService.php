@@ -82,6 +82,11 @@ class WalletService
                 if ((clone $wallet)->lockForUpdate()->value('amount') === null) {
                     throw new H2hException('99', 'Saldo tidak dapat diverifikasi.', 503);
                 }
+                if ($type === 'refund' && ! BalanceMutation::where('reference_type', 'transaction')
+                    ->where('reference_id', $referenceId)->where('type', 'purchase')
+                    ->where('user_id', $userId)->where('amount', -$amount)->lockForUpdate()->first()) {
+                    throw new H2hException('24', 'Debit asal pengembalian dana tidak cocok.', 409);
+                }
                 if ($wallet->where('amount', '<=', PHP_INT_MAX - $amount)->increment('amount', $amount) !== 1) {
                     throw new H2hException('99', 'Batas saldo terlampaui.');
                 }
