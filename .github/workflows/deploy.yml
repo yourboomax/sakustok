@@ -109,4 +109,4 @@ jobs:
                   # sekali saja melalui workflow_run; forced command server membatasi satu paket.
                   sha=$(git rev-parse HEAD)
                   ssh_opts=(-i "$RUNNER_TEMP/deploy_key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" -o BatchMode=yes -T -p "${DEPLOY_PORT:-22}" "$DEPLOY_USER@$DEPLOY_HOST")
-                  base64 < release.tar | ssh "${ssh_opts[@]}".
+                  base64 < release.tar | ssh "${ssh_opts[@]}"
