@@ -1,6 +1,9 @@
 <?php
 
 return [
+    // Daftar IP/CIDR reverse proxy tepercaya (dipisah koma). Kosong = tidak percaya proxy mana pun; wildcard ditolak.
+    'trusted_proxies' => env('TRUSTED_PROXIES', ''),
+
     // Honeypot dan jeda waktu form publik. Dimatikan hanya di suite tes yang tidak menguji fitur ini.
     'bot_guard' => (bool) env('BOT_GUARD_ENABLED', true),
 

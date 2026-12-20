@@ -3,10 +3,12 @@
 use App\Http\Middleware\ForceHttps;
 use App\Http\Middleware\GuardAgainstBots;
 use App\Http\Middleware\SecurityHeaders;
+use App\Http\Middleware\TrustConfiguredProxies;
 use App\Services\H2hException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
@@ -19,7 +21,15 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        $middleware->prepend(ForceHttps::class);
+        $middleware->trustProxies(
+            headers: Request::HEADER_X_FORWARDED_FOR |
+                Request::HEADER_X_FORWARDED_PROTO |
+                Request::HEADER_X_FORWARDED_PORT |
+                Request::HEADER_X_FORWARDED_HOST
+        );
+        // TrustConfiguredProxies wajib berjalan sebelum ForceHttps agar TLS termination di proxy tidak memicu loop 301.
+        $middleware->remove(TrustProxies::class);
+        $middleware->prepend([TrustConfiguredProxies::class, ForceHttps::class]);
         // Pertahankan input asli agar aturan digit margin sama dengan CLI.
         $middleware->trimStrings(except: ['default_margin']);
         $middleware->append(SecurityHeaders::class);

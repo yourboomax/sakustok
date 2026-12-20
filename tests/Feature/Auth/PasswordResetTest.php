@@ -70,4 +70,24 @@ class PasswordResetTest extends TestCase
             return true;
         });
     }
+
+    public function test_password_can_be_reset_with_uppercase_email(): void
+    {
+        Notification::fake();
+
+        $user = User::factory()->create(['email' => 'reseller@example.com']);
+
+        $this->post('/forgot-password', ['email' => 'RESELLER@EXAMPLE.COM']);
+
+        Notification::assertSentTo($user, ResetPassword::class, function ($notification) {
+            $this->post('/reset-password', [
+                'token' => $notification->token,
+                'email' => '  RESELLER@Example.COM ',
+                'password' => 'new-password-123',
+                'password_confirmation' => 'new-password-123',
+            ])->assertSessionHasNoErrors()->assertRedirect(route('login'));
+
+            return true;
+        });
+    }
 }

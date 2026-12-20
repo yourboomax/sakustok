@@ -16,7 +16,7 @@
     @if (!$ready)
         <p class="rounded-xl bg-amber-50 p-4 text-sm text-amber-950">Username dan API key belum lengkap di konfigurasi server. Jangan masukkan kunci melalui halaman ini.</p>
     @else
-        <p class="text-sm leading-6 text-slate-600">Penarikan resmi dibatasi satu kali per lima menit. Sinkronisasi otomatis dijadwalkan setiap sepuluh menit. Pembelian tetap nonaktif sampai konfigurasi transaksi dan callback resmi diverifikasi.</p>
+        <p class="text-sm leading-6 text-slate-600">Penarikan resmi dibatasi satu kali per lima menit. Sinkronisasi otomatis dijadwalkan setiap 30 menit. Pembelian tetap nonaktif sampai konfigurasi transaksi dan callback resmi diverifikasi.</p>
     @endif
     @if ($unmapped > 0)
         <x-admin.card title="Impor semua produk">
