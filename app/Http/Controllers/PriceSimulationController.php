@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Product;
 use App\Services\PriceSimulation;
+use App\Services\TradingMode;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
@@ -11,6 +12,7 @@ class PriceSimulationController
 {
     public function __invoke(Request $request, PriceSimulation $simulation, ?Product $product = null): View
     {
+        abort_if($product && $product->environment !== TradingMode::current(), 404);
         $current = $product?->price?->price;
         $catalogMinimum = $product?->price?->min_margin;
         $reference = $product?->sellers()->available()->where('supplier', '!=', 'sandbox')->first()?->cost;

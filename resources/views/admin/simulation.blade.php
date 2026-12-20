@@ -8,7 +8,7 @@
         @if ($product)
             <h2 class="break-words text-xl font-bold">{{ $product->sku }} · {{ $product->name }}</h2>
             <p>{{ $product->environment }} · {{ $product->status }} · {{ $product->locked ? 'Dikunci' : 'Otomatis' }}</p>
-            <p>Harga publik tercatat {{ $rp($current) }} · Minimum katalog {{ $rp($catalogMinimum) }} · Modal pemasok prioritas {{ $rp($reference) }}</p>
+            <p>{{ $product->status === 'active' ? 'Harga publik aktif' : 'Harga publik tercatat' }} {{ $rp($current) }} · Minimum katalog {{ $rp($catalogMinimum) }} · Modal pemasok prioritas {{ $rp($reference) }}</p>
             @if (!$reference)<p class="font-bold text-amber-100">Modal tidak diketahui. Isi asumsi manual untuk mencoba skenario hipotetis.</p>@endif
             <a class="inline-block underline" href="{{ route('admin.simulation') }}">Gunakan contoh terpisah</a>
         @else

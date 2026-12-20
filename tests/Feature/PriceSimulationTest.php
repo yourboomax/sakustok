@@ -19,7 +19,8 @@ class PriceSimulationTest extends TestCase
     public function test_only_admin_can_view_or_calculate(): void
     {
         $url = route('admin.simulation');
-        $this->get($url)->assertRedirect();
+        $this->get($url)->assertNotFound();
+        $this->post($url, self::INPUT)->assertNotFound();
         $this->actingAs(User::factory()->create())->get($url)->assertForbidden();
         $this->post($url, self::INPUT)->assertForbidden();
         $this->actingAs(User::factory()->create(['role' => 'admin']))->get($url)->assertOk()->assertSee('Data contoh');
@@ -49,6 +50,8 @@ class PriceSimulationTest extends TestCase
         $product->sellers()->update(['is_blocked' => true]);
         $url = route('admin.simulation', $product);
         $this->actingAs(User::factory()->create(['role' => 'admin']))->get($url)->assertOk()->assertSee('Modal tidak diketahui');
+        $this->post($url, self::INPUT)->assertOk()->assertSee('Usulan Rp10.300');
+        $this->get($url)->assertDontSee('Usulan Rp10.300');
         foreach ([
             ['modal', null], ['modal', 0], ['biaya', -1], ['minimum', 1000000001],
             ['kenaikan', '99999999999999999999'], ['member', '1.2'], ['vip', 10000000000],
@@ -59,5 +62,7 @@ class PriceSimulationTest extends TestCase
         foreach (['100.01', '1e2', '-1', '0.001', '101'] as $percent) {
             $this->post($url, ['unit' => 'persen', 'member' => $percent] + self::INPUT)->assertSessionHasErrors('member');
         }
+        $product->update(['environment' => 'sandbox']);
+        $this->get($url)->assertNotFound();
     }
 }
