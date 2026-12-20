@@ -59,7 +59,7 @@ class SellerComparisonTest extends TestCase
         $url = '/admin/pemasok';
         $other = Product::where('environment', 'sandbox')->firstOrFail();
         $this->get($url.'/'.$other->id)->assertNotFound();
-        $this->get($url.'?q=diamonds&status=active')->assertOk()->assertSee('ML86')->assertDontSee('FF70');
+        $this->get($url.'?q=86%20diamonds&status=active')->assertOk()->assertSee('ML86')->assertDontSee('FF70');
         $this->get($url.'?q=FF70')->assertSee('FF70')->assertDontSee('ML86');
         $this->get($url.'?q=0')->assertSee('FF70')->assertDontSee('ML86');
         $this->get($url.'?status=inactive')->assertSee('Produk tidak ditemukan');
@@ -134,6 +134,27 @@ class SellerComparisonTest extends TestCase
         Queue::assertNothingPushed();
     }
 
+    public function test_live_history_is_separate_and_queries_are_bounded(): void
+    {
+        config(['h2h.driver' => 'digiflazz', 'h2h.testing' => false]);
+        $this->product->update(['environment' => 'live']);
+        $seller = $this->seller(17000, ['supplier' => 'digiflazz']);
+        $this->attempt($seller->id, 10, 'success', ['environment' => 'live']);
+        $this->attempt($seller->id, 20, 'failed');
+        $this->get('/admin/pemasok/'.$this->product->id.'?pilih=andal')
+            ->assertOk()->assertSee('Riwayat aktual')->assertSee('100,00%')->assertSee('Tidak ada kandidat');
+        foreach (range(1, 20) as $i) {
+            $this->seller(18000, ['supplier' => 'digiflazz']);
+        }
+        DB::enableQueryLog();
+        DB::flushQueryLog();
+        $rows = app(SellerComparison::class)->detail($this->product->id, 'biaya')['rows'];
+        $this->assertCount(22, $rows);
+        $this->assertLessThanOrEqual(4, count(DB::getQueryLog()));
+        DB::disableQueryLog();
+        Http::assertNothingSent();
+    }
+
     public function test_responsive_admin_views_in_chrome(): void
     {
         $chrome = (new ExecutableFinder)->find('google-chrome');
@@ -148,20 +169,23 @@ class SellerComparisonTest extends TestCase
             $html = preg_replace('/<link\b[^>]*>/i', '', $html);
             $file = tempnam(storage_path('framework'), 'seller-').'.html';
             try {
-                file_put_contents($file, str_replace('</head>', '<style>'.$css.'</style></head>', $html).<<<'HTML'
+                $document = str_replace('</head>', '<style>'.$css.'</style></head>', $html).<<<'HTML'
 <script>
 const main = document.querySelector('main');
-if (main && main.offsetWidth && document.documentElement.scrollWidth <= innerWidth &&
-    [...main.querySelectorAll('a')].every(a => a.offsetHeight && a.getBoundingClientRect().right <= innerWidth)) {
-    document.title = 'PASS-' + innerWidth;
-}
+const links = [...main.querySelectorAll('a')];
+const right = Math.max(...links.map(a => a.getBoundingClientRect().right));
+const width = document.documentElement.scrollWidth;
+parent.document.title = main.offsetWidth && width <= innerWidth && right <= innerWidth && links.every(a => a.offsetHeight)
+    ? 'PASS-' + innerWidth : 'FAIL-' + [innerWidth, width, right, main.offsetWidth].join('-');
 </script>
-HTML);
+HTML;
                 foreach ([390, 1440] as $width) {
+                    file_put_contents($file, '<!doctype html><title>Loading</title><iframe width="'.$width.'" height="900" srcdoc="'.e($document).'"></iframe>');
                     $process = new Process([$chrome, '--headless', '--disable-gpu', '--disable-background-networking',
-                        '--host-resolver-rules=MAP * ~NOTFOUND', '--window-size='.$width.',900', '--dump-dom', 'file://'.$file]);
+                        '--host-resolver-rules=MAP * ~NOTFOUND', '--window-size=1600,1050', '--dump-dom', 'file://'.$file]);
                     $process->setTimeout(20)->mustRun();
-                    $this->assertTrue(str_contains($process->getOutput(), '<title>PASS-'.$width.'</title>'), $url.' '.$width);
+                    preg_match('/<title>([^<]+)<\/title>/', $process->getOutput(), $matches);
+                    $this->assertSame('PASS-'.$width, $matches[1] ?? '', $url);
                 }
             } finally {
                 unlink($file);
