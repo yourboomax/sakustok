@@ -15,6 +15,11 @@
             <x-text-input id="email" name="email" type="email" class="mt-2 block w-full" :value="old('email', $user->email)" required autocomplete="email" />
             <x-input-error class="mt-2" :messages="$errors->get('email')" />
         </div>
+        <div>
+            <x-input-label for="whatsapp" value="Nomor WhatsApp" />
+            <x-text-input id="whatsapp" name="whatsapp" type="tel" class="mt-2 block w-full" :value="old('whatsapp', $user->whatsapp)" required autocomplete="tel" placeholder="081234567890" />
+            <x-input-error class="mt-2" :messages="$errors->get('whatsapp')" />
+        </div>
         @if (! $user->hasVerifiedEmail())
             <div class="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-950">
                 @if (session('status') === 'verification-link-sent')
