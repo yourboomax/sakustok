@@ -26,6 +26,8 @@ class SecurityHeaders
         }
         if ($sensitive) {
             $headers->set('Cache-Control', 'no-store, private');
+            // LiteSpeed membaca header ini sendiri; tanpa itu proxy tetap memberi s-maxage pada respons.
+            $headers->set('X-LiteSpeed-Cache-Control', 'no-cache');
         }
         $headers->set('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
         $headers->set('Cross-Origin-Opener-Policy', 'same-origin');
