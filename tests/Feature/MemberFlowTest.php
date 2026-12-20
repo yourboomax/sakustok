@@ -84,6 +84,38 @@ class MemberFlowTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_unpaid_deposit_can_be_reopened_only_by_its_owner_before_expiry(): void
+    {
+        $user = User::factory()->create();
+        $base = ['user_id' => $user->id, 'environment' => TradingMode::guard(), 'method' => 'QRIS', 'amount' => 50000,
+            'fee' => 1000, 'expired_at' => now()->addHour(), 'checkout_url' => 'https://tripay.co.id/checkout/ABC'];
+        $mine = Deposit::create([...$base, 'merchant_ref' => 'INV-OPEN', 'gateway_ref' => 'REF-OPEN']);
+        $paid = Deposit::create([...$base, 'merchant_ref' => 'INV-PAID', 'gateway_ref' => 'REF-PAID', 'status' => 'paid']);
+        $late = Deposit::create([...$base, 'merchant_ref' => 'INV-LATE', 'gateway_ref' => 'REF-LATE', 'expired_at' => now()->subMinute()]);
+        $review = Deposit::create([...$base, 'merchant_ref' => 'INV-REVIEW', 'gateway_ref' => 'REF-REVIEW', 'needs_review' => true]);
+        $otherMode = Deposit::create([...$base, 'merchant_ref' => 'INV-MODE', 'gateway_ref' => 'REF-MODE', 'environment' => 'live']);
+        $foreign = Deposit::create(['user_id' => User::factory()->create()->id, 'environment' => TradingMode::guard(),
+            'method' => 'QRIS', 'amount' => 50000, 'fee' => 0, 'expired_at' => now()->addHour(),
+            'merchant_ref' => 'INV-FOREIGN', 'gateway_ref' => 'REF-FOREIGN', 'checkout_url' => 'https://tripay.co.id/checkout/XYZ']);
+        $unsafe = Deposit::create([...$base, 'merchant_ref' => 'INV-UNSAFE', 'gateway_ref' => 'REF-UNSAFE', 'checkout_url' => 'https://evil.example/checkout']);
+
+        $this->get(route('deposits.continue', $mine))->assertRedirect('/login');
+        $this->actingAs($user)->get('/deposit/riwayat')->assertOk()
+            ->assertSee(route('deposits.continue', $mine), false)
+            ->assertDontSee(route('deposits.continue', $paid), false)
+            ->assertDontSee(route('deposits.continue', $late), false)
+            ->assertDontSee(route('deposits.continue', $unsafe), false);
+        $this->get(route('deposits.continue', $mine))->assertRedirect('https://tripay.co.id/checkout/ABC');
+        foreach ([$paid, $late, $review, $otherMode, $foreign, $unsafe] as $deposit) {
+            $response = $this->get(route('deposits.continue', $deposit))->assertRedirect()->assertSessionHasErrors('h2h');
+            $this->assertStringNotContainsString('tripay.co.id', (string) $response->headers->get('Location'));
+        }
+        $this->get(route('deposits.continue', 999999))->assertNotFound();
+        $frozen = User::factory()->create(['status' => 'frozen']);
+        $this->actingAs($frozen)->get(route('deposits.continue', $mine))->assertRedirect()->assertSessionHasErrors('h2h');
+        $this->assertDatabaseHas('deposits', ['id' => $mine->id, 'status' => 'unpaid']);
+    }
+
     public function test_mock_mode_disables_member_orders_and_deposits_outside_unit_tests(): void
     {
         config(['h2h.driver' => 'digiflazz', 'h2h.testing' => true, 'h2h.username' => null, 'h2h.key' => null, 'h2h.callback_secret' => null]);
