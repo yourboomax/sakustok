@@ -34,6 +34,18 @@ class AdminEntryTest extends TestCase
         $this->assertAuthenticatedAs($admin);
     }
 
+    public function test_private_entry_and_signed_in_pages_forbid_shared_caches(): void
+    {
+        $path = '/'.AdminEntry::segment();
+        foreach (['/login', '/register', '/forgot-password', $path] as $url) {
+            $this->get($url)->assertOk()->assertHeader('Cache-Control', 'no-store, private');
+        }
+        $member = User::factory()->create(['role' => 'member']);
+        foreach (['/dashboard', '/'] as $url) {
+            $this->actingAs($member)->get($url)->assertOk()->assertHeader('Cache-Control', 'no-store, private');
+        }
+    }
+
     public function test_guests_and_rotated_paths_are_hidden(): void
     {
         $old = '/'.AdminEntry::segment();
