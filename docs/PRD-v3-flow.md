@@ -20,6 +20,7 @@ Ringkasan: P0 sampai P2 backlog v2 sudah dikerjakan sebagian besar lewat PR #19,
 | Admin (KPI omzet/modal/laba, filter tanggal, ekspor CSV, pengumuman, pengaturan nama situs dan banner pemeliharaan) | Selesai |
 | 2FA TOTP, kode pemulihan, kunci WhatsApp profil | Selesai |
 | Skor seller otomatis (informasi admin, tanpa mengubah urutan) | Selesai |
+| CI konkurensi MySQL 8.4 InnoDB (P0-05: Wallet, TriPay, Supplier, Webhook) | **PENDING CI** (konfigurasi selesai di `.github/workflows/wallet.yml`, menunggu eksekusi GitHub Actions) |
 
 Angka tes terakhir: 361 tes lulus pada suite lokal Windows (lihat log CI untuk angka terkini).
 
@@ -111,6 +112,20 @@ Implementasi mengikuti pola Tahap A, lalu dokumentasi dan PRD diperbarui kembali
 - Tidak ada perubahan pada kontrak lama (API, webhook, format respons) tanpa tes yang membuktikan kompatibilitas.
 - Tidak ada rahasia di repo.
 - Ringkasan perubahan dan bukti tes ada di deskripsi PR.
+
+### Pengujian konkurensi MySQL 8.4 / InnoDB (P0-05)
+
+Workflow `.github/workflows/wallet.yml` diperluas untuk menguji race condition pada `mysql:8.4` (`pull_request` ke `main`, `push` ke `main` dan `feat/**`, serta `workflow_dispatch`):
+
+- **Isolasi & verifikasi mesin:** memakai database CI terisolasi (`sakustok_ci_test` / `sakustok_ci`, `DB_SOCKET=''`), memverifikasi `VERSION()` `8.4.*` dan `@@default_storage_engine = InnoDB`, menjalankan `php artisan migrate --force` + `migrate:status`, lalu memverifikasi seluruh `BASE TABLE` memakai engine `InnoDB`.
+- **Konsistensi subprocess & bootstrap:** `composer install --no-plugins --no-scripts` diikuti `php artisan package:discover --no-interaction`, `pdo_sqlite` (dipakai `WebhookRaceTest` untuk guard PDO lintas DB), dan `npm run build` (dibutuhkan `GET /integrasi` pada `WebhookRaceTest`). Subprocess (`wallet-process.php`, `tripay-process.php`, `supplier-process.php`, `webhook-worker.php`) mewarisi variabel `DB_*` yang sama dan tervalidasi oleh `RaceDatabase::child()`.
+- **Eksekusi serial tanpa skip diam-diam:** keempat suite dijalankan berurutan dengan `--testdox --fail-on-skipped --fail-on-incomplete --fail-on-warning`:
+  - **Wallet (`WalletRaceTest`):** inisialisasi saldo serentak & debit bersyarat lintas 2 koneksi MySQL, duplikasi `purchase`/`refund` via `unique_ledger_entry`, dan `ref_id` sama panel+API.
+  - **TriPay (`TripayRaceTest`):** pembacaan `DepositService::reconcile()` saat callback sedang commit `PAID` sehingga tetap 1 mutasi Rp50.000. *(Duplikasi callback & edge case biaya/waktu tercakup di suite SQLite `TripayReconcileTest`/`MemberFlowTest`.)*
+  - **Supplier (`SupplierRaceTest`):** koneksi callback kedua & subprocess `GET_LOCK` (`information_schema.processlist`), konflik/timeout/ack `03`, pemulihan `send_token`, dan retry refund SQLSTATE `40001` simulasi.
+  - **Webhook (`WebhookRaceTest`):** klaim serentak subprocess `webhook-worker.php`, pencegahan kirim ganda, backoff 8 upaya dengan satu `event_id`, `webhooks:recover`, dan guard identitas DB/tabel antrean.
+- **Status saat ini:** **PENDING CI** (belum dinyatakan `PASS` sampai keempat suite benar-benar lulus di GitHub Actions MySQL 8.4 InnoDB).
+- **Kriteria penerimaan pengujian:** migrasi maju MySQL 8.4 bersih dengan seluruh tabel `InnoDB`, keempat race suite lulus di GitHub Actions tanpa skip/warning/incomplete, dan suite SQLite PHP 8.2/8.4 tetap lulus.
 
 ---
 
