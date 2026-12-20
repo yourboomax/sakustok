@@ -38,11 +38,13 @@ class AdminEntryTest extends TestCase
     {
         $path = '/'.AdminEntry::segment();
         foreach (['/login', '/register', '/forgot-password', $path] as $url) {
-            $this->get($url)->assertOk()->assertHeader('Cache-Control', 'no-store, private');
+            $this->get($url)->assertOk()->assertHeader('Cache-Control', 'no-store, private')
+                ->assertHeader('X-LiteSpeed-Cache-Control', 'no-cache');
         }
         $member = User::factory()->create(['role' => 'member']);
         foreach (['/dashboard', '/'] as $url) {
-            $this->actingAs($member)->get($url)->assertOk()->assertHeader('Cache-Control', 'no-store, private');
+            $this->actingAs($member)->get($url)->assertOk()->assertHeader('Cache-Control', 'no-store, private')
+                ->assertHeader('X-LiteSpeed-Cache-Control', 'no-cache');
         }
     }
 
