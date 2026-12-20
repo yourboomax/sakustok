@@ -107,21 +107,19 @@ class ApiKeyAuditAndRateLimitTest extends TestCase
         $this->assertDatabaseCount('security_events', 0);
 
         // Rollback atomik jika insert security_events gagal di dalam transaksi.
-        DB::unprepared(<<<'SQL'
-            CREATE TRIGGER abort_security_event_insert
-            BEFORE INSERT ON security_events
-            WHEN NEW.event = 'api.key_issued'
-            BEGIN
-                SELECT RAISE(ABORT, 'simulated failure');
-            END;
-        SQL);
+        $failure = new \PDOException('Simulasi kegagalan security_events');
+        DB::connection()->beforeExecuting(function ($sql, $bindings, $connection) use ($failure) {
+            if (str_starts_with($sql, 'insert into '.$connection->getQueryGrammar()->wrapTable('security_events').' ')
+                && in_array('api.key_issued', $bindings, true)) {
+                throw new QueryException($connection->getName(), $sql, $bindings, $failure);
+            }
+        });
 
         try {
             app(CredentialService::class)->issue($user, 'sandbox', [], null, '127.0.0.1');
             $this->fail('Kegagalan security_events harus memicu rollback.');
-        } catch (QueryException) {
-        } finally {
-            DB::unprepared('DROP TRIGGER IF EXISTS abort_security_event_insert;');
+        } catch (QueryException $exception) {
+            $this->assertSame($failure, $exception->getPrevious());
         }
 
         $this->assertDatabaseCount('api_credentials', 0);
