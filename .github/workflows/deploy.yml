@@ -38,10 +38,10 @@ jobs:
               run: |
                   set -eu
                   runs=$(gh api "repos/$REPOSITORY/actions/runs?head_sha=$SHA&branch=main&event=push&per_page=100" \
-                      --jq '[.workflow_runs[] | select(.name == "Tes SakuStok" or .name == "Audit saldo")] | group_by(.name) | map(max_by(.run_attempt))')
+                      --jq '[.workflow_runs[] | select(.name == "Tes SakuStok" or .name == "Audit saldo") | {name, conclusion, run_attempt}]')
                   for name in "Tes SakuStok" "Audit saldo"; do
-                      status=$(printf '%s' "$runs" | jq -r --arg name "$name" '[.[] | select(.[0].name == $name) | .[0].conclusion] | first // "missing"')
-                      [ "$status" = "success" ] || { echo "Workflow $name untuk ${SHA:0:7} belum sukses: $status"; exit 1; }
+                      result=$(printf '%s' "$runs" | jq -r --arg name "$name" '[.[] | select(.name == $name)] | max_by(.run_attempt).conclusion // "missing"')
+                      [ "$result" = "success" ] || { echo "Workflow $name untuk ${SHA:0:7} belum sukses: $result"; exit 1; }
                   done
                   echo "Kedua workflow hijau untuk ${SHA:0:7}"
 
