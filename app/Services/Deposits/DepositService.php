@@ -55,9 +55,33 @@ class DepositService
             $deposit->update(['needs_review' => true]);
             throw $error;
         }
-        $deposit->update(['gateway_ref' => $data['reference'], 'fee' => $data['fee_customer']]);
+        $deposit->update(['gateway_ref' => $data['reference'], 'fee' => $data['fee_customer'], 'checkout_url' => $data['checkout_url']]);
 
         return $data['checkout_url'];
+    }
+
+    /**
+     * Tautan bayar ulang hanya untuk deposit yang masih menunggu pembayaran milik member ini.
+     * Tagihan tidak dibuat baru; pembayaran lama tetap diverifikasi oleh callback.
+     */
+    public function checkoutUrl(User $user, Deposit $deposit): string
+    {
+        if ($user->isFrozen()) {
+            throw new H2hException('13', 'Akun belum dapat mengisi saldo.', 403);
+        }
+        if ($deposit->user_id !== $user->id || $deposit->status !== 'unpaid' || $deposit->needs_review
+            || ! $deposit->checkout_url || $deposit->expired_at->lte(now())) {
+            throw new H2hException('23', 'Tagihan ini tidak bisa dibayar lagi. Buat deposit baru.', 409);
+        }
+        if ($deposit->environment !== TradingMode::guard()) {
+            throw new H2hException('23', 'Tagihan ini dibuat di mode lain. Buat deposit baru.', 409);
+        }
+        // Jangan pernah mengalihkan ke alamat dari basis data yang bukan halaman pembayaran resmi.
+        if (! str_starts_with($deposit->checkout_url, 'https://tripay.co.id/')) {
+            throw new H2hException('23', 'Tautan pembayaran tidak valid. Buat deposit baru.', 409);
+        }
+
+        return $deposit->checkout_url;
     }
 
     public function callback(array $data): void

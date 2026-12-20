@@ -24,6 +24,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/riwayat/unduh', [MemberController::class, 'export'])->middleware('throttle:10,1,history-csv')->name('orders.export');
     Route::get('/deposit', [DepositController::class, 'create'])->name('deposits.create');
     Route::post('/deposit', [DepositController::class, 'store'])->middleware('throttle:5,1')->name('deposits.store');
+    Route::get('/deposit/{deposit}/lanjutkan', [DepositController::class, 'continue'])->whereNumber('deposit')->middleware('throttle:10,1')->name('deposits.continue');
     Route::get('/deposit/riwayat', [DepositController::class, 'history'])->name('deposits.history');
     Route::get('/mutasi', [MemberController::class, 'mutations'])->name('mutations.index');
     Route::get('/daftar-harga', [MemberController::class, 'prices'])->name('prices.index');

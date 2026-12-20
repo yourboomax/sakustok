@@ -9,7 +9,12 @@
             <span class="break-all font-mono text-xs md:text-sm">{{ $deposit->merchant_ref }}</span>
             <span>{{ config('h2h.tripay.methods.'.$deposit->method, $deposit->method) }}</span>
             <strong class="tabular-nums md:text-right">Rp{{ number_format($deposit->amount, 0, ',', '.') }}</strong>
-            <span><x-member-status :value="$deposit->status" /></span>
+            <span class="flex flex-wrap items-center gap-2">
+                <x-member-status :value="$deposit->status" />
+                @if ($deposit->status === 'unpaid' && $deposit->expired_at->isFuture() && str_starts_with((string) $deposit->checkout_url, 'https://tripay.co.id/'))
+                    <a href="{{ route('deposits.continue', $deposit) }}" class="font-bold text-indigo-700 hover:underline">Bayar</a>
+                @endif
+            </span>
         </div>
     @empty
         <p class="py-3 text-slate-600">Belum ada deposit.</p>

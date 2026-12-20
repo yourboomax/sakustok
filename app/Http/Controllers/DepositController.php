@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Actions\MemberPanel;
 use App\Http\Requests\DepositRequest;
 use App\Http\Requests\TripayCallbackRequest;
+use App\Models\Deposit;
 use App\Services\Deposits\DepositService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -27,6 +28,11 @@ class DepositController
         $url = $deposits->create($request->user(), $request->validated());
 
         return $url ? redirect()->away($url) : redirect()->route('deposits.history')->with('notice', 'Deposit tercatat.');
+    }
+
+    public function continue(Request $request, Deposit $deposit, DepositService $deposits): RedirectResponse
+    {
+        return redirect()->away($deposits->checkoutUrl($request->user(), $deposit));
     }
 
     public function callback(TripayCallbackRequest $request, DepositService $deposits): array
