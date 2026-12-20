@@ -76,3 +76,5 @@ Schedule::call(fn () => app(DepositService::class)->expire())->name('h2h:expire'
 Schedule::command('h2h:sync')->everyThirtyMinutes()->withoutOverlapping(10)
     ->when(fn () => CatalogSyncService::source() === 'digiflazz' && CatalogSyncService::ready());
 Schedule::command('h2h:score-sellers')->hourly()->withoutOverlapping(10);
+Schedule::command('h2h:telegram')->everyMinute()->withoutOverlapping(5)->runInBackground()
+    ->when(fn () => config('telegram_ops.enabled') === true);
