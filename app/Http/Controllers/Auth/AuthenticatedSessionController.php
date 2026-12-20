@@ -28,6 +28,14 @@ class AuthenticatedSessionController extends Controller
 
         $request->session()->regenerate();
 
+        // Akun ber-2FA harus melewati tantangan kode sebelum sesi dianggap terautentikasi penuh.
+        if ($request->user()->hasTwoFactor()) {
+            $request->session()->put(['2fa.pending' => $request->user()->id, '2fa.expires' => now()->addMinutes(10)]);
+            Auth::guard('web')->logout();
+
+            return redirect()->route('two-factor.challenge');
+        }
+
         return redirect()->intended(route($request->user()->isAdmin() ? 'admin.index' : 'dashboard', absolute: false));
     }
 

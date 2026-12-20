@@ -56,6 +56,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
 Route::middleware('auth')->group(function () {
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
+    Route::get('/profile/dua-langkah', [\App\Http\Controllers\TwoFactorController::class, 'show'])->name('two-factor.show');
+    Route::post('/profile/dua-langkah', [\App\Http\Controllers\TwoFactorController::class, 'confirm'])->middleware('throttle:5,1,2fa-confirm')->name('two-factor.confirm');
+    Route::delete('/profile/dua-langkah', [\App\Http\Controllers\TwoFactorController::class, 'destroy'])->middleware('throttle:5,1,2fa-disable')->name('two-factor.destroy');
     Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
 });
 
