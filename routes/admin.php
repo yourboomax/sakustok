@@ -18,6 +18,7 @@ Route::prefix('admin')->name('admin.')->controller(AdminController::class)
         Route::get('/member', 'members')->name('members.index');
         Route::get('/member/{member}', 'member')->name('members.show');
         Route::get('/transaksi', 'transactions')->name('transactions.index');
+    Route::get('/transaksi/unduh', 'exportTransactions')->middleware('throttle:10,1,admin-csv')->name('transactions.export');
         Route::get('/transaksi/{transaction}', 'transaction')->name('transactions.show');
         Route::get('/deposit', 'deposits')->name('deposits.index');
         Route::prefix('katalog')->name('catalog.')->controller(SupplierCatalogController::class)->group(function () {
@@ -31,7 +32,9 @@ Route::prefix('admin')->name('admin.')->controller(AdminController::class)
         Route::get('/produk/baru', 'product')->name('products.create');
         Route::get('/produk/{product}', 'product')->name('products.show');
         Route::get('/rekonsiliasi', 'reconciliation')->name('reconciliation');
-        Route::get('/pengaturan', 'settings')->name('settings');
+        Route::get('/pengumuman', 'announcements')->name('announcements.index');
+    Route::post('/pengumuman/{announcement?}', 'saveAnnouncement')->whereNumber('announcement')->middleware('throttle:5,1,admin-sensitive')->name('announcements.save');
+    Route::get('/pengaturan', 'settings')->name('settings');
         Route::get('/company', 'inbox')->name('inbox');
         Route::get('/audit', 'audit')->name('audit');
 

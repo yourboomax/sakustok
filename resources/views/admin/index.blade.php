@@ -28,5 +28,16 @@
             <a href="{{ $href }}" class="portal-service rounded-2xl border bg-white p-5"><span class="text-sm font-semibold text-slate-600">{{ $title }}</span><p class="mt-2 text-3xl font-bold">{{ $count }}</p></a>
         @endforeach
     </div>
+    <h2 class="text-lg font-bold">Keuangan transaksi sukses</h2>
+    <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        @foreach (['Hari ini' => 'today', 'Bulan ini' => 'month'] as $label => $period)
+            @php($omzet = $revenue[$period]) @php($modal = $cost[$period])
+            <a class="portal-service rounded-2xl border bg-white p-5" href="{{ route('admin.transactions.index', ['mode' => 'production', 'status' => 'success']) }}">
+                <span class="text-sm font-semibold text-slate-600">Omzet {{ $label }}</span>
+                <p class="mt-2 text-2xl font-bold tabular-nums">Rp{{ number_format($omzet, 0, ',', '.') }}</p>
+                <p class="mt-1 text-xs text-slate-600">Modal Rp{{ number_format($modal, 0, ',', '.') }} · Laba <strong class="text-teal-800">Rp{{ number_format($omzet - $modal, 0, ',', '.') }}</strong></p>
+            </a>
+        @endforeach
+    </div>
     <x-admin.card title="Antrean tinjauan"><x-admin.orders :orders="$orders" /></x-admin.card>
 </x-admin.layout>

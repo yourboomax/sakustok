@@ -62,6 +62,7 @@ class MemberPanel
             'categoryCounts' => $this->categoryCounts($this->catalog->brands('production')),
             'recent' => $this->orders($user)->with('product:id,name,brand')->latest('id')->limit(5)->get(),
             'recentDeposits' => Deposit::where('user_id', $user->id)->latest('id')->limit(3)->get(),
+            'announcements' => \App\Models\Announcement::visible()->latest('published_at')->limit(3)->get(['id', 'title', 'body', 'level', 'published_at']),
         ];
     }
 
