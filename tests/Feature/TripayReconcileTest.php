@@ -40,7 +40,7 @@ class TripayReconcileTest extends TestCase
             'expired_time' => now()->addHour()->timestamp, 'customer_email' => $user->email];
     }
 
-    private function callback(string $status = 'PAID'): void
+    private function sendCallback(string $status = 'PAID'): void
     {
         $body = json_encode(['reference' => 'T1', 'merchant_ref' => 'DEP1', 'payment_method_code' => 'QRIS',
             'total_amount' => 50500, 'fee_customer' => 500, 'amount_received' => 50000,
@@ -67,7 +67,7 @@ class TripayReconcileTest extends TestCase
         $this->artisan('tripay:reconcile')->assertSuccessful();
         $this->outcome('paid');
         $this->assertDatabaseHas('balance_mutations', ['reference_id' => $this->row->id, 'balance_after' => 50000]);
-        $this->callback();
+        $this->sendCallback();
         $this->artisan('tripay:reconcile')->assertSuccessful();
         $this->outcome('paid');
         Http::assertSentCount(2);
@@ -103,7 +103,7 @@ class TripayReconcileTest extends TestCase
         $this->travel(61)->minutes();
         Http::fake(['*' => Http::response(['success' => true, 'data' => $this->detail])]);
         $this->artisan('tripay:reconcile')->assertSuccessful();
-        $this->callback();
+        $this->sendCallback();
         $this->outcome('expired', true);
     }
 
@@ -112,7 +112,7 @@ class TripayReconcileTest extends TestCase
         $level = DB::transactionLevel();
         Http::fake(function () use ($level) {
             $this->assertSame($level, DB::transactionLevel());
-            $this->callback();
+            $this->sendCallback();
 
             return Http::response(['success' => true, 'data' => $this->detail]);
         });
@@ -123,7 +123,7 @@ class TripayReconcileTest extends TestCase
     public function test_different_final_is_preserved(): void
     {
         Http::fake(function () {
-            $this->callback('FAILED');
+            $this->sendCallback('FAILED');
 
             return Http::response(['success' => true, 'data' => $this->detail]);
         });
