@@ -1,0 +1,97 @@
+name: Deploy SakuStok
+
+# Hanya commit yang sudah masuk main, dan hanya setelah CI tes serta audit saldo lulus
+# untuk commit yang sama. Merge PR yang belum lulus tidak pernah sampai ke hosting.
+on:
+    workflow_run:
+        workflows: ['Tes SakuStok', 'Audit saldo']
+        types: [completed]
+        branches: [main]
+    workflow_dispatch:
+
+permissions:
+    contents: read
+    actions: read
+
+concurrency:
+    group: deploy-production
+    cancel-in-progress: false
+
+jobs:
+    deploy:
+        name: Rilis ke sakustok.id
+        if: >-
+            github.event_name == 'workflow_dispatch' ||
+            (github.event.workflow_run.conclusion == 'success' &&
+            github.event.workflow_run.head_branch == 'main' &&
+            github.event.workflow_run.event == 'push')
+        runs-on: ubuntu-latest
+        timeout-minutes: 20
+        environment: production
+        steps:
+            - name: Pastikan kedua workflow main sudah hijau
+              if: github.event_name == 'workflow_run'
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  REPOSITORY: ${{ github.repository }}
+                  SHA: ${{ github.event.workflow_run.head_sha }}
+              run: |
+                  set -eu
+                  runs=$(gh api "repos/$REPOSITORY/actions/runs?head_sha=$SHA&branch=main&event=push&per_page=100" \
+                      --jq '[.workflow_runs[] | select(.name == "Tes SakuStok" or .name == "Audit saldo")] | group_by(.name) | map(max_by(.run_attempt))')
+                  for name in "Tes SakuStok" "Audit saldo"; do
+                      status=$(printf '%s' "$runs" | jq -r --arg name "$name" '[.[] | select(.[0].name == $name) | .[0].conclusion] | first // "missing"')
+                      [ "$status" = "success" ] || { echo "Workflow $name untuk ${SHA:0:7} belum sukses: $status"; exit 1; }
+                  done
+                  echo "Kedua workflow hijau untuk ${SHA:0:7}"
+
+            - uses: actions/checkout@v4
+              with:
+                  ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+                  persist-credentials: false
+
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: 22
+                  cache: npm
+
+            - name: Bangun aset
+              run: |
+                  npm ci --ignore-scripts --no-audit
+                  npm run build
+
+            - name: Susun arsip rilis
+              run: |
+                  set -eu
+                  sha=$(git rev-parse HEAD)
+                  git archive --format=tar "$sha" > "$sha.tar"
+                  tar -rf "$sha.tar" public/build
+                  sha256sum "$sha.tar" > SHA256SUMS
+                  tar -cf release.tar "$sha.tar" SHA256SUMS
+                  sha256sum release.tar
+
+            - name: Siapkan kunci deploy
+              env:
+                  DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+                  DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+                  DEPLOY_PORT: ${{ vars.DEPLOY_PORT }}
+                  DEPLOY_HOST_KEY: ${{ vars.DEPLOY_HOST_KEY }}
+                  DEPLOY_HOST_FINGERPRINT: ${{ vars.DEPLOY_HOST_FINGERPRINT }}
+              run: |
+                  set -eu
+                  umask 077
+                  printf '%s\n' "$DEPLOY_SSH_KEY" > "$RUNNER_TEMP/deploy_key"
+                  # Kunci host hostinger sudah diverifikasi dari known_hosts lokal; jangan percaya keyscan mentah.
+                  printf '%s\n' "$DEPLOY_HOST_KEY" > "$RUNNER_TEMP/known_hosts"
+                  ssh-keygen -lf "$RUNNER_TEMP/known_hosts" | grep -Fq "$DEPLOY_HOST_FINGERPRINT" || { echo "Fingerprint kunci host tidak cocok"; exit 1; }
+
+            - name: Unggah dan pasang rilis
+              env:
+                  DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+                  DEPLOY_PORT: ${{ vars.DEPLOY_PORT }}
+                  DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+              run: |
+                  set -eu
+                  # Kunci deploy ber-forced command: satu koneksi menerima paket, memverifikasi checksum,
+                  # mencadangkan basis data, dan memasang rilis. Tidak ada shell atau scp.
+                  base64 < release.tar | ssh -i "$RUNNER_TEMP/deploy_key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" -o BatchMode=yes -p "${DEPLOY_PORT:-22}" "$DEPLOY_USER@$DEPLOY_HOST"
