@@ -102,9 +102,10 @@ class PerformanceRegressionTest extends TestCase
 
         $this->assertSame($count, $stats['received']);
         $this->assertSame($count, $stats['mapped']);
-        // Semua penawaran lebih murah dari harga lama, jadi semua produk dihargai ulang.
-        $this->assertSame($count, $stats['repriced']);
-        $this->assertSame(0, $stats['unavailable']);
+        // Seller sandbox tidak pernah menjadi dasar harga (PR #41), jadi produk yang satu-satunya
+        // seller non-sandbox-nya nonaktif (stok 0, i kelipatan 7) tidak dihargai ulang dan terhitung unavailable.
+        $this->assertSame($count - intdiv($count, 7), $stats['repriced']);
+        $this->assertSame(intdiv($count, 7), $stats['unavailable']);
         foreach ([1, 150, 151, $count] as $id) {
             $this->assertSame(9000 + ($id % 3000), (int) DB::table('supplier_products')->where('id', $id)->value('cost'));
             $this->assertSame(9000 + ($id % 3000) + 500, (int) DB::table('product_prices')->where('product_id', $id)->where('tier', 'public')->value('price'), "id $id");
