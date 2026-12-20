@@ -16,7 +16,7 @@ class ApiCredentialRevocationTest extends TestCase
 {
     use RefreshDatabase;
 
-    private const MIGRATION_FILE = 'database/migrations/2026_12_20_000002_add_revocation_to_api_credentials.php';
+    private const MIGRATION_FILE = 'database/migrations/2026_12_20_000003_add_revocation_to_api_credentials.php';
 
     public function test_existing_credential_with_null_revoked_at_is_active_and_hides_secrets(): void
     {

@@ -100,7 +100,7 @@ Fitur **API Key Management (M2-1)** memberi reseller dan developer SakuStok kend
 
 ## 7. Kriteria Penerimaan & Verifikasi
 
-- [x] Migrasi `2026_12_20_000002_add_revocation_to_api_credentials.php` bersifat *additive* nullable, `up()`/`down()` simetris, lolos uji pada database SQLite terisolasi, dan tercatat `[1] Ran` saat diverifikasi dengan `php artisan migrate:status` pada database MySQL lokal `sakustok_operasional` (Laragon). *(Belum diuji pada database MySQL/MariaDB staging atau produksi.)*
+- [x] Migrasi `2026_12_20_000003_add_revocation_to_api_credentials.php` bersifat *additive* nullable, `up()`/`down()` simetris, lolos uji pada database SQLite terisolasi, dan tercatat `[1] Ran` saat disinkronkan pada database MySQL lokal `sakustok_operasional` (Laragon). *(Sebelumnya bernama `2026_12_20_000002` lalu diubah ke `2026_12_20_000003` agar tidak bertabrakan dengan migrasi PR #19 `add_checkout_url_to_deposits`. Belum diuji pada database MySQL/MariaDB staging atau produksi.)*
 - [x] Seluruh alur backend (`ApiCredentialRevocationTest`, `ApiKeyRevocationFlowTest`, `H2hRevokedKeyAuthTest`, `ApiKeyAuditAndRateLimitTest`) dan UI/CSP (`ApiKeyManagementUiTest`) lulus.
 - [x] Suite PHPUnit penuh lulus: **289 tests, 2.787 assertions** (`PHP 8.4.12`, SQLite `:memory:`), `php -l` lulus, `vendor/bin/pint --test` lulus, `npm run build` lulus, dan `git diff --check` bersih.
 - [x] Seluruh file terproteksi transaksi, saldo, deposit, webhook, `routes/api.php`, `ProfileController.php`, `composer.*`, dan `package*.json` memiliki **0 diff**.

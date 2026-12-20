@@ -17,7 +17,7 @@ Verifikasi *read-only* terakhir (`git ls-remote` & `git log`):
 | `refs/heads/feat/ariq/m1-safety-hardening` / `refs/pull/18/head` | `566a9f376076c07bb0d2eee83598f3c5296abfe0` | **PR #18 — belum di-merge** ke `origin/main`, tidak disentuh oleh M2-1 |
 | `refs/heads/feat/ariq/m2-api-key-management` (lokal) | **`49d2c85b31f6d74375d4d74cdd4547257569c605`** | Commit implementasi M2-1.1 s/d M2-1.5 (`feat(api): complete API key management`, **15 file**, `+1586 / -38`), belum di-push |
 
-- **Irisan file PR #18 vs M2-1:** **Nol** — tidak ada file yang tumpang tindih; timestamp migrasi M2-1 (`2026_12_20_000002`) berada tepat setelah migrasi PR #18 (`2026_12_20_000001`).
+- **Irisan file PR #18–#21 vs M2-1:** Overlap bersih pada `routes/web.php` (PR #19 menambah `deposits.continue`, PR #21 menambah `sitemap`; tidak bersinggungan dengan blok `/integrasi`). Timestamp migrasi M2-1 diganti dari `2026_12_20_000002` menjadi `2026_12_20_000003` agar unik setelah migrasi PR #18 (`2026_12_20_000001`) dan PR #19 (`2026_12_20_000002`).
 - **Dokumen lokal non-PR (tetap dikecualikan):** `docs/M1_PRODUCTION_DEPLOYMENT_READINESS.md`, `docs/M1_PRODUCTION_DEPLOYMENT_RUNBOOK.md`, dan `docs/M2_1_IMPLEMENTATION_READINESS.md`.
 
 ---
@@ -128,7 +128,7 @@ Tabel berikut mencatat kesenjangan pada **baseline `f19ce8b` sebelum M2-1** (sel
 
 ### Migration Baru (Minimal & Backward-Compatible)
 
-File aktual: `database/migrations/2026_12_20_000002_add_revocation_to_api_credentials.php`
+File aktual: `database/migrations/2026_12_20_000003_add_revocation_to_api_credentials.php`
 
 ```php
 Schema::table('api_credentials', function (Blueprint $table) {
@@ -336,7 +336,7 @@ flowchart LR
 
 | File | Jenis Perubahan |
 |---|---|
-| `database/migrations/2026_12_20_000002_add_revocation_to_api_credentials.php` | **Baru** — tambah `revoked_at` & `revoked_reason` nullable |
+| `database/migrations/2026_12_20_000003_add_revocation_to_api_credentials.php` | **Baru** — tambah `revoked_at` & `revoked_reason` nullable |
 | `app/Models/ApiCredential.php` | Cast `revoked_at`, helper `isRevoked()` / `isActive()` |
 | `app/Services/CredentialService.php` | Transaksi + reset `revoked_at`/`revoked_reason`/`last_used_at` di `issue()`, tambah `revoke()`, audit trail `audit_logs` + `security_events` tanpa `api_key_prefix`/rahasia |
 | `app/Services/SecurityEvents.php` | Hapus cabang duplikat `api.key_issued` |
