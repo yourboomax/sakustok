@@ -132,31 +132,35 @@ class WebhookService
     }
 
     /**
-     * Kirim ulang manual satu percobaan webhook milik user. Percobaan yang masih diklaim
-     * pengirim hidup tidak pernah diubah; hanya baris berjadwal atau yang klaimnya tertinggal
-     * (proses mati) yang dipulihkan lalu diantrekan ulang.
+     * Majukan jadwal milik member. Pemulihan klaim hanya lewat recoverStopped.
      */
     public function resend(int $id, int $userId): bool
     {
         return DB::transaction(function () use ($id, $userId) {
-            $delivery = DB::table('webhook_deliveries')->join('transactions', 'transactions.id', '=', 'webhook_deliveries.transaction_id')
+            $orderId = DB::table('webhook_deliveries')->join('transactions', 'transactions.id', '=', 'webhook_deliveries.transaction_id')
                 ->where('webhook_deliveries.id', $id)->where('transactions.user_id', $userId)
-                ->lockForUpdate()->first(['webhook_deliveries.*']);
-            if (! $delivery || $delivery->delivered_at !== null
-                || ($delivery->http_status >= 200 && $delivery->http_status < 300)) {
+                ->value('transaction_id');
+            if (! $orderId) {
                 return false;
             }
-            if ($delivery->claim_token !== null) {
-                // Klaim tertinggal tanpa POST: lepaskan. Klaim dengan POST sudah mulai: jangan kirim ulang otomatis.
-                if ($delivery->post_started_at !== null) {
-                    return false;
-                }
-                DB::table('webhook_deliveries')->where('id', $id)->where('claim_token', $delivery->claim_token)
-                    ->update(['claim_token' => null, 'updated_at' => now()]);
+            // Kunci dalam urutan yang sama seperti claim(). Hanya majukan jadwal yang masih di masa depan.
+            $attempts = DB::table('webhook_deliveries')->where('transaction_id', $orderId)
+                ->orderBy('attempt')->lockForUpdate()->get();
+            $delivery = $attempts->last();
+            if (! $delivery || $delivery->id !== $id || $delivery->post_started_at || $delivery->outcome
+                || ! $delivery->next_retry_at || $delivery->next_retry_at <= now()->toDateTimeString()
+                || $attempts->contains(fn ($row) => $row->claim_token !== null || $row->delivered_at !== null
+                    || ($row->http_status >= 200 && $row->http_status < 300)
+                    || ($row->id !== $id && $row->next_retry_at !== null))) {
+                return false;
             }
-            DB::table('webhook_deliveries')->where('id', $id)->whereNull('claim_token')
-                ->update(['next_retry_at' => now(), 'outcome' => null, 'updated_at' => now()]);
-            DispatchMemberWebhook::dispatch($id)->onQueue('webhooks');
+            $updated = DB::table('webhook_deliveries')->where('id', $id)->whereNull('claim_token')
+                ->whereNull('post_started_at')->where('next_retry_at', '>', now())
+                ->update(['next_retry_at' => now(), 'updated_at' => now()]);
+            if ($updated !== 1) {
+                return false;
+            }
+            DispatchMemberWebhook::dispatch($id)->onQueue('webhooks')->afterCommit();
             DB::table('audit_logs')->insert([
                 'action' => 'webhook.manual_resend', 'subject_type' => 'webhook_delivery', 'subject_id' => $id,
                 'after' => json_encode(['user_id' => $userId], JSON_THROW_ON_ERROR), 'created_at' => now(),
