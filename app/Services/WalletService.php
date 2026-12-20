@@ -51,7 +51,7 @@ class WalletService
                 'ip' => request()->ip(), 'created_at' => now(),
             ]);
             $this->change($member->id, $amount, 'adjustment', 'audit', $id, $reason);
-        });
+        }, 3);
     }
 
     private function change(int $userId, int $amount, string $type, string $referenceType, int $referenceId, ?string $note = null): void
@@ -67,16 +67,29 @@ class WalletService
                     throw new H2hException('20', 'Saldo tidak cukup.');
                 }
             } else {
-                Balance::firstOrCreate(['user_id' => $userId]);
+                // insertOrIgnore mencegah race duplikat saat dua kredit pertama datang serentak.
+                $now = now();
+                DB::table('balances')->insertOrIgnore([
+                    'user_id' => $userId, 'amount' => 0, 'created_at' => $now, 'updated_at' => $now,
+                ]);
+                // Pastikan baris saldo benar-benar ada agar error integritas (mis. user tidak ada)
+                // tidak tersamarkan sebagai kegagalan batas saldo.
+                if (! Balance::where('user_id', $userId)->lockForUpdate()->exists()) {
+                    throw new H2hException('99', 'Saldo tidak dapat diverifikasi.', 503);
+                }
                 if ($wallet->where('amount', '<=', PHP_INT_MAX - $amount)->increment('amount', $amount) !== 1) {
                     throw new H2hException('99', 'Batas saldo terlampaui.');
                 }
             }
+            $balanceAfter = Balance::where('user_id', $userId)->lockForUpdate()->value('amount');
+            if ($balanceAfter === null) {
+                throw new H2hException('99', 'Saldo tidak dapat diverifikasi.', 503);
+            }
             BalanceMutation::create([
                 'user_id' => $userId, 'type' => $type, 'amount' => $amount,
-                'balance_after' => $this->amount($userId), 'reference_type' => $referenceType,
+                'balance_after' => (int) $balanceAfter, 'reference_type' => $referenceType,
                 'reference_id' => $referenceId, 'note' => $note,
             ]);
-        });
+        }, 3);
     }
 }

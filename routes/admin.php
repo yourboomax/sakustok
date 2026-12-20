@@ -35,7 +35,7 @@ Route::prefix('admin')->name('admin.')->controller(AdminController::class)
         Route::get('/company', 'inbox')->name('inbox');
         Route::get('/audit', 'audit')->name('audit');
 
-        Route::middleware('throttle:30,1')->group(function () {
+        Route::middleware('throttle:30,1,admin-actions')->group(function () {
             Route::post('/saldo', 'refresh')->middleware('throttle:5,1,admin-sensitive')->name('balance');
             Route::post('/member/{member}', 'updateMember')->middleware('throttle:5,1,admin-sensitive')->name('members.update');
             Route::post('/transaksi/{transaction}', 'updateTransaction')->middleware('throttle:5,1,admin-sensitive')->name('transactions.update');
