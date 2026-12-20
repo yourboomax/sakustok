@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Actions\MemberPanel;
 use App\Http\Requests\Member\CatalogFilterRequest;
+use App\Http\Requests\Member\FavoriteRequest;
 use App\Http\Requests\Member\HistoryRequest;
 use App\Http\Requests\OrderRequest;
 use App\Services\CatalogService;
@@ -11,6 +12,7 @@ use App\Services\TransactionService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -28,15 +30,15 @@ class MemberController
         return view('member.buy', $this->panel->buy($request->user(), $request->validated()));
     }
 
-    public function reorder(Request $request, int $order): \Illuminate\Http\Response
+    public function reorder(Request $request, int $order): Response
     {
         return response()->view('member.buy', $this->panel->reorder($request->user(), $order))
             ->header('Cache-Control', 'no-store, private');
     }
 
-    public function favorite(Request $request, CatalogService $catalog): RedirectResponse
+    public function favorite(FavoriteRequest $request, CatalogService $catalog): RedirectResponse
     {
-        $data = $request->validate(['sku' => ['required', 'string', 'max:64'], 'save' => ['required', 'boolean']]);
+        $data = $request->validated();
         $catalog->setFavorite($request->user()->id, $data['sku'], (bool) $data['save']);
 
         return back()->with('notice', $data['save'] ? 'Produk disimpan di favorit.' : 'Produk dihapus dari favorit.');

@@ -1,0 +1,76 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\BalanceMutation;
+use App\Models\Product;
+use App\Models\Transaction;
+use App\Models\User;
+use App\Services\TradingMode;
+use App\Services\WalletService;
+use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Facades\DB;
+use Symfony\Component\Process\Process;
+use Tests\RaceTestCase;
+
+class WalletRaceTest extends RaceTestCase
+{
+    public function test_concurrent_initialization_and_conditional_debit(): void
+    {
+        if (DB::getDriverName() !== 'mysql') {
+            $this->markTestSkipped('Memerlukan MySQL InnoDB.');
+        }
+        $this->assertSame('InnoDB', DB::selectOne("select engine as engine from information_schema.tables where table_schema = database() and table_name = 'balances'")->engine);
+        TradingMode::guard();
+        $user = User::factory()->create();
+        $wallet = app(WalletService::class);
+        $this->raceWallet($user->id, 'credit', 0, 'ok', fn () => $wallet->creditDeposit($user->id, 1, 13000));
+        $this->assertSame(20000, $wallet->amount($user->id));
+
+        $product = Product::create(['sku' => 'W1', 'name' => 'Uji', 'brand' => 'Uji', 'environment' => 'mock', 'status' => 'active']);
+        $orders = [];
+        foreach ([1, 2] as $id) {
+            $orders[] = Transaction::create([
+                'trx_id' => 'TEST'.$id, 'ref_id' => 'REF'.$id, 'user_id' => $user->id,
+                'sku' => 'W1', 'environment' => 'mock', 'max_cost' => 11000,
+                'product_id' => $product->id, 'destination' => '08123456789',
+                'price' => 12000, 'cost' => 11000, 'status' => 'pending',
+                'channel' => 'panel', 'mode' => 'production',
+            ]);
+        }
+        $this->raceWallet($user->id, $orders[1]->id, 20000, '20', fn () => $wallet->purchase($orders[0]));
+        $wallet->refund($orders[0]);
+        foreach (['refund', 'purchase'] as $action) {
+            try {
+                $wallet->$action($orders[0]);
+                $this->fail('Mutasi ganda diterima.');
+            } catch (UniqueConstraintViolationException) {
+                $this->assertSame(20000, $wallet->amount($user->id));
+            }
+        }
+        $entries = BalanceMutation::orderBy('id')->get();
+        $this->assertSame([13000, 7000, -12000, 12000], $entries->pluck('amount')->all());
+        $this->assertSame([13000, 20000, 8000, 20000], $entries->pluck('balance_after')->all());
+        $this->assertSame($wallet->amount($user->id), $entries->sum('amount'));
+    }
+
+    private function raceWallet(int $user, string|int $operation, int $snapshot, string $expected, callable $first): void
+    {
+        $child = new Process([PHP_BINARY, base_path('tests/wallet-process.php')], base_path(), ['APP_ENV' => 'testing']);
+        $child->setInput(json_encode([$this->race->target(), $user, $operation])."\n")->setTimeout(20);
+        try {
+            DB::transaction(function () use ($child, $first, $snapshot) {
+                $first();
+                $child->start();
+                $this->assertTrue($child->waitUntil(fn () => str_contains($child->getOutput(), "\n")), $child->getErrorOutput());
+                [$connection, $seen] = json_decode($child->getOutput(), true, flags: JSON_THROW_ON_ERROR);
+                $this->assertNotSame((int) DB::selectOne('select connection_id() as id')->id, (int) $connection);
+                $this->assertSame($snapshot, $seen);
+            });
+            $this->assertSame(0, $child->wait(), $child->getErrorOutput());
+            $this->assertSame($expected, explode("\n", $child->getOutput())[1]);
+        } finally {
+            $child->stop();
+        }
+    }
+}
