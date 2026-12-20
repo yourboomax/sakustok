@@ -52,6 +52,18 @@
                 <p class="text-slate-600">Pembaruan seller atau konfirmasi katalog {{ $row['updated'] ?? '—' }}<br>Upaya final terakhir dalam periode {{ $row['sample']->latest ?? '—' }}</p>
                 @if ($row['issues'])
                     <p class="font-semibold text-amber-900">{{ implode(' · ', $row['issues']) }}</p>
+                @elseif ($i < 2)
+                    <p class="font-semibold text-teal-900">
+                        {{ $i === 0 ? 'Pilihan pertama' : 'Pilihan kedua' }} berdasarkan
+                        @if ($strategy === 'cepat')
+                            latensi terendah ({{ $row['seconds'] }} dtk dari {{ $row['timed'] }} sampel).
+                        @elseif ($strategy === 'andal')
+                            tingkat sukses tertinggi ({{ $row['sample']->wins }} dari {{ $row['attempts'] }} upaya).
+                        @else
+                            biaya terendah ({{ $rupiah($seller->cost) }}).
+                        @endif
+                        Margin memenuhi minimum.
+                    </p>
                 @endif
             </x-admin.card>
         @empty

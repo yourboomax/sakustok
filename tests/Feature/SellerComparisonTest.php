@@ -99,6 +99,27 @@ class SellerComparisonTest extends TestCase
         $this->get('/admin/pemasok/'.$id)->assertSee('Belum ada seller');
     }
 
+    public function test_recent_confirmation_must_match_environment_and_cost(): void
+    {
+        $seller = $this->seller(17000, ['updated_at' => now()->subDays(2)]);
+        $sync = DB::table('catalog_syncs')->insertGetId([
+            'source' => 'mock', 'environment' => 'mock', 'status' => 'success',
+        ]);
+        DB::table('catalog_offers')->insert([
+            'catalog_sync_id' => $sync, 'buyer_sku_code' => $seller->buyer_sku_code,
+            'source' => 'mock', 'environment' => 'testing', 'product_name' => 'Demo',
+            'brand' => 'Demo', 'category' => 'game', 'seller_name' => 'private-contact',
+            'cost' => 17000, 'available' => true, 'updated_at' => now(),
+        ]);
+        $best = fn () => app(SellerComparison::class)->detail($this->product->id, 'biaya')['rows'][0]['seller']->id;
+        $this->assertNotSame($seller->id, $best());
+        $offer = DB::table('catalog_offers')->where('catalog_sync_id', $sync);
+        $offer->update(['environment' => 'mock', 'cost' => 17001]);
+        $this->assertNotSame($seller->id, $best());
+        $offer->update(['cost' => 17000]);
+        $this->assertSame($seller->id, $best());
+    }
+
     public function test_read_only_strategies_isolate_history(): void
     {
         $this->freezeTime();
