@@ -4,7 +4,9 @@ namespace Tests\Feature;
 
 use App\Models\Product;
 use App\Models\User;
+use App\Services\CatalogService;
 use App\Services\SellerComparison;
+use App\Services\SellerScoring;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -176,42 +178,89 @@ class SellerComparisonTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_catalog_does_not_count_sandbox_as_production_stock(): void
+    {
+        $this->product->sellers()->update(['supplier' => 'sandbox']);
+        $catalog = app(CatalogService::class);
+        $this->assertSame('inactive', $catalog->products('production', ['sku' => 'ML86'])[0]['status']);
+        $this->assertSame([], $catalog->products('production', ['sku' => 'ML86', 'available' => true]));
+        $this->assertTrue($catalog->product('ML86', 'production')->sellers->isEmpty());
+        $this->actingAs(User::factory()->create());
+        $csv = $this->get('/integrasi/produk.csv')->assertOk()->streamedContent();
+        $this->assertMatchesRegularExpression('/^ML86,.*19500,inactive/m', $csv);
+        $this->assertStringNotContainsString('DEMO-ML86', $csv);
+        $sandbox = Product::where('environment', 'sandbox')->firstOrFail();
+        $sandbox->sellers()->update(['supplier' => 'digiflazz']);
+        $this->assertSame('inactive', $catalog->products('sandbox', ['sku' => $sandbox->sku])[0]['status']);
+        $this->assertTrue($catalog->product($sandbox->sku, 'sandbox')->sellers->isEmpty());
+    }
+
+    public function test_available_filter_respects_closed_order_access(): void
+    {
+        config(['h2h.driver' => 'digiflazz', 'h2h.testing' => true]);
+        $this->product->update(['environment' => 'testing']);
+        $catalog = app(CatalogService::class);
+        $this->assertSame('inactive', $catalog->products('production')[0]['status']);
+        $this->assertSame([], $catalog->products('production', ['available' => true]));
+    }
+
+    public function test_simulation_uses_first_seller_within_margin(): void
+    {
+        $this->seller(19001, ['priority' => 1]);
+        $this->get(route('admin.simulation', $this->product))->assertOk()->assertViewHas('reference', 19000);
+    }
+
+    public function test_score_ignores_another_sku_and_impossible_durations(): void
+    {
+        $this->freezeTime();
+        $this->product->update(['environment' => 'live']);
+        $seller = $this->seller(17000, ['supplier' => 'digiflazz']);
+        $this->attempt($seller->id, 4, 'success', ['environment' => 'live']);
+        $this->attempt($seller->id, 3, 'failed', ['environment' => 'live', 'sku' => 'FF70']);
+        $this->attempt($seller->id, 2, 'success', ['environment' => 'live', 'finalized_at' => now()->subMinutes(5)]);
+        app(SellerScoring::class)->scoreAll();
+        $this->assertDatabaseHas('seller_scores', ['supplier_product_id' => $seller->id, 'attempts' => 2, 'avg_final_seconds' => 4]);
+    }
+
     public function test_responsive_admin_views_in_chrome(): void
     {
-        $chrome = (new ExecutableFinder)->find('google-chrome');
+        $chrome = (new ExecutableFinder)->find(PHP_OS_FAMILY === 'Windows' ? 'chrome' : 'google-chrome');
         if (! $chrome || ! is_file(public_path('build/manifest.json'))) {
             $this->markTestSkipped('Perlu Chrome dan build Vite.');
         }
         $this->seller(17500);
         $this->product->update(['name' => str_repeat('Contoh', 15)]);
         $css = file_get_contents(glob(public_path('build/assets/app-*.css'))[0]);
+        $frames = '';
         foreach (['/admin/pemasok', '/admin/pemasok/'.$this->product->id] as $url) {
             $html = $this->withoutVite()->get($url)->assertOk()->getContent();
             $html = preg_replace('/<link\b[^>]*>/i', '', $html);
-            $file = tempnam(storage_path('framework'), 'seller-').'.html';
-            try {
-                $document = str_replace('</head>', '<style>'.$css.'</style></head>', $html).<<<'HTML'
+            $document = str_replace('</head>', '<style>'.$css.'</style></head>', $html).<<<'HTML'
 <script>
 const main = document.querySelector('main');
 const links = [...main.querySelectorAll('a')];
 const right = Math.max(...links.map(a => a.getBoundingClientRect().right));
 const width = document.documentElement.scrollWidth;
-parent.document.title = main.offsetWidth && width <= innerWidth && right <= innerWidth && links.every(a => a.offsetHeight)
-    ? 'PASS-' + innerWidth : 'FAIL-' + [innerWidth, width, right, main.offsetWidth].join('-');
+frameElement.setAttribute('data-result', main.offsetWidth && width <= innerWidth && right <= innerWidth && links.every(a => a.offsetHeight)
+    ? 'PASS-' + innerWidth : 'FAIL-' + [innerWidth, width, right, main.offsetWidth].join('-'));
 </script>
 HTML;
-                foreach ([390, 1440] as $width) {
-                    file_put_contents($file, '<!doctype html><title>Loading</title><iframe width="'.$width.'" height="900" srcdoc="'.e($document).'"></iframe>');
-                    $process = new Process([$chrome, '--headless', '--disable-gpu', '--disable-background-networking',
-                        '--host-resolver-rules=MAP * ~NOTFOUND', '--window-size=1600,1050', '--dump-dom', 'file://'.$file]);
-                    $process->setTimeout(20)->mustRun();
-                    preg_match('/<title>([^<]+)<\/title>/', $process->getOutput(), $matches);
-                    $this->assertSame('PASS-'.$width, $matches[1] ?? '', $url);
-                }
-            } finally {
-                unlink($file);
-                unlink(substr($file, 0, -5));
+            foreach ([390, 1440] as $width) {
+                $frames .= '<iframe width="'.$width.'" height="900" srcdoc="'.e($document).'"></iframe>';
             }
+        }
+        $file = storage_path('framework/seller-'.bin2hex(random_bytes(8)).'.html');
+        try {
+            file_put_contents($file, '<!doctype html>'.$frames);
+            $uri = 'file:///'.ltrim(str_replace('\\', '/', $file), '/');
+            $process = new Process([$chrome, '--headless', '--disable-gpu', '--disable-background-networking',
+                '--user-data-dir='.sys_get_temp_dir().'/seller-'.md5(base_path()), '--no-first-run',
+                '--host-resolver-rules=MAP * ~NOTFOUND', '--window-size=1600,1050', '--dump-dom', $uri]);
+            $process->setTimeout(150)->mustRun();
+            preg_match_all('/data-result="([^"]+)"/', $process->getOutput(), $matches);
+            $this->assertSame(['PASS-390', 'PASS-1440', 'PASS-390', 'PASS-1440'], $matches[1]);
+        } finally {
+            unlink($file);
         }
     }
 }

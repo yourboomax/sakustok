@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Product;
 use Illuminate\Validation\ValidationException;
 
 class PriceSimulation
@@ -9,6 +10,15 @@ class PriceSimulation
     public const LEVELS = ['member' => 'Member', 'reseller' => 'Reseller', 'vip' => 'VIP', 'mitra' => 'Mitra'];
 
     public const LIMIT = 10_000_000_000;
+
+    public function referenceCost(Product $product): ?int
+    {
+        $price = $product->price;
+
+        return $product->sellers()->available()->where('supplier', '!=', 'sandbox')
+            ->when($price, fn ($query) => $query->where('cost', '<=', $price->price - max(0, $price->min_margin)))
+            ->value('cost');
+    }
 
     public function calculate(array $input, ?int $current, ?int $catalogMinimum): array
     {

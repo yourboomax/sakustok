@@ -22,8 +22,12 @@ class SellerScoringTest extends TestCase
     private function attempt(int $sellerId, string $result, string $environment = 'live', int $seconds = 10): void
     {
         $user = User::factory()->create();
+        $seller = DB::table('supplier_products')->find($sellerId);
+        $product = Product::findOrFail($seller->product_id);
+        $product->update(['environment' => 'live']);
+        DB::table('supplier_products')->where('id', $sellerId)->update(['supplier' => 'digiflazz']);
         $orderId = DB::table('transactions')->insertGetId([
-            'trx_id' => 'TRX-'.uniqid(), 'user_id' => $user->id, 'product_id' => \App\Models\Product::whereHas('sellers')->value('id'), 'ref_id' => 'INV-'.uniqid(), 'sku' => 'ML86',
+            'trx_id' => 'TRX-'.uniqid(), 'user_id' => $user->id, 'product_id' => $product->id, 'ref_id' => 'INV-'.uniqid(), 'sku' => $product->sku,
             'destination' => '0012345', 'price' => 19500, 'cost' => 19000, 'max_cost' => 19500, 'status' => 'success',
             'mode' => 'production', 'environment' => $environment, 'created_at' => now()->subSeconds($seconds),
             'finalized_at' => now(), 'updated_at' => now(),

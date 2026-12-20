@@ -17,22 +17,30 @@ class SellerScoring
 
     public function scoreAll(): int
     {
-        $seconds = DB::connection()->getDriverName() === 'sqlite'
-            ? 'AVG(CASE WHEN a.result = \'success\' THEN (julianday(t.finalized_at) - julianday(a.created_at)) * 86400 END)'
-            : 'AVG(CASE WHEN a.result = \'success\' THEN TIMESTAMPDIFF(SECOND, a.created_at, t.finalized_at) END)';
+        $duration = match (DB::connection()->getDriverName()) {
+            'sqlite' => '(julianday(t.finalized_at) - julianday(a.created_at)) * 86400',
+            'pgsql' => 'EXTRACT(EPOCH FROM (t.finalized_at - a.created_at))',
+            default => 'TIMESTAMPDIFF(SECOND, a.created_at, t.finalized_at)',
+        };
 
         $rows = DB::table('transaction_attempts as a')
             ->join('transactions as t', 't.id', '=', 'a.transaction_id')
+            ->join('supplier_products as s', 's.id', '=', 'a.supplier_product_id')
+            ->join('products as p', 'p.id', '=', 's.product_id')
+            ->whereColumn('p.id', 't.product_id')->whereColumn('p.sku', 't.sku')
+            ->whereColumn('p.environment', 't.environment')->where('s.supplier', '!=', 'sandbox')
             ->where('t.mode', 'production')->where('t.environment', 'live')
+            ->where('a.created_at', '<=', now())
             ->whereIn('a.result', ['success', 'failed'])
             ->groupBy('a.supplier_product_id')
-            ->get([
+            ->select([
                 'a.supplier_product_id',
                 DB::raw('COUNT(*) AS attempts'),
                 DB::raw("SUM(CASE WHEN a.result = 'success' THEN 1 ELSE 0 END) AS successes"),
                 DB::raw("SUM(CASE WHEN a.result = 'failed' THEN 1 ELSE 0 END) AS failures"),
-                DB::raw($seconds.' AS avg_seconds'),
-            ]);
+            ])
+            ->selectRaw("AVG(CASE WHEN a.result = 'success' AND t.finalized_at >= a.created_at
+                AND t.finalized_at <= ? THEN $duration END) AS avg_seconds", [now()])->get();
 
         foreach ($rows as $row) {
             $attempts = (int) $row->attempts;
