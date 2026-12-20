@@ -78,3 +78,5 @@ Schedule::command('h2h:sync')->everyThirtyMinutes()->withoutOverlapping(10)
 Schedule::command('h2h:score-sellers')->hourly()->withoutOverlapping(10);
 Schedule::command('tripay:reconcile')->everyMinute()->when(fn () => config('h2h.tripay.reconcile') === true)
     ->withoutOverlapping(5)->runInBackground();
+Schedule::command('h2h:telegram')->everyMinute()->withoutOverlapping(5)->runInBackground()
+    ->when(fn () => config('telegram_ops.enabled') === true);
