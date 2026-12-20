@@ -3,4 +3,11 @@ Disallow: /admin
 Disallow: /dashboard
 Disallow: /integrasi
 Disallow: /profile
-Disallow: /api/
+Disallow: /api/callbacks/
+Disallow: /api/v1/
+
+# API publik reseller didokumentasikan di /docs; endpoint /api/v1 butuh autentikasi HMAC
+# sehingga tidak berguna bagi crawler, tetapi dokumentasinya tetap boleh diindeks.
+Allow: /docs
+
+Sitemap: https://sakustok.id/sitemap.xml
