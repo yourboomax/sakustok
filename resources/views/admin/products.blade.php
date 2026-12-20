@@ -3,6 +3,7 @@
         <div class="flex flex-wrap items-end justify-between gap-4">
             <x-admin.filter label="SKU, merek, atau nama" :statuses="['active' => 'Aktif', 'inactive' => 'Nonaktif', 'disturbed' => 'Gangguan']" />
             <div class="flex flex-wrap gap-3">
+                <x-portal-action :href="route('admin.simulation')" icon="panel" tone="putih">Simulasi harga</x-portal-action>
                 <x-portal-action :href="route('admin.catalog.index')" icon="panduan" tone="putih">Katalog pemasok</x-portal-action>
                 <x-portal-action :href="route('admin.products.create')" icon="panel">Tambah produk</x-portal-action>
             </div>
