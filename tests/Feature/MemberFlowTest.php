@@ -104,6 +104,8 @@ class MemberFlowTest extends TestCase
             ->assertSee(route('deposits.continue', $mine), false)
             ->assertDontSee(route('deposits.continue', $paid), false)
             ->assertDontSee(route('deposits.continue', $late), false)
+            ->assertDontSee(route('deposits.continue', $review), false)
+            ->assertDontSee(route('deposits.continue', $otherMode), false)
             ->assertDontSee(route('deposits.continue', $unsafe), false);
         $this->get(route('deposits.continue', $mine))->assertRedirect('https://tripay.co.id/checkout/ABC');
         foreach ([$paid, $late, $review, $otherMode, $foreign, $unsafe] as $deposit) {
@@ -160,7 +162,7 @@ class MemberFlowTest extends TestCase
     {
         config(['h2h.tripay.private_key' => 'unit-test-secret']);
         $user = User::factory()->create();
-        $payload = ['merchant_ref' => 'INV-A', 'reference' => 'REF-A', 'payment_method_code' => 'QRIS', 'total_amount' => 51000, 'fee_customer' => 1000, 'amount_received' => 50000, 'is_closed_payment' => 1, 'paid_at' => now()->timestamp, 'status' => 'PAID'];
+        $payload = ['merchant_ref' => 'INV-A', 'reference' => 'REF-A', 'payment_method_code' => 'QRIS', 'total_amount' => 51000, 'fee_merchant' => 0, 'total_fee' => 1000, 'fee_customer' => 1000, 'amount_received' => 50000, 'is_closed_payment' => 1, 'paid_at' => now()->timestamp, 'status' => 'PAID'];
         $deposit = ['user_id' => $user->id, 'merchant_ref' => 'INV-A', 'gateway_ref' => 'REF-A', 'method' => 'QRIS', 'environment' => TradingMode::guard(), 'amount' => 50000, 'fee' => 1000, 'expired_at' => now()->addMinute()];
         Deposit::create($deposit);
         $send = function (array $data, bool $valid = true) {
