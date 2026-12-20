@@ -32,7 +32,6 @@ class SecurityEvents
             $request->is('api/callbacks/tripay') => 'callback.tripay',
             $request->is('api/callbacks/digiflazz') => 'callback.digiflazz',
             $request->is('admin', 'admin/*') && $status === 403 => 'admin.denied',
-            $request->is('integrasi') && $request->isMethod('POST') && $status === 200 => 'api.key_issued',
             $status >= 500 => 'http.error',
             default => null,
         };

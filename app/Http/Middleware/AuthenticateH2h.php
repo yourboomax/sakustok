@@ -22,7 +22,7 @@ class AuthenticateH2h
             $this->limit('ip:'.$request->ip(), 300);
             $digest = hash('sha256', (string) $request->header('X-API-Key'));
             $key = ApiCredential::with('user')->where('api_key_hash', $digest)->first();
-            if (! $key || $key->user->isFrozen() || ! $key->user->hasVerifiedEmail()) {
+            if (! $key || $key->isRevoked() || $key->user->isFrozen() || ! $key->user->hasVerifiedEmail()) {
                 throw new H2hException('13', 'Akses API ditolak.', 401);
             }
             $this->limit('key:'.$digest, 120);

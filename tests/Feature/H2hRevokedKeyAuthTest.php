@@ -1,0 +1,215 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Jobs\DispatchMemberWebhook;
+use App\Models\ApiCredential;
+use App\Models\Product;
+use App\Models\Transaction;
+use App\Models\User;
+use App\Services\CredentialService;
+use App\Services\TransactionProcessor;
+use App\Services\WalletService;
+use App\Services\WebhookService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Testing\TestResponse;
+use Tests\TestCase;
+
+class H2hRevokedKeyAuthTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private User $user;
+
+    private array $keys;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Http::preventStrayRequests();
+        Queue::fake();
+        $this->seed();
+        $this->user = User::factory()->create();
+        $this->keys = app(CredentialService::class)->issue($this->user, 'production', ['127.0.0.1'], 'https://1.1.1.1/receive');
+        config(['h2h.callback_secret' => 'test-only']);
+    }
+
+    private function api(string $path, ?array $body = null, array $headers = [], ?array $keys = null): TestResponse
+    {
+        $keys ??= $this->keys;
+        $raw = $body === null ? '' : json_encode($body);
+        $time = (string) now()->timestamp;
+        $server = [
+            'HTTP_X_API_KEY' => $keys['key'],
+            'HTTP_X_TIMESTAMP' => $time,
+            'HTTP_X_SIGNATURE' => hash_hmac('sha256', $time.'.'.$raw, $keys['secret']),
+            'CONTENT_TYPE' => 'application/json',
+            ...$headers,
+        ];
+
+        return $this->call($body === null ? 'GET' : 'POST', '/api/v1/'.$path, [], [], [], $server, $raw);
+    }
+
+    public function test_active_api_key_accesses_h2h_and_updates_last_used_at(): void
+    {
+        $credential = ApiCredential::where('user_id', $this->user->id)->where('mode', 'production')->firstOrFail();
+        $this->assertNull($credential->last_used_at);
+
+        $firstTime = now()->startOfSecond();
+        $this->travelTo($firstTime);
+        $this->api('balance')->assertOk()->assertJsonPath('data.balance', 0);
+        $this->assertSame($firstTime->toIso8601String(), $credential->fresh()->last_used_at->toIso8601String());
+
+        $secondTime = $firstTime->copy()->addMinutes(3);
+        $this->travelTo($secondTime);
+        $this->api('balance')->assertOk()->assertJsonPath('data.balance', 0);
+        $this->assertSame($secondTime->toIso8601String(), $credential->fresh()->last_used_at->toIso8601String());
+    }
+
+    public function test_revoked_api_key_is_rejected_immediately_without_updating_last_used_at_or_leaking_details(): void
+    {
+        $credential = ApiCredential::where('user_id', $this->user->id)->where('mode', 'production')->firstOrFail();
+        $lastUsed = now()->startOfSecond();
+        $this->travelTo($lastUsed);
+        $this->api('balance')->assertOk();
+        $this->assertSame($lastUsed->toIso8601String(), $credential->fresh()->last_used_at->toIso8601String());
+
+        $rawBefore = DB::table('api_credentials')->where('id', $credential->id)->first();
+
+        $this->travelTo($lastUsed->copy()->addMinutes(5));
+        app(CredentialService::class)->revoke($this->user, 'production', 'Rotasi rahasia', '127.0.0.1');
+
+        $response = $this->api('balance')
+            ->assertUnauthorized()
+            ->assertJsonPath('success', false)
+            ->assertJsonPath('code', '13')
+            ->assertJsonPath('message', 'Akses API ditolak.');
+
+        $content = $response->getContent();
+        $this->assertStringNotContainsString($this->keys['key'], $content);
+        $this->assertStringNotContainsString($this->keys['secret'], $content);
+        $this->assertStringNotContainsString($credential->api_key_hash, $content);
+        $this->assertStringNotContainsString('Rotasi rahasia', $content);
+
+        $rawAfter = DB::table('api_credentials')->where('id', $credential->id)->first();
+        $this->assertNotNull($rawAfter);
+        $this->assertSame($rawBefore->api_key_hash, $rawAfter->api_key_hash);
+        $this->assertSame($rawBefore->secret, $rawAfter->secret);
+        $this->assertSame($rawBefore->last_used_at, $rawAfter->last_used_at);
+        $this->assertNotNull($rawAfter->revoked_at);
+
+        $log = DB::table('api_logs')->latest('id')->first();
+        $this->assertSame(401, $log->status_code);
+        $this->assertNull($log->user_id);
+        $this->assertSame('13', json_decode($log->response, true)['code']);
+    }
+
+    public function test_revoked_api_key_cannot_create_transactions(): void
+    {
+        app(WalletService::class)->creditDeposit($this->user->id, 1, 20000);
+        app(CredentialService::class)->revoke($this->user, 'production', 'Dicabut');
+
+        $this->api('transactions', [
+            'ref_id' => 'REV-TRX-1',
+            'sku' => 'ML86',
+            'destination' => '0012345',
+            'zone' => '1001',
+        ])
+            ->assertUnauthorized()
+            ->assertJsonPath('success', false)
+            ->assertJsonPath('code', '13');
+
+        $this->assertDatabaseCount('transactions', 0);
+    }
+
+    public function test_revoking_sandbox_does_not_affect_active_production_key(): void
+    {
+        $sandboxKeys = app(CredentialService::class)->issue($this->user, 'sandbox', [], null);
+        app(CredentialService::class)->revoke($this->user, 'sandbox');
+
+        $this->api('balance', null, [], $sandboxKeys)
+            ->assertUnauthorized()
+            ->assertJsonPath('code', '13');
+
+        $this->api('balance')->assertOk()->assertJsonPath('data.balance', 0);
+    }
+
+    public function test_existing_auth_validations_remain_unchanged(): void
+    {
+        $this->api('balance', null, ['HTTP_X_TIMESTAMP' => (string) (now()->timestamp - 301)])
+            ->assertUnauthorized()
+            ->assertJsonPath('code', '11');
+
+        $this->api('balance', null, ['HTTP_X_SIGNATURE' => 'invalid-signature'])
+            ->assertUnauthorized()
+            ->assertJsonPath('code', '10');
+
+        $this->api('balance', null, ['REMOTE_ADDR' => '198.51.100.99'])
+            ->assertForbidden()
+            ->assertJsonPath('code', '12');
+
+        $this->api('balance', null, ['HTTP_X_API_KEY' => 'sks_prod_'.str_repeat('0', 48)])
+            ->assertUnauthorized()
+            ->assertJsonPath('code', '13');
+
+        $this->user->forceFill(['status' => 'frozen'])->save();
+        $this->api('balance')
+            ->assertUnauthorized()
+            ->assertJsonPath('code', '13');
+    }
+
+    public function test_pending_transaction_still_delivers_webhook_after_api_key_revoked(): void
+    {
+        app(WalletService::class)->creditDeposit($this->user->id, 1, 20000);
+        Product::where('sku', 'ML86')->firstOrFail()->sellers()->firstOrFail()->update(['buyer_sku_code' => 'TEST-PENDING']);
+        Http::fake(['*' => Http::response(null, 204)]);
+
+        $this->api('transactions', [
+            'ref_id' => 'OPT-A-001',
+            'sku' => 'ML86',
+            'destination' => '0012345',
+            'zone' => '1001',
+        ])->assertOk();
+
+        $order = Transaction::where('ref_id', 'OPT-A-001')->firstOrFail();
+        $processor = app(TransactionProcessor::class);
+        $processor->process($order->id);
+        $attempt = $order->attempts()->firstOrFail();
+        $this->assertSame('pending', $order->fresh()->status);
+
+        // Cabut kunci setelah transaksi pending diterima.
+        app(CredentialService::class)->revoke($this->user, 'production', 'Kunci dihentikan sementara');
+
+        // Request H2H baru wajib ditolak seketika.
+        $this->api('balance')->assertUnauthorized()->assertJsonPath('code', '13');
+        $this->api('transactions/OPT-A-001')->assertUnauthorized()->assertJsonPath('code', '13');
+
+        // Callback pemasok menyelesaikan transaksi pending; webhook tetap terkirim.
+        $callbackBody = json_encode(['data' => [...$attempt->request, 'status' => 'Sukses', 'rc' => '00', 'sn' => 'SN-OPTA-1']]);
+        $this->call('POST', '/api/callbacks/digiflazz', [], [], [], [
+            'CONTENT_TYPE' => 'application/json',
+            'HTTP_X_HUB_SIGNATURE' => 'sha1='.hash_hmac('sha1', $callbackBody, 'test-only'),
+        ], $callbackBody)->assertOk();
+
+        $this->assertSame('success', $order->fresh()->status);
+        Queue::assertPushed(DispatchMemberWebhook::class, 1);
+
+        $deliveryId = Queue::pushed(DispatchMemberWebhook::class)->sole()->deliveryId;
+        app(WebhookService::class)->deliver($deliveryId);
+
+        Http::assertSentCount(1);
+        Http::assertSent(function (Request $request) use ($order) {
+            $expectedSignature = hash_hmac('sha256', $request->body(), $this->keys['secret']);
+
+            return $request->hasHeader('X-SakuStok-Event', 'transaction.updated')
+                && $request->hasHeader('X-SakuStok-Event-Id')
+                && $request->hasHeader('X-SakuStok-Signature', $expectedSignature)
+                && $request['data']['ref_id'] === $order->ref_id
+                && $request['data']['status'] === 'success';
+        });
+    }
+}
