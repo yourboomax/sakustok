@@ -28,6 +28,8 @@ Route::post('/testimoni', [HomeController::class, 'testimonial'])->middleware(['
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/dashboard', [MemberController::class, 'index'])->name('dashboard');
     Route::get('/beli', [MemberController::class, 'buy'])->name('orders.create');
+    Route::post('/favorit', [MemberController::class, 'favorite'])->middleware('throttle:90,1')->name('prices.favorite');
+    Route::get('/riwayat/{order}/beli-lagi', [MemberController::class, 'reorder'])->whereNumber('order')->name('orders.repeat');
     Route::post('/order', [MemberController::class, 'order'])->middleware('throttle:30,1')->name('orders.store');
     Route::get('/riwayat', [MemberController::class, 'history'])->name('orders.history');
     Route::get('/riwayat/status', [MemberController::class, 'orderStatus'])->middleware('throttle:60,1,order-status')->name('orders.status');

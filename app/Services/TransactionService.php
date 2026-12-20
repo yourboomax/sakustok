@@ -48,7 +48,7 @@ class TransactionService
             throw new H2hException('23', $product->needs_zone ? 'Zone ID wajib diisi.' : 'Produk ini tidak menggunakan Zone ID.');
         }
         $price = $product->price->price;
-        if (isset($input['max_price']) && $price > (int) $input['max_price']) {
+        if (isset($input['max_price']) && ($price > (int) $input['max_price'] || ($channel === 'panel' && $price !== (int) $input['max_price']))) {
             throw new H2hException('22', 'Harga berubah. Periksa kembali sebelum memesan.');
         }
         $maxCost = $price - max(0, $product->price->min_margin);
