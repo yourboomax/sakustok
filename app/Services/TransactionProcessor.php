@@ -36,6 +36,11 @@ class TransactionProcessor
 
                 return null;
             }
+            if (! $this->debitMatches($order)) {
+                $order->update(['needs_review' => true]);
+
+                return null;
+            }
             $attempt = $this->selectLocked($order, $checkAttemptId);
             if ($attempt) {
                 // Izin dan pemilihan upaya harus terlihat bersamaan oleh callback dan poller.
@@ -55,7 +60,7 @@ class TransactionProcessor
         try {
             $order = Transaction::findOrFail($id);
             if ($order->send_token === $token && $order->status === 'pending' && $attempt->refresh()->result === 'pending'
-                && $this->sameBuyer($order) && ! $this->hasConflict($order)) {
+                && $this->sameBuyer($order) && $this->debitMatches($order) && ! $this->hasConflict($order)) {
                 $driver = $order->mode === 'sandbox' ? app(MockDriver::class) : $this->driver;
                 // Worker bisa terhenti sesudah komit pemilihan. Periksa lagi tepat sebelum I/O.
                 $expiredBeforeSend = $checkAttemptId
@@ -81,7 +86,7 @@ class TransactionProcessor
         $attempt->refresh();
 
         return $order->send_token === $token && $order->status === 'pending'
-            && $attempt->result === 'pending' && $this->sameBuyer($order)
+            && $attempt->result === 'pending' && $this->sameBuyer($order) && $this->debitMatches($order)
             && ! $this->hasConflict($order)
             && ($checkAttemptId ? $order->created_at->gt(now()->subDays(89))
                 : $order->created_at->gte(now()->subMinutes(15)));
@@ -129,7 +134,10 @@ class TransactionProcessor
             return $pending;
         }
         $seller = SupplierProduct::available()->where('product_id', $order->product_id)
-            ->where('cost', '<=', $order->max_cost)->whereNotIn('id', $order->attempts()->select('supplier_product_id'))->first();
+            ->where('supplier', $order->mode === 'sandbox' ? '=' : '!=', 'sandbox')
+            ->where('cost', '<=', $order->max_cost)
+            // FK menjadi NULL bila seller dihapus. NULL dalam NOT IN menolak semua cadangan.
+            ->whereNotIn('id', $attempts->pluck('supplier_product_id')->filter())->first();
         if (! $seller) {
             $this->finish($order, 'failed');
 
@@ -287,6 +295,11 @@ class TransactionProcessor
     {
         $status = $attempt->result;
         $raw = $attempt->raw_response;
+        if (! $this->debitMatches($order)) {
+            $order->update(['needs_review' => true]);
+
+            return;
+        }
         if ($status === 'pending' || $this->hasConflict($order)) {
             return;
         }

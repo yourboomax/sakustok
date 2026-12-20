@@ -94,7 +94,11 @@ class WalletService
             // lockForUpdate: baca saldo sesudah update di transaksi yang sama, agar snapshot
             // MySQL REPEATABLE READ tidak bisa memberi balance_after basi.
             $balanceAfter = Balance::where('user_id', $userId)->lockForUpdate()->value('amount');
-            if ($balanceAfter === null) {
+            // Baris saldo sudah terkunci. Cocokkan nilai sebelum perubahan dengan jurnal
+            // terkini, termasuk saat cache yang hilang baru saja dibuat ulang.
+            $previous = BalanceMutation::where('user_id', $userId)->latest('id')
+                ->lockForUpdate()->value('balance_after') ?? 0;
+            if ($balanceAfter === null || $balanceAfter < 0 || $balanceAfter - $amount !== $previous) {
                 throw new H2hException('99', 'Saldo tidak dapat diverifikasi.', 503);
             }
             BalanceMutation::create([
