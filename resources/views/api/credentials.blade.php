@@ -11,6 +11,10 @@
             </div>
             <x-portal-action :href="route('docs')" icon="panduan" tone="putih">Dokumentasi API</x-portal-action>
         </header>
+        <nav class="grid gap-3 sm:grid-cols-2">
+            <a class="member-card font-bold text-indigo-700 hover:underline" href="{{ route('integration.playground') }}">Playground sandbox · Coba API tanpa kunci →</a>
+            <a class="member-card font-bold text-indigo-700 hover:underline" href="{{ route('integration.monitor') }}">Monitor webhook · Telusuri percobaan →</a>
+        </nav>
 
         @if (!empty($issued))
             <section role="alert" class="rounded-2xl border border-amber-300 bg-amber-50 p-5 text-amber-950">
@@ -286,10 +290,10 @@
                                     Menunggu
                                 @endif
                                 @if ($delivery->outcome)
-                                    · {{ ['superseded' => 'diganti percobaan lain', 'blocked' => 'diblokir (alamat tujuan tidak publik)', 'unknown' => 'hasil tidak diketahui', 'failed' => 'gagal', 'cancelled' => 'dibatalkan'][$delivery->outcome] ?? $delivery->outcome }}
+                                    · {{ ['superseded' => 'diganti percobaan lain', 'blocked' => 'diblokir (alamat tujuan tidak publik)', 'unknown' => 'hasil tidak diketahui', 'failed' => 'gagal', 'cancelled' => 'dibatalkan', 'confirmed' => 'dikonfirmasi', 'delivered' => 'diterima'][$delivery->outcome] ?? 'periksa riwayat' }}
                                 @endif
                             </p>
-                            @if (! $delivery->delivered_at && ! ($delivery->http_status >= 200 && $delivery->http_status < 300) && ! $delivery->post_started_at)
+                            @if (! $delivery->delivered_at && ! ($delivery->http_status >= 200 && $delivery->http_status < 300) && ! $delivery->post_started_at && ! $delivery->claim_token && ! $delivery->outcome && $delivery->next_retry_at > now()->toDateTimeString())
                                 <form method="POST" action="{{ route('webhooks.resend', $delivery->id) }}" class="mt-2">
                                     @csrf
                                     <button type="submit" class="rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-indigo-800 ring-1 ring-indigo-200 hover:bg-indigo-50">Kirim ulang</button>
