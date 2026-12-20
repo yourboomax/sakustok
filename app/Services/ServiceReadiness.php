@@ -1,0 +1,197 @@
+<?php
+
+namespace App\Services;
+
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+
+class ServiceReadiness
+{
+    private const READY = 'Siap';
+
+    private const BLOCKED = 'Terhambat';
+
+    private const UNKNOWN = 'Belum terverifikasi';
+
+    private function check(string $name, ?bool $ok, string $reason, string $action): array
+    {
+        $state = match ($ok) {
+            true => self::READY,
+            false => self::BLOCKED,
+            null => self::UNKNOWN,
+        };
+
+        return compact('name', 'state', 'reason', 'action');
+    }
+
+    private function recent(string $name, mixed $time, int $minutes, string $action): array
+    {
+        if (! $time) {
+            return $this->check($name, null, 'Belum ada bukti.', $action);
+        }
+        $at = is_int($time) ? Carbon::createFromTimestampUTC($time) : Carbon::parse($time);
+        $label = $at->timezone('Asia/Jakarta')->format('d/m/Y H:i').' WIB';
+        $fresh = $at->between(now()->subMinutes($minutes), now());
+
+        return $this->check($name, $fresh ?: null, ($fresh ? 'Terakhir ' : 'Usang atau waktu tidak valid · ').$label, $action);
+    }
+
+    private function queue(string $queue): array
+    {
+        $name = 'Antrean '.$queue;
+        $action = 'Periksa worker dan log kegagalan sebelum mencoba ulang.';
+        if (in_array(config('queue.default'), ['sync', 'null'], true)) {
+            return $this->check($name, false, 'Worker asinkron tidak digunakan.', $action);
+        }
+        if (DB::table('failed_jobs')->where('queue', $queue)->where('failed_at', '>=', now()->subDay())->exists()) {
+            return $this->check($name, false, 'Ada pekerjaan gagal dalam 24 jam.', $action);
+        }
+        if (config('queue.default') === 'database' && DB::table('jobs')->where('queue', $queue)
+            ->where('available_at', '<', now()->subMinutes(10)->timestamp)->exists()) {
+            return $this->check($name, false, 'Pekerjaan tertahan lebih dari 10 menit.', $action);
+        }
+
+        return $this->recent($name, cache('operations.'.$queue), 30, $action);
+    }
+
+    private function reconciliation(): array
+    {
+        $day = now('Asia/Jakarta')->subMinutes(30)->subDay()->toDateString();
+        $row = DB::table('reconciliations')->where('day', $day)->first();
+        $name = 'Rekonsiliasi '.$day;
+        $action = 'Bandingkan laporan pemasok dengan transaksi dan mutasi di Rekonsiliasi.';
+        if (! $row) {
+            return $this->check($name, null, 'Laporan harian belum ada atau usang.', $action);
+        }
+        if ($row->wallet_mismatches || $row->unresolved || ($row->reported !== null && $row->expected != $row->reported)) {
+            return $this->check($name, false, "Selisih saldo: $row->wallet_mismatches · tertunda: $row->unresolved"
+                .($row->reported !== null && $row->expected != $row->reported ? ' · nominal pemasok berbeda' : ''), $action);
+        }
+
+        return $this->check($name, $row->reported !== null ?: null, $row->reported === null ? 'Nominal pemasok belum dicatat.' : 'Laporan cocok.', $action);
+    }
+
+    private function supplierBalance(): array
+    {
+        $name = 'Saldo Digiflazz';
+        $action = 'Periksa catatan saldo pemasok di beranda admin.';
+        $snapshot = json_decode(DB::table('settings')->where('key', 'supplier_balance')->value('value') ?? 'null', true);
+        if (($snapshot['environment'] ?? null) !== 'live' || ! is_int($snapshot['amount'] ?? null)
+            || ! is_string($snapshot['as_of'] ?? null) || ! Carbon::canBeCreatedFromFormat($snapshot['as_of'], 'd/m/Y H:i')) {
+            return $this->check($name, null, 'Belum ada catatan produksi yang valid.', $action);
+        }
+        $time = Carbon::createFromFormat('!d/m/Y H:i', $snapshot['as_of'], 'Asia/Jakarta');
+        $check = $this->recent($name, $time, 60, $action);
+        if ($check['state'] === self::READY && $snapshot['amount'] <= 0) {
+            return $this->check($name, false, 'Saldo pemasok kosong.', $action);
+        }
+
+        return $check;
+    }
+
+    private function catalog(): array
+    {
+        $sync = DB::table('catalog_syncs')->where('source', 'digiflazz')->where('environment', 'live')->latest('id')->first();
+        $action = 'Periksa log sinkronisasi dan jadwal setiap 30 menit.';
+        $catalog = $sync && $sync->status !== 'success'
+            ? $this->check('Katalog', $sync->status === 'failed' ? false : null, $sync->status === 'failed' ? 'Sinkronisasi gagal.' : 'Sinkronisasi belum selesai.', $action)
+            : $this->recent('Katalog', $sync?->updated_at, 65, $action);
+        $mapped = DB::table('products as p')->join('product_prices as pp', 'pp.product_id', '=', 'p.id')
+            ->join('supplier_products as s', 's.product_id', '=', 'p.id')
+            ->where('p.environment', 'live')->where('p.status', 'active')->where('pp.tier', 'public')
+            ->where('s.supplier', 'digiflazz')->where('s.is_active', true)->where('s.is_blocked', false)
+            ->where('s.cost', '>', 0)->whereRaw('s.cost <= pp.price - CASE WHEN pp.min_margin > 0 THEN pp.min_margin ELSE 0 END')->exists();
+
+        return [$catalog, $this->check('Pemetaan', $mapped, $mapped ? 'Ada SKU aktif yang memenuhi margin.' : 'Tidak ada SKU layak jual.',
+            'Periksa pemetaan, status penjual dan margin minimum.')];
+    }
+
+    private function group(array $checks): array
+    {
+        $states = array_column($checks, 'state');
+        $state = in_array(self::BLOCKED, $states, true) ? self::BLOCKED
+            : (in_array(self::UNKNOWN, $states, true) ? self::UNKNOWN : self::READY);
+
+        return compact('state', 'checks');
+    }
+
+    public function report(): array
+    {
+        $mode = DB::table('settings')->where('key', 'trading_mode')->value('value');
+        $live = TradingMode::current() === 'live' && TradingMode::ordersEnabled();
+        $wallet = DB::table('fraud_alerts')->whereIn('rule', ['wallet', 'refund'])->whereIn('state', ['open', 'investigating'])->exists();
+        $common = [
+            $this->recent('Pemeriksaan mutasi', DB::table('settings')->where('key', 'monitor_last_scan')->value('value'), 10, 'Periksa jadwal h2h:monitor dan hasil pemindaian.'),
+            $this->check('Saldo dan refund', ! $wallet, $wallet ? 'Ada indikasi selisih yang belum ditutup.' : 'Tidak ada peringatan terbuka.', 'Periksa bukti di Anti-fraud dan mutasi terkait.'),
+            $this->check('Pengaman Digiflazz', $live, match (true) {
+                TradingMode::current() !== 'live' => 'Mode produksi tidak aktif.',
+                blank(config('h2h.username')) => 'Identitas pemasok belum diatur.',
+                blank(config('h2h.key')) => 'Kunci API belum diatur.',
+                ! $live => 'Kunci callback belum diatur.',
+                default => 'Parameter produksi lengkap.',
+            }, 'Verifikasi mode dan konfigurasi di server.'),
+            $this->check('Mode basis data', $mode === null ? null : $mode === 'live', match ($mode) {
+                null => 'Mode belum tercatat.', 'live' => 'Basis data produksi.', default => 'Basis data bukan untuk transaksi nyata.',
+            }, 'Konfirmasi basis data yang dipakai. Jangan ubah penanda mode.'),
+            $this->reconciliation(),
+        ];
+        $orders = DB::table('transactions')->where('mode', 'production')->where('environment', 'live');
+        $stale = (clone $orders)->where('status', 'pending')->where('created_at', '<', now()->subMinutes(15))->exists();
+        $conflict = (clone $orders)->where('needs_review', true)->exists();
+        $deposits = DB::table('deposits')->where('environment', 'live');
+        $review = (clone $deposits)->where('needs_review', true)->exists();
+        $expired = (clone $deposits)->where('status', 'unpaid')->where('expired_at', '<=', now())->exists();
+        $gateway = $live && TradingMode::depositsEnabled();
+
+        return [
+            'Pembelian' => $this->group([
+                ...$common,
+                $this->recent('Digiflazz · sukses produksi', $orders->where('status', 'success')->max('finalized_at'), 1440, 'Periksa riwayat penyelesaian pemasok.'),
+                $this->supplierBalance(),
+                ...$this->catalog(),
+                $this->queue('transactions'), $this->queue('poller'),
+                $this->recent('Jadwal pemeriksaan status', cache('operations.poll'), 10, 'Periksa cron dan tugas h2h:poll.'),
+                $this->check('Tinjauan pesanan', ! $conflict, $conflict ? 'Ada pesanan perlu ditinjau.' : 'Tidak ada pesanan ditandai.', 'Periksa konflik status pemasok.'),
+                $this->check('Status pesanan', ! $stale, $stale ? 'Ada pesanan tertunda lebih dari 15 menit.' : 'Tidak ada pesanan lama tertunda.', 'Telusuri referensi awal tanpa mengirim pesanan baru.'),
+            ]),
+            'Deposit' => $this->group([
+                ...$common,
+                $this->check('Pengaman TriPay', $gateway, match (true) {
+                    ! $live => 'Pengaman pembelian belum terpenuhi.',
+                    config('h2h.tripay.live') !== true => 'Mode pembayaran produksi belum aktif.',
+                    blank(config('h2h.tripay.merchant')) => 'Identitas merchant belum diatur.',
+                    blank(config('h2h.tripay.key')) => 'Kunci API belum diatur.',
+                    ! $gateway => 'Kunci privat belum diatur.',
+                    default => 'Parameter produksi lengkap.',
+                }, 'Verifikasi pengaman pembelian, mode dan kunci pembayaran.'),
+                $this->recent('TriPay · pembayaran terverifikasi', $deposits->where('status', 'paid')->where('needs_review', false)->max('paid_at'), 1440, 'Periksa callback pembayaran dan riwayat deposit.'),
+                $this->recent('Jadwal kedaluwarsa', cache('operations.expire'), 10, 'Periksa cron dan tugas h2h:expire.'),
+                $this->check('Status tagihan', ! $review && ! $expired, match (true) {
+                    $review && $expired => 'Ada deposit perlu ditinjau dan tagihan melewati tenggat.',
+                    $review => 'Ada deposit perlu ditinjau.',
+                    $expired => 'Ada tagihan melewati tenggat.',
+                    default => 'Tidak ada pengecualian.',
+                }, 'Cocokkan tagihan dengan laporan gateway tanpa mengkredit ulang.'),
+            ]),
+        ];
+    }
+
+    public function message(string $service): string
+    {
+        $enabled = $service === 'Deposit' ? TradingMode::depositsEnabled() : TradingMode::ordersEnabled();
+        if (! $enabled || TradingMode::current() !== 'live') {
+            return $service.' belum tersedia.';
+        }
+
+        $attributes = request()->attributes;
+        if (! $attributes->has(self::class)) {
+            $attributes->set(self::class, $this->report());
+        }
+
+        return match ($attributes->get(self::class)[$service]['state']) {
+            self::READY => $service.' siap.',
+            self::BLOCKED => $service.' sedang terhambat. Coba lagi nanti.',
+            default => 'Kesiapan '.strtolower($service).' belum terverifikasi. Periksa riwayat sebelum mencoba lagi.',
+        };
+    }
+}
