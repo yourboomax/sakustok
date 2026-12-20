@@ -25,6 +25,7 @@ class MemberIndexRequest extends FormRequest
             'from' => ['nullable', 'date_format:Y-m-d'],
             'until' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:from'],
             'review' => ['nullable', 'boolean'], 'stale' => ['nullable', 'boolean'],
+            'category' => ['nullable', 'integer', 'min:1'],
         ];
     }
 }
