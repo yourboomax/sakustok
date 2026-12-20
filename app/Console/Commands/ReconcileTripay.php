@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\Log;
 
 class ReconcileTripay extends Command
 {
-    protected $signature = 'tripay:reconcile {--dry-run} {--limit=10}';
+    protected $signature = 'tripay:reconcile {--dry-run} {--review} {--limit=10}';
 
     protected $description = 'Periksa detail tagihan TriPay dan laporkan deposit yang perlu ditinjau';
 
@@ -22,6 +22,14 @@ class ReconcileTripay extends Command
             $this->error('Batas harus 1 sampai 25.');
 
             return self::INVALID;
+        }
+        if ($this->option('review')) {
+            $reviews = Deposit::where('environment', 'live')->where('needs_review', true);
+            $this->info('Perlu tinjauan di /admin/deposit?review=1 — '.$reviews->count());
+            $this->table(['ID', 'Status', 'Cek', 'Hasil terakhir', 'Waktu'], $reviews->orderByDesc('updated_at')
+                ->limit($limit)->get(['id', 'status', 'check_count', 'check_result', 'checked_at'])->toArray());
+
+            return self::SUCCESS;
         }
         if (! $driver->enabled()) {
             $this->warn('Rekonsiliasi nonaktif atau konfigurasi belum sesuai.');

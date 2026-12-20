@@ -145,6 +145,30 @@ class TripayReconcileTest extends TestCase
         $this->assertEquals(3, $this->row->refresh()->check_count);
     }
 
+    public function test_owner_changes_during_lookup(): void
+    {
+        Http::fake(function () {
+            $this->row->update(['user_id' => User::factory()->create()->id]);
+
+            return Http::response(['success' => true, 'data' => $this->detail]);
+        });
+        $this->artisan('tripay:reconcile')->assertSuccessful();
+        $this->outcome('unpaid', true);
+        $this->assertSame('review-changed', $this->row->check_result);
+        $this->artisan('tripay:reconcile --review')->expectsOutputToContain('review-changed')->assertSuccessful();
+        Http::assertSentCount(1);
+    }
+
+    public function test_throttled_lookup_then_success(): void
+    {
+        Http::fakeSequence()->push([], 429)->push(['success' => true, 'data' => $this->detail]);
+        $this->artisan('tripay:reconcile')->assertSuccessful();
+        $this->outcome('unpaid');
+        $this->travel(5)->minutes();
+        $this->artisan('tripay:reconcile')->assertSuccessful();
+        $this->outcome('paid');
+    }
+
     public function test_controls_and_batch(): void
     {
         Http::fake(['*' => Http::response('invalid')]);
