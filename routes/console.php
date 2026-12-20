@@ -1,5 +1,6 @@
 <?php
 
+use App\Services\AdminEntry;
 use App\Services\AdminOperations;
 use App\Services\AdminReconciliationService;
 use App\Services\CatalogSyncService;
@@ -10,6 +11,10 @@ use App\Services\ImportAllCatalogOffers;
 use App\Services\TransactionProcessor;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
+
+Artisan::command('admin:alamat', function () {
+    $this->line(url(AdminEntry::segment()));
+})->purpose('Tampilkan alamat masuk di terminal privat');
 
 Artisan::command('h2h:sync', function (CatalogSyncService $sync) {
     try {
@@ -64,8 +69,10 @@ Schedule::command('h2h:monitor')->everyMinute()->withoutOverlapping(5);
 Schedule::call(fn () => app(AdminReconciliationService::class)->record(now('Asia/Jakarta')->subDay()->toDateString()))
     ->name('h2h:reconcile')->timezone('Asia/Jakarta')->dailyAt('00:30')->withoutOverlapping();
 
-Schedule::call(fn () => app(TransactionProcessor::class)->poll())->name('h2h:poll')->everyMinute()->withoutOverlapping(5);
-Schedule::call(fn () => app(DepositService::class)->expire())->name('h2h:expire')->everyMinute()->withoutOverlapping(5);
+Schedule::call(fn () => app(TransactionProcessor::class)->poll())->name('h2h:poll')->everyMinute()->withoutOverlapping(5)
+    ->onSuccess(fn () => cache()->put('operations.poll', now()->timestamp, 86400));
+Schedule::call(fn () => app(DepositService::class)->expire())->name('h2h:expire')->everyMinute()->withoutOverlapping(5)
+    ->onSuccess(fn () => cache()->put('operations.expire', now()->timestamp, 86400));
 Schedule::command('h2h:sync')->everyThirtyMinutes()->withoutOverlapping(10)
     ->when(fn () => CatalogSyncService::source() === 'digiflazz' && CatalogSyncService::ready());
 Schedule::command('h2h:score-sellers')->hourly()->withoutOverlapping(10);

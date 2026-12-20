@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\CredentialController;
+use App\Http\Controllers\Api\IntegrationController;
 use App\Http\Controllers\ClientCatalogController;
 use App\Http\Controllers\DepositController;
 use App\Http\Controllers\HomeController;
@@ -27,6 +28,8 @@ Route::post('/testimoni', [HomeController::class, 'testimonial'])->middleware(['
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/dashboard', [MemberController::class, 'index'])->name('dashboard');
     Route::get('/beli', [MemberController::class, 'buy'])->name('orders.create');
+    Route::post('/favorit', [MemberController::class, 'favorite'])->middleware('throttle:90,1,prices-favorite')->name('prices.favorite');
+    Route::get('/riwayat/{order}/beli-lagi', [MemberController::class, 'reorder'])->whereNumber('order')->name('orders.repeat');
     Route::post('/order', [MemberController::class, 'order'])->middleware('throttle:30,1,orders-store')->name('orders.store');
     Route::get('/riwayat', [MemberController::class, 'history'])->name('orders.history');
     Route::get('/riwayat/status', [MemberController::class, 'orderStatus'])->middleware('throttle:60,1,order-status')->name('orders.status');
@@ -40,6 +43,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/daftar-harga', [MemberController::class, 'prices'])->name('prices.index');
     Route::get('/laporan', [MemberController::class, 'report'])->name('reports.index');
     Route::get('/integrasi', [CredentialController::class, 'index'])->name('credentials.index');
+    Route::match(['get', 'post'], '/integrasi/playground', [IntegrationController::class, 'playground'])
+        ->middleware('throttle:30,1,playground')->name('integration.playground');
+    Route::get('/integrasi/webhook', [IntegrationController::class, 'monitor'])
+        ->middleware('throttle:60,1,webhook-monitor')->name('integration.monitor');
     Route::get('/integrasi/sinkron-katalog', [ClientCatalogController::class, 'download'])->name('client.download');
     Route::get('/integrasi/produk.csv', [ClientCatalogController::class, 'csv'])->middleware('throttle:10,1,client-csv')->name('client.csv');
     Route::post('/integrasi', [CredentialController::class, 'store'])->middleware('throttle:5,1,credentials-store')->name('credentials.store');

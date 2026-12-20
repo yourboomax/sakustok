@@ -36,7 +36,7 @@ class MonitoringTest extends TestCase
 
     public function test_all_logs_require_admin_and_never_show_payloads_or_exceptions(): void
     {
-        $this->get('/admin/monitoring')->assertRedirect('/login');
+        $this->get('/admin/monitoring')->assertNotFound();
         $this->actingAs($this->member)->get('/admin/monitoring/log')->assertForbidden();
         $this->post('/admin/monitoring/scan')->assertForbidden();
         $this->get('/admin/monitoring/anti-fraud')->assertForbidden();

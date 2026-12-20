@@ -6,6 +6,7 @@ use App\Actions\MemberPanel;
 use App\Http\Requests\Member\CatalogFilterRequest;
 use App\Http\Requests\Member\HistoryRequest;
 use App\Http\Requests\OrderRequest;
+use App\Services\CatalogService;
 use App\Services\TransactionService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -25,6 +26,20 @@ class MemberController
     public function buy(CatalogFilterRequest $request): View
     {
         return view('member.buy', $this->panel->buy($request->user(), $request->validated()));
+    }
+
+    public function reorder(Request $request, int $order): \Illuminate\Http\Response
+    {
+        return response()->view('member.buy', $this->panel->reorder($request->user(), $order))
+            ->header('Cache-Control', 'no-store, private');
+    }
+
+    public function favorite(Request $request, CatalogService $catalog): RedirectResponse
+    {
+        $data = $request->validate(['sku' => ['required', 'string', 'max:64'], 'save' => ['required', 'boolean']]);
+        $catalog->setFavorite($request->user()->id, $data['sku'], (bool) $data['save']);
+
+        return back()->with('notice', $data['save'] ? 'Produk disimpan di favorit.' : 'Produk dihapus dari favorit.');
     }
 
     public function order(OrderRequest $request, TransactionService $transactions): RedirectResponse
@@ -83,7 +98,7 @@ class MemberController
 
     public function prices(CatalogFilterRequest $request): View
     {
-        return view('member.prices', $this->panel->prices($request->validated()));
+        return view('member.prices', $this->panel->prices($request->user(), $request->validated()));
     }
 
     public function report(CatalogFilterRequest $request): View

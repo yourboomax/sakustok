@@ -4,6 +4,7 @@
         <x-slot:actions>
             <a href="{{ route('deposits.history') }}" class="inline-flex min-h-11 items-center rounded-xl bg-white px-4 text-sm font-semibold text-indigo-800 ring-1 ring-indigo-100 hover:bg-indigo-50">Riwayat deposit</a>
         </x-slot:actions>
+        <x-service-status service="Deposit" />
         <section class="rounded-2xl border border-indigo-200 bg-indigo-50 p-4 text-sm leading-6 text-indigo-950">
             <p>Pembayaran QRIS dan Virtual Account diproses otomatis. Biaya layanan ditampilkan di halaman pembayaran dan saldo diterima sesuai nominal deposit.</p>
         </section>
@@ -50,8 +51,6 @@
                             </x-portal-action>
                         </div>
                     </form>
-                @else
-                    <p class="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">Deposit belum tersedia. Jangan mengirim pembayaran di luar panel.</p>
                 @endif
             </section>
             <aside class="member-card space-y-4 text-sm leading-6">

@@ -28,6 +28,34 @@ class H2hTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_price_simulation_preserves_catalog_wallet_and_existing_order(): void
+    {
+        $this->fund();
+        $order = app(TransactionService::class)->create($this->user, $this->input);
+        $product = Product::where('sku', 'ML86')->firstOrFail();
+        $snapshot = function () use ($product, $order) {
+            $this->actingAs($this->user)->get('/daftar-harga')->assertOk()
+                ->assertSee(number_format($product->price->price, 0, ',', '.'));
+
+            return [
+                $this->api('products')->assertOk()->json('data'),
+                $this->get('/integrasi/produk.csv')->assertOk()->streamedContent(),
+                DB::table('product_prices')->orderBy('id')->get()->toJson(),
+                $order->fresh()->getAttributes(),
+                Balance::first()->amount, BalanceMutation::count(), Transaction::count(),
+            ];
+        };
+        $before = $snapshot();
+        $this->actingAs(User::factory()->create(['role' => 'admin']))
+            ->post(route('admin.simulation', $product), [
+                'modal' => 10000, 'biaya' => 100, 'minimum' => 0, 'kenaikan' => 500,
+                'unit' => 'rupiah', 'member' => 300, 'reseller' => 100, 'vip' => 50,
+            ])->assertOk()->assertSee('Tidak layak')->assertSee('Rugi')
+            ->assertViewHas('result', fn ($result) => $result['minimum'] === $product->price->min_margin);
+        $this->assertSame($before, $snapshot());
+        Http::assertNothingSent();
+    }
+
     public function test_overdue_unsent_orders_recover_once(): void
     {
         $this->fund();
@@ -197,7 +225,12 @@ class H2hTest extends TestCase
         $this->fund();
         $this->api('transactions', $this->input)->assertOk();
         $order = Transaction::firstOrFail();
+        $this->assertSame('pending', $order->status);
         app(TransactionProcessor::class)->process($order->id);
+        app(TransactionProcessor::class)->process($order->id);
+        $this->assertSame(1, BalanceMutation::where('type', 'purchase')->count());
+        $this->assertSame(500, Balance::first()->amount);
+        $this->assertEquals(BalanceMutation::sum('amount'), Balance::first()->amount);
         $response = $this->api('transactions/INV-001')->assertJsonPath('data.status', 'success');
         foreach (['seller', 'tele', 'wa', 'cost', 'DEMO-ML86', '@demo'] as $private) {
             $response->assertDontSee($private);
@@ -231,6 +264,7 @@ class H2hTest extends TestCase
         $this->sendCallback($data)->assertOk();
         $this->sendCallback($data)->assertOk();
         $this->assertSame('failed', $order->refresh()->status);
+        $this->assertSame(1, BalanceMutation::where('type', 'purchase')->count());
         $this->assertSame(1, BalanceMutation::where('type', 'refund')->count());
         $this->assertSame(20000, Balance::first()->amount);
         $this->assertEquals(BalanceMutation::sum('amount'), Balance::first()->amount);
