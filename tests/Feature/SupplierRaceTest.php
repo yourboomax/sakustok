@@ -439,6 +439,23 @@ class SupplierRaceTest extends RaceTestCase
         });
     }
 
+    public function test_wallet_refund_retries_without_reposting_or_duplicating_webhook(): void
+    {
+        $this->supplier(fn ($n, $request) => [...$request, 'status' => 'Gagal', 'rc' => '54']);
+        $writes = 0;
+        BalanceMutation::created(function (BalanceMutation $entry) use (&$writes) {
+            if ($entry->type === 'refund' && ++$writes === 1) {
+                throw new PDOException('Konflik saat refund', 40001);
+            }
+        });
+
+        $this->processor->process($this->order->id);
+        $this->processor->process($this->order->id);
+        $this->assertSame(2, $writes);
+        $this->outcome('failed', 1);
+        $this->assertSame([20000, 500, 20000], BalanceMutation::orderBy('id')->pluck('balance_after')->all());
+    }
+
     private function fractionalTimeout(): TransactionAttempt
     {
         $base = now()->startOfMinute();

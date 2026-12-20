@@ -6,6 +6,7 @@ use App\Models\Balance;
 use App\Models\BalanceMutation;
 use App\Models\Transaction;
 use App\Models\User;
+use Illuminate\Database\DeadlockException;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
@@ -18,11 +19,17 @@ class WalletService
 
     public function purchase(Transaction $transaction): void
     {
+        if ($transaction->price <= 0) {
+            throw new InvalidArgumentException('Harga transaksi harus positif.');
+        }
         $this->change($transaction->user_id, -$transaction->price, 'purchase', 'transaction', $transaction->id);
     }
 
     public function refund(Transaction $transaction): void
     {
+        if ($transaction->price <= 0) {
+            throw new InvalidArgumentException('Harga transaksi harus positif.');
+        }
         $this->change($transaction->user_id, $transaction->price, 'refund', 'transaction', $transaction->id);
     }
 
@@ -59,7 +66,7 @@ class WalletService
         if ($amount === 0 || $amount === PHP_INT_MIN) {
             throw new InvalidArgumentException('Nominal tidak valid.');
         }
-        DB::transaction(function () use ($userId, $amount, $type, $referenceType, $referenceId, $note) {
+        $apply = function () use ($userId, $amount, $type, $referenceType, $referenceId, $note) {
             TradingMode::guard();
             $wallet = Balance::query()->where('user_id', $userId);
             if ($amount < 0) {
@@ -67,14 +74,12 @@ class WalletService
                     throw new H2hException('20', 'Saldo tidak cukup.');
                 }
             } else {
-                // insertOrIgnore mencegah race duplikat saat dua kredit pertama datang serentak.
+                // Konflik user_id mengunci baris eksklusif tanpa menimpa nominal kredit lain.
                 $now = now();
-                DB::table('balances')->insertOrIgnore([
+                DB::table('balances')->upsert([
                     'user_id' => $userId, 'amount' => 0, 'created_at' => $now, 'updated_at' => $now,
-                ]);
-                // Pastikan baris saldo benar-benar ada agar error integritas (mis. user tidak ada)
-                // tidak tersamarkan sebagai kegagalan batas saldo.
-                if (! Balance::where('user_id', $userId)->lockForUpdate()->exists()) {
+                ], ['user_id'], ['user_id']);
+                if ((clone $wallet)->lockForUpdate()->value('amount') === null) {
                     throw new H2hException('99', 'Saldo tidak dapat diverifikasi.', 503);
                 }
                 if ($wallet->where('amount', '<=', PHP_INT_MAX - $amount)->increment('amount', $amount) !== 1) {
@@ -92,6 +97,14 @@ class WalletService
                 'balance_after' => (int) $balanceAfter,
                 'reference_type' => $referenceType, 'reference_id' => $referenceId, 'note' => $note,
             ]);
-        }, 3);
+        };
+
+        try {
+            // Pertahankan savepoint untuk rollback lokal. Hanya transaksi terluar boleh mencoba ulang.
+            DB::transaction($apply, DB::transactionLevel() === 0 ? 3 : 1);
+        } catch (DeadlockException $exception) {
+            // Laravel membungkus SQLSTATE 40001 di savepoint. Teruskan penyebab ke pemilik transaksi.
+            throw $exception->getPrevious() ?? $exception;
+        }
     }
 }

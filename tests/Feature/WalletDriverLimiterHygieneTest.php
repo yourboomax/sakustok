@@ -35,7 +35,7 @@ class WalletDriverLimiterHygieneTest extends TestCase
             'environment' => 'mock', 'status' => 'active',
         ]);
 
-        // Kredit pertama pada user tanpa baris balances (insertOrIgnore).
+        // Kredit pertama pada user tanpa baris balances.
         $wallet->creditDeposit($user->id, 1, 50000);
         $wallet->creditDeposit($user->id, 2, 10000);
         $this->assertSame(1, Balance::where('user_id', $user->id)->count());
@@ -188,6 +188,7 @@ class WalletDriverLimiterHygieneTest extends TestCase
             'company.contact' => 'throttle:5,1,contact-store',
             'company.subscribe' => 'throttle:5,1,newsletter-store',
             'company.testimonial' => 'throttle:3,1,testimonials-store',
+            'prices.favorite' => 'throttle:90,1,prices-favorite',
             'orders.store' => 'throttle:30,1,orders-store',
             'deposits.store' => 'throttle:5,1,deposits-store',
             'deposits.continue' => 'throttle:10,1,deposits-continue',
@@ -300,7 +301,7 @@ class WalletDriverLimiterHygieneTest extends TestCase
         $user = User::factory()->create();
         $wallet = app(WalletService::class);
 
-        // Simulasikan INSERT IGNORE (mis. di MySQL) yang mengabaikan insert tanpa meninggalkan baris saldo.
+        // Simulasikan trigger yang membatalkan inisialisasi tanpa error.
         DB::unprepared(<<<'SQL'
             CREATE TRIGGER ignore_balance_insert
             BEFORE INSERT ON balances
@@ -348,6 +349,17 @@ class WalletDriverLimiterHygieneTest extends TestCase
             'method' => 'QRIS',
             'amount' => 10000,
         ])->getStatusCode());
+    }
+
+    public function test_favorite_and_order_have_independent_429_limits(): void
+    {
+        $this->actingAs(User::factory()->create());
+        foreach (['/favorit' => 90, '/order' => 30] as $path => $limit) {
+            for ($i = 0; $i < $limit; $i++) {
+                $this->postJson($path)->assertUnprocessable();
+            }
+            $this->postJson($path)->assertTooManyRequests();
+        }
     }
 
     public function test_contact_and_newsletter_limiters_are_independent_and_preserve_limits(): void
