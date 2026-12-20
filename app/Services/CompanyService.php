@@ -81,7 +81,8 @@ class CompanyService
             ->where('p.status', 'active')->where('c.type', '!=', 'sandbox')->whereNotNull('p.brand')
             ->whereExists(fn ($query) => $query->from('supplier_products as s')
                 ->whereColumn('s.product_id', 'p.id')->where('s.is_active', true)->where('s.is_blocked', false)
-                ->where('s.cost', '>', 0)->whereRaw('s.cost + prices.min_margin <= prices.price'));
+                ->where('s.supplier', '!=', 'sandbox')->where('s.cost', '>', 0)
+                ->whereRaw('s.cost <= prices.price - CASE WHEN prices.min_margin > 0 THEN prices.min_margin ELSE 0 END'));
     }
 
     public function publicData(): array

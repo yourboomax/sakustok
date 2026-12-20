@@ -15,7 +15,7 @@ class PriceSimulationController
         abort_if($product && $product->environment !== TradingMode::current(), 404);
         $current = $product?->price?->price;
         $catalogMinimum = $product?->price?->min_margin;
-        $reference = $product?->sellers()->available()->where('supplier', '!=', 'sandbox')->first()?->cost;
+        $reference = $product ? $simulation->referenceCost($product) : null;
         $levels = PriceSimulation::LEVELS;
         $input = $product
             ? ['modal' => $reference, 'minimum' => $catalogMinimum, 'unit' => 'rupiah']

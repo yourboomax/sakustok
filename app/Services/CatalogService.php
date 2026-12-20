@@ -53,7 +53,8 @@ class CatalogService
     private function query(string $mode, array $filters): Builder
     {
         // Seller harus menutup harga modal plus margin minimum; sama dengan aturan saat pesanan dibuat.
-        $covered = 'EXISTS (SELECT 1 FROM supplier_products s WHERE s.product_id = p.id AND s.is_active = ? AND s.is_blocked = ?'
+        $supplier = $mode === 'sandbox' ? "s.supplier = 'sandbox'" : "s.supplier <> 'sandbox'";
+        $covered = "EXISTS (SELECT 1 FROM supplier_products s WHERE s.product_id = p.id AND $supplier AND s.is_active = ? AND s.is_blocked = ?"
             .' AND s.cost > 0 AND s.cost <= pp.price - CASE WHEN pp.min_margin > 0 THEN pp.min_margin ELSE 0 END)';
         $query = DB::table('products as p')
             ->leftJoin('categories as c', 'c.id', '=', 'p.category_id')
@@ -75,7 +76,8 @@ class CatalogService
                 ->when($filters['favorites'], fn ($query) => $query->whereNotNull('f.product_id'));
         }
         if ($filters['available'] ?? false) {
-            $query->where('p.status', 'active')->whereRaw($covered, [true, false]);
+            $query->where('p.status', 'active')->whereRaw($covered, [true, false])
+                ->when(! $this->sellable($mode), fn ($query) => $query->whereRaw('1 = 0'));
         }
 
         return $query->when($filters['limit'] ?? null, fn ($query, $limit) => $query->limit($limit));
@@ -111,8 +113,8 @@ class CatalogService
 
     public function product(string $sku, string $mode): Product
     {
-        $environment = $mode === 'sandbox' ? 'sandbox' : TradingMode::guard();
-        $product = Product::with(['price', 'sellers' => fn ($seller) => $seller->available()->when($mode === 'production', fn ($query) => $query->where('supplier', '!=', 'sandbox'))])
+        $environment = $this->environment($mode);
+        $product = Product::with(['price', 'sellers' => fn ($seller) => $seller->available()->where('supplier', $mode === 'sandbox' ? '=' : '!=', 'sandbox')])
             ->where('environment', $environment)->where('sku', $sku)->first();
         if (! $product || $product->sku !== $sku) {
             throw new H2hException('21', 'Produk tidak ditemukan.', 404);
