@@ -74,8 +74,10 @@ class WalletService
             }
             BalanceMutation::create([
                 'user_id' => $userId, 'type' => $type, 'amount' => $amount,
-                'balance_after' => $this->amount($userId), 'reference_type' => $referenceType,
-                'reference_id' => $referenceId, 'note' => $note,
+                // lockForUpdate: baca saldo sesudah update di transaksi yang sama, agar snapshot
+                // MySQL REPEATABLE READ tidak bisa memberi balance_after basi.
+                'balance_after' => (int) Balance::where('user_id', $userId)->lockForUpdate()->value('amount'),
+                'reference_type' => $referenceType, 'reference_id' => $referenceId, 'note' => $note,
             ]);
         });
     }
