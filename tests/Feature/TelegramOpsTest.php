@@ -177,6 +177,27 @@ class TelegramOpsTest extends TestCase
         }
     }
 
+    public function test_real_readiness_report_finds_missing_evidence_without_supplier_requests(): void
+    {
+        config(['h2h.driver' => 'digiflazz', 'h2h.testing' => false, 'h2h.username' => null]);
+        $this->fake->append($this->success());
+        $this->assertSame('terkirim', $this->check());
+        $message = $this->message(0);
+        $this->assertStringContainsString('Data layanan Pembelian belum terverifikasi', $message);
+        $this->assertStringContainsString('Layanan Deposit terhambat', $message);
+        $this->assertStringNotContainsString('Saldo pemasok rendah', $message);
+        Http::assertNothingSent();
+    }
+
+    public function test_redirect_is_never_followed_and_rejected_alert_cannot_recover(): void
+    {
+        $this->fake->append(new Response(302, ['Location' => 'https://invalid.example/']));
+        $this->assertSame('ditolak', $this->check());
+        $this->snapshot(500);
+        $this->assertSame('Tidak ada perubahan', $this->check());
+        $this->assertCount(1, $this->history);
+    }
+
     public function test_simultaneous_runner_and_api_rejection(): void
     {
         $nested = null;

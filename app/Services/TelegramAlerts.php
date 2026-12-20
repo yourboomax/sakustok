@@ -20,8 +20,12 @@ class TelegramAlerts
         $row = $query->firstOrFail();
         $state = json_decode($row->incidents, true, flags: JSON_THROW_ON_ERROR);
         if ($status) {
-            return ($enabled ? 'Aktif' : 'Nonaktif')." ($mode) | diperiksa $row->checked_at | terakhir $row->result | terkirim $row->sent_at\n"
-                .$row->incidents;
+            $summary = ($enabled ? 'Aktif' : 'Nonaktif')." ($mode) | diperiksa $row->checked_at | terakhir $row->result | terkirim $row->sent_at";
+            if ($row->available > now()->timestamp) {
+                $summary .= ' | tunggu '.($row->available - now()->timestamp).' detik';
+            }
+
+            return $summary."\n".$row->incidents;
         }
 
         $policy = [];
@@ -67,7 +71,7 @@ class TelegramAlerts
         $revision = $row->revision + 1;
         if (! (clone $query)->where('revision', $row->revision)->update([
             'revision' => $revision, 'checked_at' => now(), 'incidents' => json_encode($state),
-            'available' => $changes ? $now + 60 : 0,
+            'available' => $changes ? now()->timestamp + 60 : 0,
         ])) {
             return 'Menunggu';
         }
