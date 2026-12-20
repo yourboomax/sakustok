@@ -41,7 +41,7 @@ class TripayReconcileTest extends TestCase
             'expired_time' => now()->addHour()->timestamp, 'customer_email' => $user->email];
     }
 
-    private function sendCallback(string $status = 'PAID', array $changes = []): void
+    private function sendCallback(string $status = 'PAID', array $changes = [], string $key = 'fake-secret', int $expected = 200): void
     {
         $body = json_encode(['reference' => 'T1', 'merchant_ref' => 'DEP1', 'payment_method_code' => 'QRIS',
             'total_amount' => 50500, 'fee_customer' => 500, 'amount_received' => 50000,
@@ -49,7 +49,7 @@ class TripayReconcileTest extends TestCase
             'status' => $status, 'paid_at' => $status === 'PAID' ? now()->timestamp : null, 'is_closed_payment' => 1, ...$changes]);
         $this->call('POST', '/api/callbacks/tripay', [], [], [], ['CONTENT_TYPE' => 'application/json',
             'HTTP_X_CALLBACK_EVENT' => 'payment_status',
-            'HTTP_X_CALLBACK_SIGNATURE' => hash_hmac('sha256', $body, 'fake-secret')], $body)->assertOk();
+            'HTTP_X_CALLBACK_SIGNATURE' => hash_hmac('sha256', $body, $key)], $body)->assertStatus($expected);
     }
 
     private function outcome(string $status, bool $review = false): void
@@ -111,6 +111,56 @@ class TripayReconcileTest extends TestCase
         $this->outcome('unpaid');
         $this->artisan('tripay:reconcile')->assertSuccessful();
         $this->outcome('unpaid', true);
+        Http::assertNothingSent();
+    }
+
+    public function test_upgrade_quarantines_only_open_live_invoices_even_without_polling(): void
+    {
+        if (DB::getDriverName() !== 'sqlite' || DB::connection()->getDatabaseName() !== ':memory:') {
+            $this->markTestSkipped('Uji perubahan skema hanya pada SQLite dalam memori.');
+        }
+        config(['h2h.tripay.reconcile' => false]);
+        $migration = require database_path('migrations/2026_12_21_000010_add_deposit_checks.php');
+        $migration->down();
+        $base = $this->row->refresh()->only(['user_id', 'amount', 'fee', 'expired_at', 'environment', 'method']);
+        $paid = Deposit::create([...$base, 'merchant_ref' => 'OLD-PAID', 'gateway_ref' => 'T2',
+            'status' => 'paid', 'paid_at' => now()]);
+        app(WalletService::class)->creditDeposit($paid->user_id, $paid->id, $paid->amount);
+        $pending = Deposit::create([...$base, 'merchant_ref' => 'OLD-OPEN', 'gateway_ref' => null, 'status' => 'unpaid']);
+        $mock = Deposit::create([...$base, 'merchant_ref' => 'DEMO', 'environment' => 'mock', 'status' => 'unpaid']);
+        $before = $paid->refresh()->getAttributes();
+        $migration->up();
+        $admin = User::factory()->create(['role' => 'admin']);
+        $this->actingAs($admin)->get('/admin/deposit?review=1')->assertOk()
+            ->assertSee('OLD-OPEN')->assertSee('DEP1')->assertDontSee('OLD-PAID')->assertDontSee('DEMO');
+        $this->assertFalse($mock->refresh()->needs_review);
+        $this->assertNull($pending->refresh()->invoice_mac);
+        $this->artisan('tripay:reconcile --review')->expectsOutputToContain('review-invoice')->assertSuccessful();
+        $this->sendCallback('PAID', ['merchant_ref' => 'OLD-PAID', 'reference' => 'T2']);
+        $this->assertSame($before, array_intersect_key($paid->refresh()->getAttributes(), $before));
+        $this->travel(61)->minutes();
+        app(\App\Services\Deposits\DepositService::class)->expire();
+        $this->sendCallback();
+        $this->sendCallback();
+        $this->assertSame('expired', $this->row->refresh()->status);
+        $this->get('/admin/deposit?review=1')->assertOk()->assertSee('DEP1')->assertDontSee('OLD-PAID');
+        $this->assertDatabaseCount('balance_mutations', 1);
+        $this->assertDatabaseHas('balance_mutations', ['reference_id' => $paid->id, 'balance_after' => 50000]);
+        $this->assertSame(50000, app(WalletService::class)->amount($paid->user_id));
+        Http::assertNothingSent();
+    }
+
+    public function test_rotated_key_rejects_old_signature_and_holds_invoice_for_admin(): void
+    {
+        config(['h2h.tripay.private_key' => 'rotated-test']);
+        $this->sendCallback(expected: 403);
+        $this->outcome('unpaid');
+        $this->artisan('tripay:reconcile')->assertSuccessful();
+        $this->sendCallback(key: 'rotated-test');
+        $this->sendCallback(key: 'rotated-test');
+        $this->outcome('unpaid', true);
+        $this->actingAs(User::factory()->create(['role' => 'admin']))
+            ->get('/admin/deposit?review=1')->assertOk()->assertSee('DEP1')->assertDontSee('rotated-test');
         Http::assertNothingSent();
     }
 

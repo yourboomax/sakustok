@@ -170,7 +170,7 @@ class DepositService
     {
         $paid = $data['status'] === 'PAID';
         $time = $data['paid_at'] ?? null;
-        if (! $this->tripay->matchesInvoice($deposit) || $deposit->amount <= 0 || $deposit->fee < 0
+        if ($deposit->amount <= 0 || $deposit->fee < 0
             || $deposit->fee > PHP_INT_MAX - $deposit->amount
             || $data['payment_method_code'] !== $deposit->method || $data['total_amount'] !== $deposit->amount + $deposit->fee
             || $data['fee_customer'] !== $deposit->fee || ($data['fee_merchant'] ?? null) !== 0
@@ -178,6 +178,19 @@ class DepositService
             || ! in_array($data['status'], ['PAID', 'FAILED', 'EXPIRED'], true)
             || ($paid && (! is_int($time) || $time < $deposit->created_at->timestamp || $time > now()->timestamp))
             || (! $paid && $time !== null)) {
+            $deposit->update(['needs_review' => true]);
+
+            return;
+        }
+        // A matching, already posted legacy payment is a no-op, never proof for a new credit.
+        if ($paid && $deposit->status === 'paid' && $deposit->invoice_mac === null
+            && $deposit->paid_at?->timestamp === $time
+            && DB::table('balance_mutations')->where('reference_type', 'deposit')
+                ->where('reference_id', $deposit->id)->where('type', 'deposit')
+                ->where('user_id', $deposit->user_id)->where('amount', $deposit->amount)->exists()) {
+            return;
+        }
+        if (! $this->tripay->matchesInvoice($deposit)) {
             $deposit->update(['needs_review' => true]);
 
             return;
