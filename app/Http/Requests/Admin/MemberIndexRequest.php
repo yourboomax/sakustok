@@ -22,6 +22,8 @@ class MemberIndexRequest extends FormRequest
             'status' => ['nullable', 'string', Rule::in($statuses)],
             'mode' => ['nullable', 'in:sandbox,production'],
             'today' => ['nullable', 'boolean'],
+            'from' => ['nullable', 'date_format:Y-m-d'],
+            'until' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:from'],
             'review' => ['nullable', 'boolean'], 'stale' => ['nullable', 'boolean'],
         ];
     }

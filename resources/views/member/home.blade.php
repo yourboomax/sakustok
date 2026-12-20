@@ -60,6 +60,14 @@
             <div class="space-y-5">
                 <section class="member-card" aria-labelledby="member-notices-heading">
                     <div class="flex items-center justify-between gap-3 border-b pb-3"><h2 id="member-notices-heading" class="text-lg font-bold">Informasi terbaru</h2><a href="{{ route('company.page', 'faq') }}" class="text-xs font-bold text-indigo-800 hover:underline">Lihat semua</a></div>
+                    @foreach ($announcements as $announcement)
+                        <article class="border-b py-4 last:border-0">
+                            <span class="inline-flex rounded-full px-2 py-1 text-xs font-bold {{ ['penting' => 'bg-rose-100 text-rose-950', 'pemeliharaan' => 'bg-amber-100 text-amber-950'][$announcement->level] ?? 'bg-indigo-100 text-indigo-950' }}">{{ strtoupper($announcement->level) }}</span>
+                            <p class="mt-2 text-xs text-slate-600">Pengumuman · {{ $announcement->published_at->timezone('Asia/Jakarta')->format('d/m/Y H:i') }} WIB</p>
+                            <h3 class="mt-1 font-bold">{{ $announcement->title }}</h3>
+                            <p class="mt-2 whitespace-pre-line text-sm leading-6 text-slate-700">{{ $announcement->body }}</p>
+                        </article>
+                    @endforeach
                     <article class="py-4"><span class="inline-flex rounded-full bg-amber-100 px-2 py-1 text-xs font-bold text-amber-950">INFO</span><p class="mt-2 text-xs text-slate-600">Pembaruan layanan</p><h3 class="mt-1 font-bold">Status ketersediaan produk</h3><p class="mt-2 text-sm leading-6 text-slate-700">{{ $ordersEnabled ? 'Produk aktif tersedia melalui panel dan API. Periksa tujuan sebelum mengonfirmasi pesanan.' : 'Integrasi pemasok sedang disiapkan. Halaman publik menampilkan harga; pesanan dan deposit tetap tertutup sampai seluruh pengamanan terverifikasi.' }}</p></article>
                     <article class="border-t py-4"><span class="inline-flex rounded-full bg-indigo-100 px-2 py-1 text-xs font-bold text-indigo-950">INFO</span><h3 class="mt-2 font-bold">Kontak dukungan</h3><p class="mt-1 text-sm text-slate-700">Buka <a href="{{ route('company.page', 'kontak') }}" class="font-semibold text-indigo-800 hover:underline">halaman kontak</a> jika membutuhkan bantuan.</p></article>
                 </section>

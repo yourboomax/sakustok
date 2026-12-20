@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Actions\AdminPanel;
+use App\Http\Requests\Admin\AnnouncementRequest;
 use App\Http\Requests\Admin\CatalogRequest;
 use App\Http\Requests\Admin\CompanySettingsRequest;
 use App\Http\Requests\Admin\MemberActionRequest;
@@ -26,6 +27,7 @@ use App\Services\Suppliers\SupplierDriver;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class AdminController
 {
@@ -63,6 +65,49 @@ class AdminController
     public function transactions(MemberIndexRequest $request): View
     {
         return view('admin.transactions', $this->panel->orders($request->validated()));
+    }
+
+    public function announcements(): View
+    {
+        return view('admin.announcements', $this->panel->announcements());
+    }
+
+    public function saveAnnouncement(AnnouncementRequest $request, ?\App\Models\Announcement $announcement = null): RedirectResponse
+    {
+        $data = $request->validated();
+        $published = $request->boolean('is_published');
+        $announcement ??= new \App\Models\Announcement;
+        $values = [
+            'title' => $data['title'], 'body' => $data['body'], 'level' => $data['level'],
+            'is_published' => $published, 'active_until' => $data['active_until'] ?? null,
+        ];
+        // Terbit pertama kali diisi waktunya sekali; menonaktifkan menyembunyikannya kembali.
+        if ($published && $announcement->published_at === null) {
+            $values['published_at'] = now();
+        }
+        if (! $published) {
+            $values['published_at'] = null;
+        }
+        $announcement->fill($values + ['author_id' => $request->user()->id])->save();
+
+        return back()->with('notice', $announcement->wasRecentlyCreated ? 'Pengumuman dibuat.' : 'Pengumuman diperbarui.');
+    }
+
+    public function exportTransactions(MemberIndexRequest $request): StreamedResponse    {
+        $ids = $this->panel->orders($request->validated())['orders']->getCollection()->pluck('id');
+        $orders = \App\Models\Transaction::whereKey($ids)->with('user:id,name')->lazyById(500);
+
+        return response()->streamDownload(function () use ($orders) {
+            $stream = fopen('php://output', 'w');
+            fputcsv($stream, ['tanggal', 'trx_id', 'ref_id', 'member', 'sku', 'tujuan', 'zona', 'harga', 'modal', 'status', 'sn'], ',', '"', '');
+            foreach ($orders as $order) {
+                $row = [$order->created_at->timezone('Asia/Jakarta')->format('Y-m-d H:i:s'), $order->trx_id, $order->ref_id, $order->user?->name,
+                    $order->sku, $order->destination, $order->zone, $order->price, $order->cost, $order->status, $order->sn];
+                // Cegah spreadsheet menjalankan isi kolom sebagai formula.
+                fputcsv($stream, array_map(fn ($field) => is_string($field) && preg_match('/^\s*[=+@-]/u', $field) ? "'".$field : $field, $row), ',', '"', '');
+            }
+            fclose($stream);
+        }, 'transaksi-admin-'.now('Asia/Jakarta')->format('Ymd-His').'.csv', ['Content-Type' => 'text/csv; charset=UTF-8', 'Cache-Control' => 'private, no-store']);
     }
 
     public function transaction(Transaction $transaction): View
