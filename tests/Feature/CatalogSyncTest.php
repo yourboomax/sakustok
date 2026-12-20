@@ -169,7 +169,7 @@ class CatalogSyncTest extends TestCase
     public function test_import_all_turns_every_available_offer_into_a_visible_product_once(): void
     {
         $this->artisan('h2h:sync')->assertSuccessful();
-        $this->post('/admin/katalog/impor-semua', ['margin' => 700, 'password' => 'password'])->assertRedirect('/login');
+        $this->post('/admin/katalog/impor-semua', ['margin' => 700, 'password' => 'password'])->assertNotFound();
         $this->actingAs(User::factory()->create())->post('/admin/katalog/impor-semua', ['margin' => 700, 'password' => 'password'])->assertForbidden();
         $this->actingAs($this->admin)->get('/admin/katalog')->assertOk()->assertSee('Impor semua produk');
         $this->post('/admin/katalog/impor-semua', ['margin' => 700, 'password' => 'salah'])->assertSessionHasErrors('password');
