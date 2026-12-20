@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Admin;
 
+use App\Support\ProductInputProfile;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -22,7 +23,11 @@ class CatalogRequest extends FormRequest
             'category_id' => ['required', 'integer', Rule::exists('categories', 'id')->whereNot('type', 'sandbox')],
             'brand' => ['required', 'string', 'max:100'], 'name' => ['required', 'string', 'max:120'],
             'status' => ['required', 'in:active,inactive,disturbed'], 'locked' => ['required', 'boolean'],
-            'needs_zone' => ['required', 'boolean'], 'price' => ['required', 'integer', 'between:1,10000000000'],
+            'needs_zone' => ['required', 'boolean'],
+            'input_profile' => ['nullable', Rule::in(array_keys(ProductInputProfile::DESTINATION_PROFILES))],
+            'zone_profile' => ['nullable', Rule::in(array_keys(ProductInputProfile::ZONE_PROFILES))],
+            'zone_label' => ['nullable', 'string', 'max:40'],
+            'price' => ['required', 'integer', 'between:1,10000000000'],
             'min_margin' => ['required', 'integer', 'between:0,1000000000', 'lt:price'],
         ];
     }

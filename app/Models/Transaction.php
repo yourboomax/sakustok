@@ -10,9 +10,9 @@ class Transaction extends Model
 {
     protected $guarded = ['id'];
 
-    protected $hidden = ['request_hash', 'buyer_hash', 'send_token', 'cost', 'max_cost', 'needs_review'];
+    protected $hidden = ['buyer_hash', 'send_token', 'cost', 'max_cost', 'needs_review', 'supplier_product_id'];
 
-    protected $casts = ['price' => 'integer', 'max_cost' => 'integer', 'needs_review' => 'boolean', 'finalized_at' => 'datetime'];
+    protected $casts = ['price' => 'integer', 'cost' => 'integer', 'max_cost' => 'integer', 'needs_review' => 'boolean', 'finalized_at' => 'datetime'];
 
     public function product(): BelongsTo
     {

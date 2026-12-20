@@ -5,12 +5,19 @@ namespace App\Services;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\User;
+use App\Support\ProductInputProfile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 class ImportAllCatalogOffers
 {
     public const INVALID_MARGIN = 'Margin harus berupa digit rupiah dari 0 sampai 1000000000 tanpa pemisah.';
+
+    /** @var array<string, bool> */
+    private array $usedSkus = [];
+
+    /** @var array<string, Category> */
+    private array $categoryCache = [];
 
     public function parseMargin(mixed $value): ?int
     {
@@ -36,7 +43,10 @@ class ImportAllCatalogOffers
         }
         $mode = TradingMode::guard();
         $source = CatalogSyncService::source();
-        $stats = ['created' => 0, 'skipped' => 0];
+        $stats = ['created' => 0, 'curated' => 0, 'pending_curation' => 0, 'skipped' => 0];
+        // Preload sekali agar pembuatan SKU unik dan resolusi kategori bebas N+1 query.
+        $this->usedSkus = array_fill_keys(Product::query()->pluck('sku')->all(), true);
+        $this->categoryCache = Category::query()->get()->keyBy('slug')->all();
 
         DB::table('catalog_offers as o')->where('o.source', $source)->where('o.environment', $mode)
             ->where('o.available', true)->where('o.cost', '>', 0)
@@ -52,12 +62,18 @@ class ImportAllCatalogOffers
 
                             continue;
                         }
+                        $category = $this->category($offer->category);
+                        $inputRule = ProductInputProfile::forOffer($offer->brand, $category->type);
                         $product = Product::create([
-                            'sku' => $sku, 'environment' => $mode, 'category_id' => $this->category($offer->category)->id,
+                            'sku' => $sku, 'environment' => $mode, 'category_id' => $category->id,
                             'name' => Str::limit($offer->product_name, 120, ''), 'brand' => Str::limit($offer->brand, 100, ''),
-                            // Zona hanya otomatis untuk game yang memang memakai Zone ID; admin dapat mengubahnya.
-                            'needs_zone' => (bool) preg_match('/mobile\s*legends/i', $offer->brand),
-                            'status' => 'active', 'locked' => false,
+                            'needs_zone' => $inputRule['needs_zone'],
+                            'input_profile' => $inputRule['input_profile'],
+                            'zone_profile' => $inputRule['zone_profile'],
+                            'zone_label' => $inputRule['zone_label'],
+                            // Produk tanpa aturan input jelas masuk kurasi (nonaktif + terkunci).
+                            'status' => $inputRule['curated'] ? 'active' : 'inactive',
+                            'locked' => ! $inputRule['curated'],
                         ]);
                         $product->price()->create(['tier' => 'public', 'price' => (int) $offer->cost + $margin, 'min_margin' => $margin]);
                         $product->sellers()->create([
@@ -65,6 +81,11 @@ class ImportAllCatalogOffers
                             'cost' => (int) $offer->cost, 'priority' => 1, 'is_active' => true, 'is_blocked' => false,
                         ]);
                         $stats['created']++;
+                        if ($inputRule['curated']) {
+                            $stats['curated']++;
+                        } else {
+                            $stats['pending_curation']++;
+                        }
                     }
                 }, 3);
             }, 'o.id', 'id');
@@ -90,12 +111,13 @@ class ImportAllCatalogOffers
         }
         $base = substr($base, 0, 56);
         $sku = $base;
-        for ($i = 2; Product::where('sku', $sku)->exists(); $i++) {
+        for ($i = 2; isset($this->usedSkus[$sku]); $i++) {
             if ($i > 99) {
                 return null;
             }
             $sku = $base.'-'.$i;
         }
+        $this->usedSkus[$sku] = true;
 
         return $sku;
     }
@@ -112,12 +134,18 @@ class ImportAllCatalogOffers
             default => 'ppob',
         };
         $slug = Str::slug($label) ?: 'lainnya';
-        $existing = Category::where('slug', $slug)->first();
+        $existing = $this->categoryCache[$slug] ?? null;
         if ($existing && $existing->type !== 'sandbox') {
             return $existing;
         }
         $slug = $existing ? $slug.'-produk' : $slug;
+        if (isset($this->categoryCache[$slug])) {
+            return $this->categoryCache[$slug];
+        }
 
-        return Category::firstOrCreate(['slug' => $slug], ['name' => Str::limit($label, 60, ''), 'type' => $type]);
+        return $this->categoryCache[$slug] = Category::firstOrCreate(
+            ['slug' => $slug],
+            ['name' => Str::limit($label, 60, ''), 'type' => $type],
+        );
     }
 }

@@ -4,12 +4,14 @@ namespace App\Actions;
 
 use App\Models\BalanceMutation;
 use App\Models\Deposit;
+use App\Models\Product;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Services\AdminOperations;
 use App\Services\CatalogService;
 use App\Services\TradingMode;
 use App\Services\WalletService;
+use App\Support\ProductInputProfile;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
@@ -78,13 +80,34 @@ class MemberPanel
         $brands = $catalog[$category] ?? [];
         $brand = $selected['brand'] ?? $filters['brand'] ?? '';
         $brand = in_array($brand, array_column($brands, 'brand'), true) ? $brand : '';
+        $products = $brand === '' ? [] : $this->catalog->products('production', ['category' => $category, 'brand' => $brand]);
+        if ($products !== []) {
+            $metaBySku = Product::with('category:id,type')
+                ->whereIn('sku', array_column($products, 'sku'))
+                ->get(['id', 'category_id', 'sku', 'brand', 'needs_zone', 'input_profile', 'zone_profile', 'zone_label'])
+                ->keyBy('sku');
+            $products = array_map(function (array $item) use ($metaBySku): array {
+                $profile = ProductInputProfile::forProduct($metaBySku->get($item['sku']));
+
+                return [
+                    ...$item,
+                    'destination_pattern' => $profile['destination']['pattern'],
+                    'destination_inputmode' => $profile['destination']['inputmode'],
+                    'destination_placeholder' => $profile['destination']['placeholder'],
+                    'zone_pattern' => $profile['zone']['pattern'],
+                    'zone_inputmode' => $profile['zone']['inputmode'],
+                    'zone_placeholder' => $profile['zone']['placeholder'],
+                    'zone_label' => $profile['zone_label'],
+                ];
+            }, $products);
+        }
 
         return [
             'balance' => $this->wallet->amount($user->id),
             'ordersEnabled' => TradingMode::ordersEnabled(),
             'counts' => $this->categoryCounts($catalog),
             'brands' => $brands,
-            'products' => $brand === '' ? [] : $this->catalog->products('production', ['category' => $category, 'brand' => $brand]),
+            'products' => $products,
             'initialCategory' => $category,
             'initialBrand' => $brand,
             'initialSku' => $selected['sku'] ?? '',

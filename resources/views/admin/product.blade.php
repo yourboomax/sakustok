@@ -8,6 +8,9 @@
             <x-admin.field name="brand" label="Merek" :value="old('brand', $product?->brand)" />
             <x-admin.field name="category_id" label="Kategori" :options="$categories->pluck('name', 'id')->all()" :value="old('category_id', $product?->category_id)" />
             <x-admin.field name="needs_zone" label="Zona tujuan" :options="[0 => 'Tidak perlu', 1 => 'Wajib']" :value="(int) $product?->needs_zone" />
+            <x-admin.field name="input_profile" label="Format ID tujuan" :options="['' => 'Otomatis sesuai brand'] + \App\Support\ProductInputProfile::destinationOptions()" :value="old('input_profile', $product?->input_profile)" :required="false" />
+            <x-admin.field name="zone_profile" label="Format zona / server" :options="['' => 'Otomatis sesuai brand'] + \App\Support\ProductInputProfile::zoneOptions()" :value="old('zone_profile', $product?->zone_profile)" :required="false" />
+            <x-admin.field name="zone_label" label="Label zona / server" :value="old('zone_label', $product?->zone_label)" maxlength="40" :required="false" />
             <x-admin.field name="price" type="number" label="Harga jual (Rp)" :value="old('price', $product?->price?->price)" min="1" />
             <x-admin.field name="min_margin" type="number" label="Margin minimum (Rp)" :value="old('min_margin', $product?->price?->min_margin ?? $margin)" min="0" />
             <x-admin.field name="status" label="Status" :options="$product ? ['inactive' => 'Nonaktif', 'active' => 'Aktif', 'disturbed' => 'Gangguan'] : ['inactive' => 'Nonaktif']" :value="$product?->status" />

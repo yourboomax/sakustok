@@ -10,6 +10,7 @@
         <div id="pesan" class="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_320px]"
              x-data="{ products: @js($products), sku: @js($initialSku), q: '', sent: false,
                        get chosen() { return this.products.find(p => p.sku === this.sku) },
+                       get inputMeta() { return this.chosen ?? this.products[0] ?? {} },
                        get zone() { return this.products.some(p => p.needs_zone) } }">
             <section class="member-card space-y-5">
                 <nav aria-label="Kategori layanan" class="flex flex-wrap gap-x-1 border-b border-slate-200">
@@ -54,10 +55,10 @@
                         <p class="text-sm text-slate-600">Layanan: <strong class="text-slate-900">{{ $initialBrand }}</strong></p>
                         <div class="grid gap-3 sm:grid-cols-2">
                             <label class="block text-sm font-semibold">2. ID tujuan atau nomor HP
-                                <x-text-input name="destination" class="mt-2 min-h-11 w-full" inputmode="numeric" pattern="[0-9]{3,32}" required :value="old('destination')" placeholder="Contoh: 081234567890" />
+                                <x-text-input name="destination" class="mt-2 min-h-11 w-full" inputmode="text" x-bind:inputmode="inputMeta.destination_inputmode || 'text'" x-bind:pattern="inputMeta.destination_pattern || '[A-Za-z0-9][A-Za-z0-9._-]{2,31}'" x-bind:placeholder="inputMeta.destination_placeholder || 'Contoh: 081234567890 atau player_123'" required :value="old('destination')" placeholder="Contoh: 081234567890 atau player_123" />
                             </label>
-                            <label x-show="zone" class="text-sm font-semibold">Zone ID
-                                <x-text-input name="zone" class="mt-2 min-h-11 w-full" inputmode="numeric" pattern="[0-9]{1,12}" :value="old('zone')" x-bind:required="chosen?.needs_zone" x-bind:disabled="chosen ? !chosen.needs_zone : !zone" />
+                            <label x-show="zone" class="text-sm font-semibold"><span x-text="inputMeta.zone_label || 'Zone ID'">Zone ID</span>
+                                <x-text-input name="zone" class="mt-2 min-h-11 w-full" inputmode="text" x-bind:inputmode="inputMeta.zone_inputmode || 'text'" x-bind:pattern="inputMeta.zone_pattern || '[A-Za-z0-9][A-Za-z0-9_-]{0,19}'" x-bind:placeholder="inputMeta.zone_placeholder || 'Contoh: 1234 atau os_asia'" :value="old('zone')" x-bind:required="chosen?.needs_zone" x-bind:disabled="chosen ? !chosen.needs_zone : !zone" />
                             </label>
                         </div>
                         <fieldset>

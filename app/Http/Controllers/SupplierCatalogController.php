@@ -31,8 +31,9 @@ class SupplierCatalogController
     public function importAll(ImportAllOffersRequest $request, ImportAllCatalogOffers $service): RedirectResponse
     {
         $result = $service->import($request->user(), (int) $request->validated('margin'));
+        $notice = "{$result['created']} produk diimpor ({$result['curated']} aktif, {$result['pending_curation']} menunggu kurasi). {$result['skipped']} kode dilewati.";
 
-        return redirect()->route('admin.catalog.index')->with('notice', "{$result['created']} produk diimpor dan langsung tampil di katalog. {$result['skipped']} kode dilewati.");
+        return redirect()->route('admin.catalog.index')->with('notice', $notice);
     }
 
     public function show(int $offer, SupplierCatalog $catalog, AdminOperations $operations): View

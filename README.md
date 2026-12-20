@@ -48,7 +48,7 @@ Untuk membaca [daftar harga resmi Buyer](https://developer.digiflazz.com/api/buy
 ```
 
 - Gunakan **Admin / Katalog pemasok** (`/admin/katalog`) untuk menarik harga, mencari kode dan memetakan penawaran. Hanya produk yang Anda atur di akun Buyer yang dikembalikan. Tidak ada order, deposit atau perubahan saldo oleh sinkronisasi.
-- Admin, CLI dan jadwal berbagi batas satu penarikan Digiflazz per lima menit. Dengan `schedule:work` aktif, sinkronisasi otomatis dijadwalkan per sepuluh menit untuk sumber Digiflazz. Jika IP tidak dikenali (45), periksa IP keluar mesin PHP dan whitelist Development. Periksa kunci jika kode 41, username untuk 42, dan tunggu bila 83. Kesalahan jaringan, daftar kosong, format rusak atau kode duplikat membatalkan pembaruan.
+- Admin, CLI dan jadwal berbagi batas satu penarikan Digiflazz per lima menit. Dengan `schedule:work` aktif, sinkronisasi otomatis dijadwalkan setiap 30 menit untuk sumber Digiflazz. Jika IP tidak dikenali (45), periksa IP keluar mesin PHP dan whitelist Development. Periksa kunci jika kode 41, username untuk 42, dan tunggu bila 83. Kesalahan jaringan, daftar kosong, format rusak atau kode duplikat membatalkan pembaruan.
 - Penawaran baru hanya terlihat oleh admin. Saat membuat SKU baru, isi metadata publik sendiri, verifikasi format tujuan, nominal dan margin. SKU awal nonaktif dan terkunci. Setelah pemeriksaan, pilih aktif dan **Ikuti sinkronisasi** untuk harga otomatis. Seller tambahan wajib cocok dengan produk, sumber dan format tujuan yang sama. Jangan gunakan kode pemasok sebagai SKU publik.
 - Modal diperbarui dari penawaran aktif; harga otomatis = modal seller tersedia berprioritas tertinggi + margin minimum SKU. Kode hilang, stok kosong, status nonaktif, blokir dan batas modal menyaring seller. SKU terkunci tetap mempertahankan harga dan status manual, tetapi tidak bisa dibeli tanpa seller yang memenuhi margin. Sandbox member tetap terpisah.
 
@@ -58,7 +58,7 @@ Untuk membaca [daftar harga resmi Buyer](https://developer.digiflazz.com/api/buy
 
 - **Member**: status akun dan koreksi rupiah bertanda, memakai konfirmasi kata sandi, alasan dan ID koreksi unik. **Transaksi**: review, data asli setiap percobaan, pemeriksaan ulang referensi tertunda yang masih aman, pemulihan refund yang hilang hanya untuk transaksi gagal. **Deposit**: penutupan review tidak menambah saldo.
 - **Produk dan harga**: buat kategori, buat SKU nonaktif, tambahkan pemetaan seller dan tetapkan harga yang memenuhi margin sebelum mengaktifkan SKU. Gunakan kunci bila ingin mempertahankan harga dan status saat sinkronisasi. Blokir seller untuk mengecualikannya dari routing.
-- **Rekonsiliasi**: scheduler menghitung modal transaksi sukses hari sebelumnya pukul 00.20 WIB dan memeriksa kecocokan saldo dengan mutasi per akun. Admin mengisi total debit bersih dari laporan pemasok untuk membandingkan. Belum ada impor otomatis mutasi eksternal.
+- **Rekonsiliasi**: scheduler menghitung modal transaksi sukses hari sebelumnya pukul 00:30 WIB dan memeriksa kecocokan saldo dengan mutasi per akun. Admin mengisi total debit bersih dari laporan pemasok untuk membandingkan. Belum ada impor otomatis mutasi eksternal.
 - **Company**: atur kontak bisnis, tindak lanjuti pesan, kelola pendaftar newsletter dan moderasi testimoni. Pengiriman kampanye email belum terhubung. Menu publik: `/tentang`, `/produk`, `/faq`, `/kontak`, `/testimoni`, `/ketentuan`, dan `/privasi`. Tinjau ketentuan dan kebijakan privasi sebelum rilis.
 
 ## Monitoring dan pemeriksaan anti-fraud

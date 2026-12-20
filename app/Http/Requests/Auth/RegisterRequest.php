@@ -3,7 +3,7 @@
 namespace App\Http\Requests\Auth;
 
 use App\Models\User;
-use Closure;
+use App\Rules\NotDisposableEmail;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
@@ -30,23 +30,11 @@ class RegisterRequest extends FormRequest
         return [
             'name' => ['required', 'string', 'min:3', 'max:100', "regex:/^[\pL\pM .'-]+$/u"],
             'email' => ['required', 'string', 'max:255', app()->isProduction() ? 'email:rfc,dns' : 'email:rfc',
-                Rule::unique(User::class, 'email'), $this->notDisposable(...)],
+                Rule::unique(User::class, 'email'), new NotDisposableEmail],
             'whatsapp' => ['required', 'regex:/^628[0-9]{7,12}$/', Rule::unique(User::class, 'whatsapp')],
             'password' => ['required', 'confirmed', Password::defaults()],
             'terms' => ['accepted'],
         ];
-    }
-
-    private function notDisposable(string $attribute, mixed $value, Closure $fail): void
-    {
-        $domain = strtolower(substr(strrchr((string) $value, '@') ?: '', 1));
-        foreach (config('security.disposable_domains') as $blocked) {
-            if ($domain === $blocked || str_ends_with($domain, '.'.$blocked)) {
-                $fail('Gunakan alamat email permanen, bukan email sekali pakai.');
-
-                return;
-            }
-        }
     }
 
     public function messages(): array

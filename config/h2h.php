@@ -18,4 +18,63 @@ return [
         'minimum' => (int) env('MIN_DEPOSIT', 10000),
         'methods' => ['QRIS' => 'QRIS', 'BRIVA' => 'BRI Virtual Account', 'BNIVA' => 'BNI Virtual Account'],
     ],
+    // Aturan input produk saat impor massal & validasi pesanan (khusus kategori game).
+    // Pencocokan memakai exact match setelah normalisasi + daftar alias eksplisit (tanpa substring longgar).
+    // Brand game yang belum terdaftar atau kategori non-auto (mis. voucher/streaming) disimpan nonaktif & terkunci untuk kurasi admin.
+    'catalog_input_rules' => [
+        'auto_active_categories' => ['pulsa', 'data', 'ppob'],
+        'brands' => [
+            'mobile legends' => [
+                'aliases' => ['mobile legends: bang bang', 'mobile legends bang bang', 'mlbb'],
+                'needs_zone' => true, 'input_profile' => 'numeric', 'zone_profile' => 'numeric', 'zone_label' => 'Zone ID',
+            ],
+            'genshin impact' => ['needs_zone' => true, 'input_profile' => 'numeric', 'zone_profile' => 'server', 'zone_label' => 'Server'],
+            'honkai: star rail' => [
+                'aliases' => ['honkai star rail', 'hsr'],
+                'needs_zone' => true, 'input_profile' => 'numeric', 'zone_profile' => 'server', 'zone_label' => 'Server',
+            ],
+            'zenless zone zero' => [
+                'aliases' => ['zzz'],
+                'needs_zone' => true, 'input_profile' => 'numeric', 'zone_profile' => 'server', 'zone_label' => 'Server',
+            ],
+            'ragnarok m' => [
+                'aliases' => ['ragnarok m: eternal love', 'ragnarok m eternal love'],
+                'needs_zone' => true, 'input_profile' => 'alphanumeric', 'zone_profile' => 'server', 'zone_label' => 'Server',
+            ],
+            'ragnarok origin' => [
+                'aliases' => ['ragnarok origin global'],
+                'needs_zone' => true, 'input_profile' => 'alphanumeric', 'zone_profile' => 'server', 'zone_label' => 'Server',
+            ],
+            'tower of fantasy' => ['needs_zone' => true, 'input_profile' => 'numeric', 'zone_profile' => 'server', 'zone_label' => 'Server'],
+            'lifeafter' => [
+                'aliases' => ['life after'],
+                'needs_zone' => true, 'input_profile' => 'numeric', 'zone_profile' => 'server', 'zone_label' => 'Server',
+            ],
+            'valorant' => ['needs_zone' => false, 'input_profile' => 'riot_id'],
+            'free fire' => [
+                'aliases' => ['garena free fire'],
+                'needs_zone' => false, 'input_profile' => 'numeric',
+            ],
+            'pubg mobile' => [
+                'aliases' => ['pubgm'],
+                'needs_zone' => false, 'input_profile' => 'numeric',
+            ],
+            'call of duty mobile' => [
+                'aliases' => ['call of duty: mobile', 'cod mobile', 'codm'],
+                'needs_zone' => false, 'input_profile' => 'numeric',
+            ],
+            'arena of valor' => [
+                'aliases' => ['aov'],
+                'needs_zone' => false, 'input_profile' => 'numeric',
+            ],
+            'higgs domino' => [
+                'aliases' => ['higgs domino island'],
+                'needs_zone' => false, 'input_profile' => 'numeric',
+            ],
+            'point blank' => [
+                'aliases' => ['pb'],
+                'needs_zone' => false, 'input_profile' => 'alphanumeric',
+            ],
+        ],
+    ],
 ];
