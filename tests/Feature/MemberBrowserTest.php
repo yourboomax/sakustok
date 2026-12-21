@@ -46,7 +46,7 @@ class MemberBrowserTest extends TestCase
         $html = preg_replace('/<link\b[^>]*>/i', '', $html);
         $policy = '<meta http-equiv="Content-Security-Policy" content="form-action &apos;none&apos;; connect-src &apos;none&apos;">';
         $html = str_replace('</head>', $policy.'<style>'.$css.'</style></head>', $html);
-        $html .= '<script type="module">'.str_ireplace('</script', '<\/script', $js)."\n".<<<'JS'
+        $html .= '<script>window.fetch = async () => Response.error()</script><script type="module">'.str_ireplace('</script', '<\/script', $js)."\n".<<<'JS'
 const result = value => frameElement.setAttribute('data-report', JSON.stringify(value));
 const tick = () => new Promise(resolve => setTimeout(resolve, 30));
 try {
@@ -122,5 +122,80 @@ JS);
         $this->post('/order', $input)->assertRedirect('/riwayat');
         $this->assertSame('ML86', Transaction::sole()->sku);
         $this->assertSame(30500, app(WalletService::class)->amount($this->member->id));
+    }
+
+    public function test_detail_pauses_in_background_and_stops_on_final_status(): void
+    {
+        Queue::fake();
+        $this->post('/order', [
+            'ref_id' => 'BROWSER-POLL', 'sku' => 'ML86', 'destination' => '0012345678',
+            'zone' => '1001', 'max_price' => 19500,
+        ])->assertRedirect('/riwayat');
+        $order = Transaction::sole();
+        $this->assertSame('pending', $order->status);
+        $report = $this->inspectPage('/riwayat/'.$order->id, <<<'JS'
+const row = document.querySelector('[data-order]');
+const id = Number(row.dataset.order);
+let calls = 0;
+window.fetch = async url => {
+    calls++;
+    if (url.searchParams.get('ids') !== String(id)) throw new Error('ID keliru');
+    return Response.json({orders: [{id, status: 'success', label: 'Berhasil',
+        message: '<b>Selesai</b>', sn: 'XYZ-123', finalized_at: '12:00 WIB'}]});
+};
+const visible = async active => {
+    Object.defineProperty(document, 'hidden', {configurable: true, value: !active});
+    document.dispatchEvent(new Event('visibilitychange'));
+    await tick();
+};
+await visible(false);
+const background = calls;
+await visible(true);
+await visible(false);
+await visible(true);
+result({background, calls, status: row.querySelector('[data-status]').innerText,
+    sn: row.querySelector('[data-sn]').innerText, message: row.querySelector('[data-message]').innerText,
+    final: row.querySelector('[data-finalized]').innerText, stopped: row.querySelector('[data-polling]').hidden});
+JS);
+        $this->assertSame([
+            'background' => 0, 'calls' => 1, 'status' => 'Berhasil', 'sn' => 'XYZ-123',
+            'message' => '<b>Selesai</b>', 'final' => '12:00 WIB', 'stopped' => true,
+        ], $report);
+    }
+
+    public function test_member_pages_fit_mobile_and_desktop(): void
+    {
+        app(WalletService::class)->creditDeposit($this->member->id, 2, 1000000000);
+        $this->member->forceFill(['name' => str_repeat('Reseller', 10)])->save();
+        $this->post('/order', [
+            'ref_id' => str_repeat('A', 100), 'sku' => 'ML86', 'destination' => '0012345678',
+            'zone' => '1001', 'max_price' => 19500,
+        ])->assertRedirect('/riwayat');
+        Transaction::sole()->product->update([
+            'name' => str_repeat('Diamonds', 10), 'description' => str_repeat('Paket', 200), 'notes' => str_repeat('Uji', 160),
+        ]);
+
+        foreach (['/beli', '/beli?layanan=game&brand=Mobile%20Legends', '/riwayat', '/dashboard'] as $url) {
+            foreach ([390, 1440] as $width) {
+                $report = $this->inspectPage($url, <<<'JS'
+const main = document.querySelector('main');
+const visible = [...main.querySelectorAll('a, button, input, select, h1, strong')]
+    .filter(node => node.offsetWidth && node.offsetHeight);
+const balance = document.querySelector('[aria-label="Ringkasan akun"] .tabular-nums');
+const outside = visible.filter(node => {
+    const rect = node.getBoundingClientRect();
+    return rect.left < -1 || rect.right > innerWidth + 1;
+}).map(node => node.outerHTML.slice(0, 100));
+result({balanceFits: !balance || balance.scrollWidth <= balance.clientWidth, width: innerWidth, scroll: document.documentElement.scrollWidth, outside,
+    heading: main.querySelector('h1').innerText, controls: visible.length});
+JS, $width);
+                $this->assertTrue($report['balanceFits'], $url.' @ '.$width);
+                $this->assertSame($width, $report['width']);
+                $this->assertNotEmpty($report['heading']);
+                $this->assertGreaterThan(2, $report['controls']);
+                $this->assertSame([], $report['outside'], $url.' @ '.$width);
+                $this->assertLessThanOrEqual($width, $report['scroll'], $url.' @ '.$width);
+            }
+        }
     }
 }
