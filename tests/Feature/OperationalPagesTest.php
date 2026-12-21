@@ -86,17 +86,21 @@ HTML;
             }
         }
         $file = storage_path('framework/admin-pages-'.bin2hex(random_bytes(8)).'.html');
+        $profile = sys_get_temp_dir().'/'.basename($file, '.html');
         try {
             file_put_contents($file, '<!doctype html>'.$frames);
             $uri = 'file:///'.ltrim(str_replace('\\', '/', $file), '/');
             $process = new Process([$chrome, '--headless', '--disable-gpu', '--disable-background-networking',
-                '--user-data-dir='.sys_get_temp_dir().'/admin-pages-'.md5(base_path()), '--no-first-run',
+                '--user-data-dir='.$profile, '--no-first-run',
                 '--host-resolver-rules=MAP * ~NOTFOUND', '--window-size=1600,1050', '--dump-dom', $uri]);
             $process->setTimeout(150)->mustRun();
             preg_match_all('/data-result="([^"]+)"/', $process->getOutput(), $matches);
             $this->assertSame(['PASS-390', 'PASS-1440', 'PASS-390', 'PASS-1440'], $matches[1]);
         } finally {
-            unlink($file);
+            if (is_file($file)) {
+                unlink($file);
+            }
+            app('files')->deleteDirectory($profile);
         }
     }
 }
