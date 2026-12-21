@@ -5,7 +5,9 @@ namespace Tests\Feature;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\User;
+use App\Services\AdminBulkCatalog;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class AdminBulkProductTest extends TestCase
@@ -54,6 +56,51 @@ class AdminBulkProductTest extends TestCase
         $this->assertSame(11000, $product->price()->firstOrFail()->price);
         $this->assertSame(500, $product->price()->firstOrFail()->min_margin);
         $this->assertDatabaseHas('audit_logs', ['action' => 'product.bulk_updated', 'subject_id' => $product->id, 'actor_id' => $this->admin->id]);
+    }
+
+    public function test_exactly_five_hundred_real_skus_are_allowed_and_one_more_is_rejected_before_preview_or_apply(): void
+    {
+        $this->assertSame(500, AdminBulkCatalog::MAX_SELECTION);
+        foreach (array_chunk(range(1, 501), 200) as $numbers) {
+            DB::table('products')->insert(array_map(fn ($n) => [
+                'sku' => 'BATCH-'.$n, 'name' => 'Uji '.$n, 'environment' => 'mock', 'status' => 'inactive',
+            ], $numbers));
+        }
+        $ids = Product::where('sku', 'like', 'BATCH-%')->orderBy('id')->pluck('id')->all();
+        $input = ['status' => 'disturbed', 'product_ids' => $ids, 'markup_type' => null, 'markup_value' => null];
+        $url = route('admin.products.bulk.preview');
+        $this->actingAs($this->admin)->post($url, $input)->assertSessionHasErrors('product_ids');
+        $this->apply($input)->assertSessionHasErrors('product_ids');
+        $this->assertDatabaseMissing('audit_logs', ['action' => 'product.bulk_updated']);
+        $last = array_pop($input['product_ids']);
+        $this->post($url, $input)->assertOk()->assertViewHas('preview', fn ($result) => $result['changes'] === 500);
+        $this->assertSame(501, Product::whereKey($ids)->where('status', 'inactive')->count());
+        $this->apply($input)->assertSessionHas('notice');
+        $this->assertSame(500, Product::whereKey($ids)->where('status', 'disturbed')->count());
+        $this->assertSame('inactive', Product::findOrFail($last)->status);
+        $this->assertSame(500, DB::table('audit_logs')->where('action', 'product.bulk_updated')->where('actor_id', $this->admin->id)->count());
+    }
+
+    public function test_fractional_percent_rounding_and_margin_recheck_between_preview_and_apply(): void
+    {
+        $safe = $this->product('ROUND-A', 10001);
+        $changed = $this->product('ROUND-B', 10001);
+        foreach ([$safe, $changed] as $item) {
+            $item->sellers()->update(['cost' => 9401]);
+        }
+        $input = ['product_ids' => [$safe->id, $changed->id], 'markup_type' => 'percent', 'markup_value' => -1];
+        $service = app(AdminBulkCatalog::class);
+        $preview = $service->preview($this->admin, $input);
+        $this->assertSame(0, $preview['violations']);
+        $this->assertSame([9901, 9901], $preview['rows']->pluck('new_price')->all());
+        $changed->sellers()->update(['cost' => 9402]);
+        $this->apply($input)->assertSessionHasErrors('h2h');
+        $this->assertSame(10001, $safe->price()->sole()->price);
+        $this->assertSame(10001, $changed->price()->sole()->price);
+        $this->assertDatabaseMissing('audit_logs', ['action' => 'product.bulk_updated']);
+        $this->apply([...$input, 'markup_value' => 1])->assertSessionHas('notice');
+        $this->assertSame(10102, $safe->price()->sole()->price);
+        $this->assertSame(10102, $changed->price()->sole()->price);
     }
 
     public function test_nominal_markup_can_lower_price(): void
