@@ -76,6 +76,19 @@ class ProductDetailsTest extends TestCase
         $this->get($url)->assertDontSee('Paket & bonus');
     }
 
+    public function test_optional_fields_are_documented_for_integrators(): void
+    {
+        $spec = \Symfony\Component\Yaml\Yaml::parseFile(base_path('docs/openapi.yaml'));
+        $product = $spec['components']['schemas']['Product'];
+        $guide = $this->get('/docs')->assertOk();
+        foreach (['description' => 'string', 'notes' => 'string', 'process_estimate' => 'integer'] as $key => $type) {
+            $guide->assertSee($key);
+            $this->assertNotContains($key, $product['required']);
+            $this->assertTrue($product['properties'][$key]['nullable']);
+            $this->assertSame($type, $product['properties'][$key]['type']);
+        }
+    }
+
     public function test_api_fields_are_nullable_additive_and_change_the_etag(): void
     {
         require_once resource_path('client/sakustok-sync.php');
