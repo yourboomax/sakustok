@@ -5,6 +5,8 @@ namespace Tests\Feature;
 use App\Models\Product;
 use App\Models\Transaction;
 use App\Models\User;
+use App\Services\AdminCatalog;
+use App\Services\CatalogService;
 use App\Services\CredentialService;
 use App\Services\TransactionProcessor;
 use App\Services\WalletService;
@@ -85,6 +87,36 @@ class ProductArchiveTest extends TestCase
         $this->assertSame(19500, $this->product->price()->sole()->price);
         $this->actingAs($this->member)->post('/order', $new)->assertRedirect('/riwayat');
         $this->assertSame(11000, $wallet->amount($this->member->id));
+    }
+
+    public function test_archived_mapping_survives_mock_sync_without_relisting(): void
+    {
+        $this->actingAs($this->admin)->post($this->url.'/arsip', ['reason' => 'Uji'])->assertSessionHas('notice');
+        $this->artisan('h2h:sync')->assertSuccessful();
+        $this->assertSoftDeleted($this->product);
+        $this->get('/admin/katalog?status=mapped')->assertOk()->assertSee('Arsip ML86');
+        $this->assertSame(19500, $this->product->price()->sole()->price);
+        $this->assertNotEmpty($this->product->sellers()->get());
+        $this->assertDatabaseCount('products', 8);
+    }
+
+    public function test_archiving_between_catalog_read_and_debit_blocks_the_order(): void
+    {
+        $wallet = app(WalletService::class);
+        $wallet->creditDeposit($this->member->id, 1, 50000);
+        $selected = app(CatalogService::class)->product('ML86', 'production');
+        $this->partialMock(CatalogService::class)->shouldReceive('product')->once()
+            ->andReturnUsing(function () use ($selected) {
+                app(AdminCatalog::class)->archiveProduct($this->admin, $selected->id, 'Uji');
+
+                return $selected;
+            });
+        $this->actingAs($this->member)->post('/order', [
+            'sku' => 'ML86', 'ref_id' => 'RACE', 'destination' => '0012345', 'zone' => '1001', 'max_price' => 19500,
+        ])->assertSessionHasErrors('h2h');
+        $this->assertSoftDeleted($this->product);
+        $this->assertDatabaseCount('transactions', 0);
+        $this->assertSame(50000, $wallet->amount($this->member->id));
     }
 
     public function test_paid_pending_order_can_finish_after_archive(): void
