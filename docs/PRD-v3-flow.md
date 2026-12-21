@@ -1,14 +1,14 @@
 # PRD SakuStok v3: Rancangan Flow Pengembangan
 
-Versi 3.0, 20 Desember 2026.
+Versi 3.1, 21 Desember 2026 (status diperbarui; rancangan flow tidak berubah).
 Menggantikan rencana di `docs/PRD-v2.md` sebagai dokumen arah pengembangan berikutnya. Riwayat v1 (`docs/PRD.md`) dan v2 tetap disimpan.
-Basis: `main` @ `f8d15ea`. Seluruh CI hijau, tidak ada PR terbuka.
+Basis awal: `main` @ `f8d15ea`. Status di bawah diperbarui pada `main` @ `77af1c4` (PR #60).
 
-Ringkasan: P0 sampai P2 backlog v2 sudah dikerjakan sebagian besar lewat PR #19, #21, #23, #24, #25, #26, #27, #28, dan #29. Dokumen ini mencatat status terkini, item yang masih tersisa, dan flow pengembangan berikutnya.
+Ringkasan: P0 sampai P2 backlog v2 sudah dikerjakan sebagian besar lewat PR #19 sampai #60. Dokumen ini mencatat status terkini, item yang masih tersisa, dan flow pengembangan berikutnya.
 
 ---
 
-## 1. Kondisi terkini (20 Desember 2026)
+## 1. Kondisi terkini (diperbarui 21 Desember 2026)
 
 | Area | Status |
 | --- | --- |
@@ -20,9 +20,30 @@ Ringkasan: P0 sampai P2 backlog v2 sudah dikerjakan sebagian besar lewat PR #19,
 | Admin (KPI omzet/modal/laba, filter tanggal, ekspor CSV, pengumuman, pengaturan nama situs dan banner pemeliharaan) | Selesai |
 | 2FA TOTP, kode pemulihan, kunci WhatsApp profil | Selesai |
 | Skor seller otomatis (informasi admin, tanpa mengubah urutan) | Selesai |
-| CI konkurensi MySQL 8.4 InnoDB (P0-05: Wallet, TriPay, Supplier, Webhook) | **PENDING CI** (konfigurasi selesai di `.github/workflows/wallet.yml`, menunggu eksekusi GitHub Actions) |
+| CI konkurensi MySQL 8.4 InnoDB (P0-05: Wallet, TriPay, Supplier, Webhook) | **HIJAU** (`.github/workflows/wallet.yml` lulus di `main` pada run #50682353469 dan #50684286222) |
+| Aksi massal markup/status produk + filter kategori (A1) | Selesai (PR #48) |
+| Optimasi sinkronisasi katalog dan FraudMonitor (A8) | Selesai (PR #51) |
+| Kuota invoice deposit aktif dan pemisahan aktivasi deposit (A6) | Selesai (PR #58) |
+| Deploy otomatis dan arsip rilis deterministik (P0-2) | Selesai (PR #52 sampai #60) |
 
-Angka tes terakhir: 361 tes lulus pada suite lokal Windows (lihat log CI untuk angka terkini).
+Angka tes terakhir: 498 tes lulus, 4 dilewati, pada suite lokal SQLite (lihat log CI untuk angka terkini).
+
+---
+
+## 1a. Status Tahap A
+
+| Item | Status |
+| --- | --- |
+| A1 Bulk markup/status produk + filter kategori | Selesai (PR #48) |
+| A2 Dokumentasi API lengkap + OpenAPI 3 | Belum; dilanjutkan sebagai P0-3 di `docs/PRD-v4-lanjutan.md` |
+| A3 Detail produk publik | Belum |
+| A4 Arsip produk | Belum |
+| A5 Tambah/edit member admin | Sebagian: tampil dan koreksi member di admin, belum ada form buat member |
+| A6 Kuota invoice deposit aktif + pemisahan aktivasi deposit | Selesai (PR #58) |
+| A7 Retensi log otomatis | Belum |
+| A8 Optimasi sync dan FraudMonitor | Selesai (PR #51) |
+
+Notifikasi admin Telegram sudah tersedia secara opsional (PR #39, `docs/TELEGRAM_OPS.md`), sehingga item "Notifikasi admin" di tabel 2 kini menunggu nilai ambang dari pemilik, bukan lagi menunggu implementasi.
 
 ---
 
@@ -36,11 +57,11 @@ Angka tes terakhir: 361 tes lulus pada suite lokal Windows (lihat log CI untuk a
 | P0 | Retensi log otomatis (`api_logs`, `security_events`, `catalog_syncs`) | Butuh keputusan masa retensi |
 | P1 | Cek nickname game produksi + tombol di `/beli` | Butuh keputusan vendor cek ID |
 | P1 | Perluasan kanal deposit TriPay | Butuh akun merchant yang mengaktifkan kanal tambahan |
-| P1 | Bulk markup/status produk + filter kategori | Bisa dikerjakan berikutnya |
-| P1 | Dokumentasi API lengkap + OpenAPI | Bisa dikerjakan berikutnya |
+| P1 | Bulk markup/status produk + filter kategori | Selesai (PR #48) |
+| P1 | Dokumentasi API lengkap + OpenAPI | Bisa dikerjakan berikutnya (P0-3 PRD v4) |
 | P2 | Detail produk publik (deskripsi, estimasi proses) | Bisa dikerjakan berikutnya |
 | P2 | Arsip produk dan tambah/edit member admin | Bisa dikerjakan berikutnya |
-| P2 | Kuota invoice deposit aktif dan pemisahan aktivasi deposit dari order | Bisa dikerjakan berikutnya |
+| P2 | Kuota invoice deposit aktif dan pemisahan aktivasi deposit dari order | Selesai (PR #58) |
 | P3 | Tier harga, pascabayar, multi-provider, deposit manual, penarikan saldo, aplikasi mobile | Perlu keputusan bisnis |
 
 Diperbarui: revoke API key dan 2FA sudah selesai di PR #22 dan #27, jadi tidak lagi tercantum sebagai celah.
@@ -124,7 +145,7 @@ Workflow `.github/workflows/wallet.yml` diperluas untuk menguji race condition p
   - **TriPay (`TripayRaceTest`):** pembacaan `DepositService::reconcile()` saat callback sedang commit `PAID` sehingga tetap 1 mutasi Rp50.000. *(Duplikasi callback & edge case biaya/waktu tercakup di suite SQLite `TripayReconcileTest`/`MemberFlowTest`.)*
   - **Supplier (`SupplierRaceTest`):** koneksi callback kedua & subprocess `GET_LOCK` (`information_schema.processlist`), konflik/timeout/ack `03`, pemulihan `send_token`, dan retry refund SQLSTATE `40001` simulasi.
   - **Webhook (`WebhookRaceTest`):** klaim serentak subprocess `webhook-worker.php`, pencegahan kirim ganda, backoff 8 upaya dengan satu `event_id`, `webhooks:recover`, dan guard identitas DB/tabel antrean.
-- **Status saat ini:** **PENDING CI** (belum dinyatakan `PASS` sampai keempat suite benar-benar lulus di GitHub Actions MySQL 8.4 InnoDB).
+- **Status saat ini:** **PASS**. Keempat suite lulus di GitHub Actions MySQL 8.4 InnoDB (run `main` #50682353469 dan #50684286222).
 - **Kriteria penerimaan pengujian:** migrasi maju MySQL 8.4 bersih dengan seluruh tabel `InnoDB`, keempat race suite lulus di GitHub Actions tanpa skip/warning/incomplete, dan suite SQLite PHP 8.2/8.4 tetap lulus.
 
 ---

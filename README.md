@@ -35,7 +35,30 @@ Daftar di `/register`. Jika `MAIL_MAILER=log`, buka tautan verifikasi dari log *
 - Opsional: jalankan `"$PHP" artisan db:seed` untuk menyiapkan SKU khusus sandbox API, bukan produk operasional. Sandbox API member memakai SKU `TEST-SUCCESS`, `TEST-FAILED`, `TEST-PENDING`, dan `TEST-TIMEOUT`; sandbox terpisah dan tidak mendebit saldo panel.
 - Transaksi panel hanya dapat diaktifkan setelah username, API key, dan callback resmi pemasok tersedia. Deposit memerlukan kredensial gateway, URL HTTPS publik, dan penerimaan callback yang tervalidasi. Ketika konfigurasi belum lengkap, server menolak operasi dengan aman.
 - Driver `digiflazz` menggunakan API resmi prabayar, `max_price`, dan referensi tetap untuk pengecekan status. Verifikasi sandbox resmi, keamanan, rekonsiliasi, penanganan review manual, worker persisten dan konkurensi sebelum mengaktifkan layanan nyata.
-- Skor otomatis seller, pascabayar, 2FA dan sebagian fungsi lanjutan PRD belum diimplementasikan.
+
+Sudah ada dan diuji:
+
+- 2FA TOTP dengan kode pemulihan, halaman keamanan akun, dan kunci WhatsApp profil (`tests/Feature/TwoFactorAndAccountTest.php`).
+- Skor otomatis seller dari riwayat upaya transaksi nyata, ditampilkan sebagai informasi admin tanpa mengubah urutan routing (`tests/Feature/SellerScoringTest.php`).
+- Polling status pesanan, detail transaksi, dan beli lagi dari riwayat reseller (`tests/Feature/MemberOrderTrackingTest.php`, `tests/Feature/ResellerTest.php`).
+- Revoke API key beserta audit dan pembatasan laju (`tests/Feature/ApiCredentialRevocationTest.php`, `tests/Feature/ApiKeyRevocationFlowTest.php`, `tests/Feature/ApiKeyAuditAndRateLimitTest.php`).
+- Favorit produk dan pencarian katalog untuk reseller (`tests/Feature/ResellerTest.php`).
+- Playground H2H terisolasi dan monitor webhook per akun, termasuk kirim ulang webhook (`tests/Feature/IntegrationToolsTest.php`).
+- Sinkronisasi katalog web client lewat CSV atau JSON privat (`tests/Feature/ClientCatalogTest.php`).
+- Rekonsiliasi otomatis deposit TriPay, kuota invoice deposit aktif, dan pemisahan aktivasi deposit (`tests/Feature/TripayReconcileTest.php`, `tests/Feature/DepositQuotaAndActivationTest.php`).
+- Notifikasi operasional Telegram opsional untuk insiden dan pemulihan, dengan pengiriman mati secara bawaan (`tests/Feature/TelegramOpsTest.php`, lihat `docs/TELEGRAM_OPS.md`).
+- Aksi massal markup/status produk admin dengan filter kategori, simulasi harga bertingkat khusus admin, dan pemantauan monitoring (`tests/Feature/AdminBulkProductTest.php`, `tests/Feature/PriceSimulationTest.php`, `tests/Feature/MonitoringTest.php`).
+
+Belum ada (keputusan bisnis atau akses vendor masih dibutuhkan):
+
+- Pascabayar (inquiry/pay tagihan); driver saat ini hanya `cmd: prepaid`.
+- Multi-provider; `config/h2h.php` masih memilih driver `digiflazz` atau `mock`.
+- Tier harga reseller yang aktif; `product_prices.tier` hanya memakai `public`.
+- Penarikan saldo ke rekening member.
+- Deposit manual transfer bank dengan kode unik dan verifikasi admin.
+- Aplikasi mobile.
+
+`.env.example` disinkronkan dengan `config/` oleh `tests/Unit/EnvExampleSyncTest.php`; variabel baru harus ditambahkan ke keduanya.
 
 ## Sinkronisasi katalog prabayar
 
