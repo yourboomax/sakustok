@@ -11,6 +11,7 @@ use App\Http\Requests\Admin\DepositActivationRequest;
 use App\Http\Requests\Admin\LogRetentionRequest;
 use App\Http\Requests\Admin\MemberActionRequest;
 use App\Http\Requests\Admin\MemberIndexRequest;
+use App\Http\Requests\Admin\MemberProfileRequest;
 use App\Http\Requests\Admin\ReconcileRequest;
 use App\Http\Requests\Admin\RestoreSellerRequest;
 use App\Http\Requests\Admin\ReviewRequest;
@@ -24,6 +25,7 @@ use App\Models\Transaction;
 use App\Models\User;
 use App\Services\AdminBulkCatalog;
 use App\Services\AdminCatalog;
+use App\Services\AdminMemberService;
 use App\Services\AdminOperations;
 use App\Services\AdminReconciliationService;
 use App\Services\AdminTransactionService;
@@ -54,6 +56,30 @@ class AdminController
     public function members(MemberIndexRequest $request): View
     {
         return view('admin.members', $this->panel->members($request->validated()));
+    }
+
+    public function memberForm(?User $member = null): View
+    {
+        abort_if($member && $member->role !== 'member', 404);
+
+        return view('admin.member-form', compact('member'));
+    }
+
+    public function storeMember(MemberProfileRequest $request, AdminMemberService $service): RedirectResponse
+    {
+        $member = $service->create($request->user(), $request->validated());
+        $sent = $service->sendAccessLinks($member);
+
+        return to_route('admin.members.show', $member)->with('notice', $sent
+            ? 'Member dibuat. Tautan atur kata sandi dan verifikasi telah dikirim ke email member.'
+            : 'Member sudah dibuat, tetapi pengiriman email belum lengkap. Minta member memakai Lupa Kata Sandi dan mengirim ulang verifikasi setelah masuk.');
+    }
+
+    public function saveMemberProfile(MemberProfileRequest $request, User $member, AdminMemberService $service): RedirectResponse
+    {
+        $service->update($request->user(), $member, $request->safe()->except('password'));
+
+        return to_route('admin.members.show', $member)->with('notice', 'Data member diperbarui dan tercatat di log audit.');
     }
 
     public function member(User $member): View

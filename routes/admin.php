@@ -18,6 +18,8 @@ Route::prefix('admin')->name('admin.')->controller(AdminController::class)
             Route::post('/anti-fraud/{alert}', 'review')->whereNumber('alert')->middleware('throttle:30,1,admin-review')->name('review');
         });
         Route::get('/member', 'members')->name('members.index');
+        Route::get('/member/baru', 'memberForm')->name('members.create');
+        Route::get('/member/{member}/edit', 'memberForm')->whereNumber('member')->name('members.edit');
         Route::get('/member/{member}', 'member')->name('members.show');
         Route::get('/transaksi', 'transactions')->name('transactions.index');
     Route::get('/transaksi/unduh', 'exportTransactions')->middleware('throttle:10,1,admin-csv')->name('transactions.export');
@@ -46,6 +48,8 @@ Route::prefix('admin')->name('admin.')->controller(AdminController::class)
 
         Route::middleware('throttle:30,1,admin-actions')->group(function () {
             Route::post('/saldo', 'refresh')->middleware('throttle:5,1,admin-sensitive')->name('balance');
+            Route::post('/member', 'storeMember')->middleware('throttle:5,1,admin-sensitive')->name('members.store');
+            Route::post('/member/{member}/edit', 'saveMemberProfile')->whereNumber('member')->middleware('throttle:5,1,admin-sensitive')->name('members.profile');
             Route::post('/member/{member}', 'updateMember')->middleware('throttle:5,1,admin-sensitive')->name('members.update');
             Route::post('/transaksi/{transaction}', 'updateTransaction')->middleware('throttle:5,1,admin-sensitive')->name('transactions.update');
             Route::post('/deposit/aktivasi', 'updateDepositActivation')->middleware('throttle:5,1,admin-sensitive')->name('deposits.activation.update');

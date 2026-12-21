@@ -1,8 +1,10 @@
 <x-admin.layout title="Detail member">
     <x-admin.card :title="$member->name">
         <p class="break-all">{{ $member->email }} · {{ $member->hasVerifiedEmail() ? 'Email terverifikasi' : 'Belum verifikasi' }}</p>
+        <p>WhatsApp <span class="font-semibold">{{ $member->whatsapp ? '+'.$member->whatsapp : 'Belum diisi' }}</span></p>
         <x-admin.status :value="$member->status" />
         <p class="text-2xl font-bold">Rp{{ number_format($member->balance?->amount ?? 0, 0, ',', '.') }}</p>
+        <a href="{{ route('admin.members.edit', $member) }}" class="inline-flex min-h-11 items-center rounded-xl bg-indigo-700 px-4 text-sm font-bold text-white hover:bg-indigo-800">Edit member</a>
     </x-admin.card>
     <div class="grid gap-5 xl:grid-cols-2">
         @foreach (['adjust' => 'Koreksi saldo', ($member->isFrozen() ? 'unfreeze' : 'freeze') => ($member->isFrozen() ? 'Aktifkan member' : 'Bekukan member')] as $action => $title)

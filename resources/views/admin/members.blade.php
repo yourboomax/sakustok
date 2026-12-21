@@ -1,5 +1,6 @@
 <x-admin.layout title="Member">
     <x-admin.card>
+        <a href="{{ route('admin.members.create') }}" class="inline-flex min-h-11 items-center rounded-xl bg-indigo-700 px-4 text-sm font-bold text-white hover:bg-indigo-800">Tambah member</a>
         <x-admin.filter label="Nama atau alamat email" :statuses="['active' => 'Aktif', 'frozen' => 'Dibekukan']" />
         <div class="divide-y">
             @forelse ($members as $member)

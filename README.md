@@ -77,7 +77,11 @@ Untuk membaca [daftar harga resmi Buyer](https://developer.digiflazz.com/api/buy
 
 ## Admin dan halaman perusahaan
 
-`/admin` membutuhkan akun dengan `role=admin`, status aktif dan email terverifikasi. Tidak ada akun admin bawaan atau promosi melalui formulir web. Pada instalasi baru, migrasikan dan buat admin khusus langsung di terminal interaktif lokal memakai `/Applications/XAMPP/xamppfiles/bin/php artisan sakustok:admin:create`. Pastikan email memang Anda kuasai dan simpan kata sandi unik di pengelola rahasia; jangan kirim ke chat, log, tiket, atau repository. Pada instalasi yang sudah berjalan, jalankan migrasi terbaru sebelum memuat halaman publik.
+Di **Admin → Member → Tambah member**, isi nama, email, nomor WhatsApp Indonesia, dan status. Member menerima tautan untuk menetapkan kata sandi sendiri dan tautan verifikasi email. Buka tautan atur sandi terlebih dahulu, masuk, lalu buka tautan verifikasi. Jika perlu, member dapat memakai **Lupa Kata Sandi** dan meminta ulang verifikasi setelah masuk. Saldo awal Rp0. Koreksi saldo tetap dilakukan terpisah dengan alasan.
+
+Pilih **Edit member** pada detail akun untuk mengubah nama, WhatsApp, atau status. Konfirmasikan kata sandi admin dan sertakan alasan jika status berubah. Pembuatan dan perubahan tercatat di log audit. Email dan peran tidak bisa diubah dari panel.
+
+`/admin` membutuhkan akun dengan `role=admin`, status aktif dan email terverifikasi. Tidak ada akun admin bawaan. Pemberian akses admin hanya lewat CLI. Setelah migrasi, jalankan `/Applications/XAMPP/xamppfiles/bin/php artisan sakustok:admin:create` dari terminal interaktif lokal. Perintah ini membuat akun admin khusus dengan email baru dan tidak mempromosikan akun member yang sudah ada. Pastikan email memang Anda kuasai dan simpan kata sandi unik di pengelola rahasia. Jangan kirim ke chat, log, tiket, atau repository. Pada instalasi yang sudah berjalan, jalankan migrasi terbaru sebelum memuat halaman publik.
 
 - **Member**: status akun dan koreksi rupiah bertanda, memakai konfirmasi kata sandi, alasan dan ID koreksi unik. **Transaksi**: review, data asli setiap percobaan, pemeriksaan ulang referensi tertunda yang masih aman, pemulihan refund yang hilang hanya untuk transaksi gagal. **Deposit**: penutupan review tidak menambah saldo.
 - **Produk dan harga**: buat kategori, buat SKU nonaktif, tambahkan pemetaan seller dan tetapkan harga yang memenuhi margin sebelum mengaktifkan SKU. Gunakan kunci bila ingin mempertahankan harga dan status saat sinkronisasi. Blokir seller untuk mengecualikannya dari routing.
