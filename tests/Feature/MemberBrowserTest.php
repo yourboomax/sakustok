@@ -165,12 +165,15 @@ JS);
 
     public function test_member_pages_fit_mobile_and_desktop(): void
     {
+        app(WalletService::class)->creditDeposit($this->member->id, 2, 1000000000);
         $this->member->forceFill(['name' => str_repeat('Reseller', 10)])->save();
         $this->post('/order', [
             'ref_id' => str_repeat('A', 100), 'sku' => 'ML86', 'destination' => '0012345678',
             'zone' => '1001', 'max_price' => 19500,
         ])->assertRedirect('/riwayat');
-        Transaction::sole()->product->update(['name' => str_repeat('Diamonds', 10)]);
+        Transaction::sole()->product->update([
+            'name' => str_repeat('Diamonds', 10), 'description' => str_repeat('Paket', 200), 'notes' => str_repeat('Uji', 160),
+        ]);
 
         foreach (['/beli', '/beli?layanan=game&brand=Mobile%20Legends', '/riwayat', '/dashboard'] as $url) {
             foreach ([390, 1440] as $width) {
@@ -178,13 +181,15 @@ JS);
 const main = document.querySelector('main');
 const visible = [...main.querySelectorAll('a, button, input, select, h1, strong')]
     .filter(node => node.offsetWidth && node.offsetHeight);
+const balance = document.querySelector('[aria-label="Ringkasan akun"] .tabular-nums');
 const outside = visible.filter(node => {
     const rect = node.getBoundingClientRect();
     return rect.left < -1 || rect.right > innerWidth + 1;
 }).map(node => node.outerHTML.slice(0, 100));
-result({width: innerWidth, scroll: document.documentElement.scrollWidth, outside,
+result({balanceFits: !balance || balance.scrollWidth <= balance.clientWidth, width: innerWidth, scroll: document.documentElement.scrollWidth, outside,
     heading: main.querySelector('h1').innerText, controls: visible.length});
 JS, $width);
+                $this->assertTrue($report['balanceFits'], $url.' @ '.$width);
                 $this->assertSame($width, $report['width']);
                 $this->assertNotEmpty($report['heading']);
                 $this->assertGreaterThan(2, $report['controls']);
@@ -193,5 +198,4 @@ JS, $width);
             }
         }
     }
-
 }

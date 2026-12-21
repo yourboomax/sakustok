@@ -6,8 +6,8 @@
         <div class="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1.2fr)_minmax(300px,0.9fr)]">
             <div class="min-w-0 space-y-5">
                 <section class="portal-hero overflow-hidden rounded-3xl p-5 shadow-lg shadow-indigo-950/10 sm:p-6" aria-label="Ringkasan akun">
-                    <div class="grid grid-cols-2 divide-x divide-white/25 rounded-2xl bg-white/10 py-4 text-center">
-                        <div class="px-3"><p class="text-sm font-medium text-teal-100">Saldo</p><p class="mt-1 text-2xl font-bold tabular-nums sm:text-3xl">Rp{{ number_format($balance, 0, ',', '.') }}</p></div>
+                    <div class="grid grid-cols-1 gap-y-3 divide-white/25 rounded-2xl bg-white/10 py-4 text-center sm:grid-cols-2 sm:divide-x">
+                        <div class="px-3"><p class="text-sm font-medium text-teal-100">Saldo</p><p class="mt-1 break-words text-2xl font-bold tabular-nums sm:text-3xl">Rp{{ number_format($balance, 0, ',', '.') }}</p></div>
                         <div class="px-3"><p class="text-sm font-medium text-teal-100">Status</p><p class="mt-2 inline-flex rounded-full bg-emerald-100/20 px-3 py-1 text-sm font-bold text-white">{{ auth()->user()->status === 'active' ? 'Aktif' : 'Dibatasi' }}</p></div>
                     </div>
                     <div class="mt-4 flex flex-wrap gap-2">
