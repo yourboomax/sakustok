@@ -2,6 +2,8 @@
 
 Panel reseller dan API H2H produk digital. Laravel 12, PHP 8.2, Blade, Tailwind, Alpine. **Versi pengembangan, bukan rilis transaksi nyata.**
 
+Panduan operator tersedia di [runbook rilis dan pemulihan](docs/runbook-rilis.md).
+
 ## Menjalankan lokal
 
 Gunakan PHP XAMPP di macOS. Siapkan Node/npm, Composer, dan basis data lokal kosong. Jangan menimpa `.env` yang sudah ada.

@@ -1,0 +1,59 @@
+# Runbook rilis dan pemulihan SakuStok
+
+Gunakan panduan ini untuk satu SHA penuh di `main`. Catat penanggung jawab, waktu WIB, PR, SHA target, SHA terakhir yang terverifikasi, tautan kedua run CI dan run rilis, checksum paket, hasil pemeriksaan dan keputusan lanjut atau tunda. Jaga bukti sensitif di ruang operasional privat. Jangan menyalin token, URL webhook, jalur login admin, isi konfigurasi, data pelanggan atau dump ke tiket.
+
+## 1. Prasyarat dan keputusan lanjut
+
+- Tinjau perubahan skema, dependensi, aset, bentuk job lama dan kontrak API. Pastikan versi sebelumnya tetap dapat membaca skema baru, atau siapkan perbaikan maju. Sepakati waktu penghentian worker dan rencana pemulihan sebelum migrasi berisiko.
+- Uji dengan data sintetis, basis data khusus tes, layanan luar tiruan, dan notifikasi nonaktif. Verifikasi suite SQLite PHP 8.2 dan 8.4, audit konkurensi MySQL 8.4 InnoDB, serta build Vite dari lockfile. Lihat [alur tes](../.github/workflows/tests.yml) dan [audit saldo](../.github/workflows/wallet.yml).
+- Konfirmasi rilis ini untuk instalasi yang sudah berjalan. Pengelola berwenang memeriksa kapasitas penyimpanan, cadangan yang bisa dipulihkan, SHA terpasang, identitas host terverifikasi, kunci dengan forced command serta worker yang dihentikan secara tertib. Pertahankan mode transaksi dan kebijakan aktivasi. Jangan menyalakan pembayaran selama pemeriksaan.
+- Cek [rekonsiliasi saldo](rekonsiliasi-saldo.md) pada snapshot konsisten dan simpan hasil awal. Kedua kueri harus kosong. Bila ada selisih jurnal, klaim pengiriman yang belum jelas atau backup tidak dapat diverifikasi, tunda dan eskalasikan.
+
+## 2. Urutan rilis normal
+
+1. Setelah merge, pastikan **Tes SakuStok** dan **Audit saldo** untuk event push di `main` berhasil pada SHA yang sama. [Deploy SakuStok](../.github/workflows/deploy.yml) menunggu hingga sepuluh menit bila salah satu hasil belum tersedia. Jika Actions tidak mulai karena billing, simpan anotasi dan minta pengelola organisasi menanganinya. Tes lokal tidak membuka gerbang rilis otomatis. Jangan gunakan pemicu manual untuk melewatinya.
+2. Workflow mengambil commit terpilih dan membangun aset di Node 22. [Pembuat paket](../deploy/build-release.sh) menambahkan aset sebelum blok akhir tar aplikasi. Paket luar berisi `<SHA>.tar` dan `SHA256SUMS`. Cocokkan SHA, checksum arsip dalam dan paket luar. Uji lokal di bawah harus membuktikan ekstraksi biasa ke direktori kosong menghasilkan berkas aplikasi, tepat satu manifest dan isi aset CSS, JS serta semua hasil build yang cocok.
+3. Setelah pemeriksaan fingerprint, workflow mengirim paket ke [penerima terbatas](../deploy/release-command.sh). Penerima memeriksa nama, jumlah entri, tipe, jalur, checksum dan berkas sensitif. Tunggu pesan `Paket rilis terverifikasi`. Hentikan bila paket ditolak. Jangan mengubah validasi atau mengganti arsip tersimpan secara manual.
+4. [Pencadangan](../deploy/backup-database.php) berlangsung sebelum skrip instalasi. Pastikan ada `backup=berhasil`, ukuran dan checksum. Simpan bukti privat. [Pemasang](../deploy/remote-release.sh) memeriksa SHA saat ini, backup, worker dan kunci scheduler. Jika penguncian gagal setelah 60 detik, cari proses pemegangnya dan tunggu penyelesaian terkontrol.
+5. Pemasang mengekstrak kode ke direktori aplikasi, memasang dependensi produksi, menjalankan migrasi maju, menyegarkan cache konfigurasi, rute dan tampilan, kemudian memeriksa DB, keamanan, rute, status layanan dan jumlah produk. Pastikan pesan `Pemeriksaan aplikasi: OK`, `terpasang dan diverifikasi` dan catatan `storage/app/deployed-sha.txt` cocok sebelum menyatakan instalasi baru selesai. Pemasangan di tempat bisa menyisakan perubahan parsial jika berhenti sebelum penanda SHA ditulis.
+
+## 3. Rerun SHA yang sama
+
+- Tentukan tahap gagal dari log. Bandingkan SHA target dengan yang terpasang dan ujung `main` terkini. Jika sudah ada rilis lebih baru, tunda rerun lama agar tidak menimpa versi itu.
+- Setelah penyebab diperbaiki, kedua workflow untuk SHA itu hijau dan pengelola menyetujui pengulangan, gunakan **Re-run jobs** pada run rilis yang sesuai. Periksa lagi SHA checkout dan checksum. Jangan mengantrekan beberapa pengulangan bersamaan.
+- Paket identik memakai arsip tersimpan di `~/deploy-releases-sakustok/<SHA>.tar`. Backup masih dijalankan sebelum pemasang mengenali SHA aktif dan melaporkan `sudah terpasang`. Lakukan pemeriksaan pasca-rilis juga pada jalur ini. Rerun tidak memperbaiki file hilang jika pemasang melewati instalasi.
+- Jika muncul `SHA yang sama sudah memiliki arsip berbeda`, simpan kedua hash. Bandingkan commit, lockfile, versi Node, manifest dan berkas hasil build. Untuk SHA lama dengan format paket berbeda, ajukan PR baru dan rilis SHA baru. Jangan hapus arsip lama atau paksa checksum. Paket lama yang menyimpan aset sesudah blok akhir dapat lulus checksum namun tidak menyertakan aset saat diekstrak.
+
+## 4. Pemeriksaan pasca-rilis
+
+1. Periksa respons `/up`, halaman login, `/docs`, CSS dan JS yang dirujuk, serta navigasi admin melalui akses resmi. Pastikan tidak ada galat baru, aset 404, detail debug atau kebocoran konfigurasi. Jangan membuat pesanan atau deposit nyata sebagai uji.
+2. Pengelola memulihkan worker sesuai prosedur hosting dan memeriksa scheduler, antrean gagal, backlog, waktu callback dan webhook. Ikuti [kesiapan layanan](kesiapan-layanan.md) untuk indikator Pembelian dan Deposit. Catat mode, usia bukti, status pemindaian dan anomali. Setelah cache dibersihkan bukti worker perlu terkumpul lagi.
+3. Buka Monitoring dan Anti-fraud. Tinjau kasus baru, transaksi pending lebih dari 15 menit, deposit lewat tenggat dan pengiriman tanpa hasil. Timeout tetap pending. Cocokkan referensi asli menurut [pemulihan pengiriman](pemulihan-pengiriman.md), [webhook reseller](webhook-reseller.md) dan [rekonsiliasi TriPay](rekonsiliasi-tripay.md).
+4. Ulangi kedua kueri rekonsiliasi pada snapshot terbaru. Cocokkan satu kredit per pembayaran sah, satu debit per transaksi produksi dan satu refund per kegagalan yang didebit. Periksa rekonsiliasi hari sebelumnya setelah 00.30 WIB. Bila ada selisih, hentikan penulisan terdampak melalui pengelola, simpan bukti dan eskalasikan ke penanggung jawab keuangan. Jangan menutupi selisih dengan koreksi saldo.
+5. Catat hasil, bukti yang belum tersedia, pemilik tindak lanjut dan waktu pemeriksaan berikutnya. Status siap tidak memberi izin mengaktifkan layanan.
+
+## 5. Rollback kode dan pemulihan
+
+- Bila terjadi kegagalan migrasi, aset hilang, galat aplikasi, perubahan saldo tidak sesuai atau duplikasi, hentikan rilis lanjutan. Tentukan langkah terakhir yang berhasil dan bandingkan skema, kode, aset serta worker aktif dengan penanda SHA. Lindungi bukti callback dan klaim sebelum menghentikan atau memulai ulang pemrosesan.
+- Untuk regresi kode, siapkan PR revert dari `main` terbaru dengan perubahan minimum yang kompatibel dengan skema saat ini. Periksa berkas yang terhapus dari Git karena ekstraksi di tempat tidak otomatis menghapus berkas lama. Jika skema atau job tidak kompatibel, pilih perbaikan maju dengan peninjauan ulang. Uji di salinan terisolasi dan ikuti gerbang rilis normal pada SHA baru.
+- Rollback kode tidak membatalkan migrasi atau pembayaran. Pemulihan DB merupakan tindakan terpisah dengan persetujuan pemilik dan pengelola data. Uji backup terverifikasi pada salinan terisolasi, identifikasi transaksi dan callback sejak snapshot, serta cocokkan ulang jurnal sebelum pembukaan. Jangan mengembalikan dump di atas data aktif atau mengulang job keuangan tanpa rekonsiliasi.
+- Ulangi seluruh pemeriksaan pasca-rilis. Tutup insiden hanya setelah SHA serta aset terverifikasi, saldo cocok, dan seluruh kasus yang belum pasti punya penanggung jawab.
+
+## 6. Diagnostik
+
+Jalankan di root repo. Dua baris pertama untuk lingkungan lokal terisolasi setelah build, memakai Bash dan GNU tar di Linux. Gunakan Python 3.9 atau lebih baru. Pilih direktori keluaran kosong yang dapat ditulis di luar repo. Jangan kirim hasil ke hosting.
+
+```sh
+bash deploy/test-release.sh
+bash deploy/build-release.sh --out ../paket-uji
+```
+
+Perintah berikut membaca status lokal. Simpan hasil di ruang privat. Opsi `--review` hanya melihat daftar tinjauan deposit. Hindari mengganti dengan simulasi rekonsiliasi yang masih dapat menghubungi gateway. Opsi `--status` tidak mengirim Telegram, dan `--dry-run` di pemangkasan log hanya menghitung kandidat.
+
+```sh
+php artisan h2h:telegram --status
+php artisan tripay:reconcile --review --limit=10
+php artisan h2h:prune-logs --dry-run
+```
+
+Pemindaian anti-fraud menulis hasil pemantauan. Gunakan bukti terjadwal di panel untuk pemeriksaan baca-saja. Jangan membuka alamat admin rahasia, menjalankan impor, mengulang pengiriman atau menghapus log sebagai langkah diagnostik.
