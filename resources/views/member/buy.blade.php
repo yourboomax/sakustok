@@ -28,7 +28,7 @@
                        get chosen() { return this.products.find(p => p.sku === this.sku) },
                        get inputMeta() { return this.chosen ?? this.products[0] ?? {} },
                        get zone() { return this.products.some(p => p.needs_zone) } }">
-            <section class="member-card space-y-5">
+            <section class="member-card min-w-0 space-y-5">
                 <nav aria-label="Kategori layanan" class="flex flex-wrap gap-x-1 border-b border-slate-200">
                     @foreach ($categories as $type => $label)
                         <a href="{{ route('orders.create', ['layanan' => $type]) }}" @if ($initialCategory === $type) aria-current="page" @endif
@@ -78,7 +78,7 @@
                         @endisset
                         <input type="hidden" name="max_price" :value="chosen?.price">
                         <p class="text-sm text-slate-600">Layanan: <strong class="text-slate-900">{{ $initialBrand }}</strong></p>
-                        <div class="grid gap-3 sm:grid-cols-2">
+                        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
                             <label class="block text-sm font-semibold">2. ID tujuan atau nomor HP
                                 <x-text-input name="destination" x-ref="destination" class="mt-2 min-h-11 w-full" inputmode="text" x-bind:inputmode="inputMeta.destination_inputmode || 'text'" x-bind:pattern="inputMeta.destination_pattern || '[A-Za-z0-9][A-Za-z0-9._-]{2,31}'" x-bind:placeholder="inputMeta.destination_placeholder || 'Contoh: 081234567890 atau player_123'" required :value="isset($previous) ? $previous->destination : old('destination')" placeholder="Contoh: 081234567890 atau player_123" />
                             </label>
@@ -86,13 +86,13 @@
                                 <x-text-input name="zone" x-ref="zone" class="mt-2 min-h-11 w-full" inputmode="text" x-bind:inputmode="inputMeta.zone_inputmode || 'text'" x-bind:pattern="inputMeta.zone_pattern || '[A-Za-z0-9][A-Za-z0-9_-]{0,19}'" x-bind:placeholder="inputMeta.zone_placeholder || 'Contoh: 1234 atau os_asia'" :value="isset($previous) ? $previous->zone : old('zone')" x-bind:required="chosen?.needs_zone" x-bind:disabled="chosen ? !chosen.needs_zone : !zone" />
                             </label>
                         </div>
-                        <fieldset>
+                        <fieldset class="min-w-0">
                             <legend class="mb-3 text-sm font-semibold">3. Pilih nominal</legend>
-                            <div class="grid gap-3 sm:grid-cols-2">
+                            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
                                 @forelse ($products as $product)
                                     <label class="flex min-h-16 cursor-pointer items-center gap-3 rounded-xl border border-slate-200 p-4">
                                         <input type="radio" name="sku" x-model="sku" value="{{ $product['sku'] }}" @disabled($product['status'] !== 'active') required>
-                                        <span class="text-sm"><strong class="block">{{ $product['name'] }}</strong>Rp{{ number_format($product['price'], 0, ',', '.') }}{{ $product['status'] === 'active' ? '' : ' · tidak tersedia' }}<x-product-info :product="$product" /></span>
+                                        <span class="min-w-0 break-words text-sm"><strong class="block">{{ $product['name'] }}</strong>Rp{{ number_format($product['price'], 0, ',', '.') }}{{ $product['status'] === 'active' ? '' : ' · tidak tersedia' }}<x-product-info :product="$product" /></span>
                                     </label>
                                 @empty
                                     <p class="text-sm text-slate-600">Belum ada nominal untuk layanan ini.</p>
