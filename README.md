@@ -86,6 +86,12 @@ Untuk membaca [daftar harga resmi Buyer](https://developer.digiflazz.com/api/buy
 - **Rekonsiliasi**: scheduler menghitung modal transaksi sukses hari sebelumnya pukul 00:30 WIB dan memeriksa kecocokan saldo dengan mutasi per akun. Admin mengisi total debit bersih dari laporan pemasok untuk membandingkan. Belum ada impor otomatis mutasi eksternal. Ikuti [pemeriksaan jurnal sebelum rilis](docs/rekonsiliasi-saldo.md) untuk data lama.
 - **Company**: atur kontak bisnis, tindak lanjuti pesan, kelola pendaftar newsletter dan moderasi testimoni. Pengiriman kampanye email belum terhubung. Menu publik: `/tentang`, `/produk`, `/faq`, `/kontak`, `/testimoni`, `/ketentuan`, dan `/privasi`. Tinjau ketentuan dan kebijakan privasi sebelum rilis.
 
+## Status layanan publik
+
+Buka `/status` tanpa login atau gunakan tautan **Status layanan** di kaki halaman beranda. Pembelian dan Deposit dinilai terpisah oleh `ServiceReadiness`. **Siap** berarti pemeriksaan terpenuhi, **Terhambat** menandakan kendala, dan **Belum terverifikasi** berarti bukti belum memadai. Di luar mode live atau saat layanan dinonaktifkan, statusnya **Belum tersedia**.
+
+Cache 30 detik hanya menyimpan kedua label dan waktu pembaruan dalam WIB. Halaman membaca bukti lokal tanpa memulai pemindaian atau menghubungi pemasok dan gateway. Untuk pesanan atau pembayaran yang sudah dikirim, periksa riwayat akun sebelum mencoba lagi.
+
 ## Monitoring dan pemeriksaan anti-fraud
 
 Buka `/admin/monitoring` untuk status antrean database, galat API, webhook, kasus aktif dan waktu pemindaian. Pemindaian manual: `/Applications/XAMPP/xamppfiles/bin/php artisan h2h:monitor`. Untuk pemindaian setiap menit, jalankan scheduler seperti di atas. Jika belum ada pemindaian valid selama sepuluh menit, panel menampilkan peringatan. Antrean kosong tidak membuktikan worker aktif.

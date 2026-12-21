@@ -4,7 +4,7 @@
             <a href="{{ route('home') }}"><img src="{{ asset('images/sakustok/sakustok-h2h-dark.svg') }}" width="200" height="36" alt="SakuStok H2H"></a>
             <p class="mt-5 max-w-xs text-sm leading-6 text-slate-300">Panel reseller pulsa dan top up game dengan API H2H untuk toko digital Anda.</p>
         </div>
-        @foreach (['Tautan penting' => ['Ketentuan Layanan' => route('company.page', 'ketentuan'), 'Kebijakan Privasi' => route('company.page', 'privasi'), 'Dokumentasi API' => route('docs'), 'Panel Member' => route('dashboard')], 'Company' => ['Tentang Kami' => route('company.page', 'tentang'), 'Daftar Layanan' => route('company.page', 'produk'), 'Pertanyaan Umum' => route('company.page', 'faq'), 'Testimoni' => route('company.page', 'testimoni'), 'Kontak Admin' => route('company.page', 'kontak')]] as $heading => $links)
+        @foreach (['Tautan penting' => ['Ketentuan Layanan' => route('company.page', 'ketentuan'), 'Kebijakan Privasi' => route('company.page', 'privasi'), 'Status layanan' => route('status'), 'Dokumentasi API' => route('docs'), 'Panel Member' => route('dashboard')], 'Company' => ['Tentang Kami' => route('company.page', 'tentang'), 'Daftar Layanan' => route('company.page', 'produk'), 'Pertanyaan Umum' => route('company.page', 'faq'), 'Testimoni' => route('company.page', 'testimoni'), 'Kontak Admin' => route('company.page', 'kontak')]] as $heading => $links)
             <nav aria-label="{{ $heading }}">
                 <h2 class="mb-3 text-lg font-bold text-white">{{ $heading }}</h2>
                 @foreach ($links as $label => $href)
