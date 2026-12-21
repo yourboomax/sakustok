@@ -1,0 +1,294 @@
+openapi: 3.0.3
+info:
+  title: API H2H SakuStok
+  version: 1.0.0
+  description: |
+    Gunakan kunci sandbox untuk pengujian. Tanpa query string. Semua nominal integer rupiah.
+    ref_id unik per akun lintas mode. Kirim ulang data yang sama bila hasil belum jelas.
+    Webhook produksi transaction.updated memakai POST dengan skema Webhook, tanpa pembungkus success/code.
+    Verifikasi X-SakuStok-Signature (HMAC-SHA256 heksadesimal atas body mentah) dan deduplikasi data.trx_id.
+    X-SakuStok-Event-Id tetap selama retry. Balas 2xx. Jeda ulang 1, 5, 15, 60, 360, 360, 360 menit.
+servers:
+  - url: /api/v1
+security:
+  - ApiKey: []
+    Timestamp: []
+    Signature: []
+paths:
+  /balance:
+    get:
+      summary: Cek saldo
+      operationId: getBalance
+      responses:
+        '200':
+          description: Cek saldo
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Balance'}
+        '401': {$ref: '#/components/responses/Http401'}
+        '403': {$ref: '#/components/responses/Http403'}
+        '422': {$ref: '#/components/responses/Http422'}
+        '429': {$ref: '#/components/responses/Http429'}
+        '500': {$ref: '#/components/responses/Http500'}
+        '503': {$ref: '#/components/responses/Http503'}
+  /products:
+    get:
+      summary: Ambil katalog lengkap
+      operationId: getProducts
+      parameters:
+        - name: If-None-Match
+          in: header
+          description: Salin ETag dari katalog mode yang sama, termasuk tanda kutip.
+          schema: {type: string}
+      responses:
+        '200':
+          description: Ambil katalog lengkap
+          headers:
+            ETag: {schema: {type: string}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Products'}
+        '304':
+          description: Katalog tidak berubah, tanpa body.
+          headers:
+            ETag: {schema: {type: string}}
+        '401': {$ref: '#/components/responses/Http401'}
+        '403': {$ref: '#/components/responses/Http403'}
+        '422': {$ref: '#/components/responses/Http422'}
+        '429': {$ref: '#/components/responses/Http429'}
+        '500': {$ref: '#/components/responses/Http500'}
+        '503': {$ref: '#/components/responses/Http503'}
+  /check-id:
+    post:
+      summary: Simulasi nama pemain di sandbox
+      operationId: postPlayer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PlayerInput'}
+      responses:
+        '200':
+          description: Simulasi nama pemain di sandbox
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Player'}
+        '401': {$ref: '#/components/responses/Http401'}
+        '403': {$ref: '#/components/responses/Http403'}
+        '404': {$ref: '#/components/responses/Http404'}
+        '422': {$ref: '#/components/responses/Http422'}
+        '429': {$ref: '#/components/responses/Http429'}
+        '500': {$ref: '#/components/responses/Http500'}
+        '503': {$ref: '#/components/responses/Http503'}
+  /transactions:
+    post:
+      summary: Buat atau ulangi pesanan
+      operationId: postOrder
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/OrderInput'}
+      responses:
+        '200':
+          description: Periksa data.status. Kode 00 untuk pending atau success dan 30 untuk failed.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Order'}
+        '401': {$ref: '#/components/responses/Http401'}
+        '403': {$ref: '#/components/responses/Http403'}
+        '404': {$ref: '#/components/responses/Http404'}
+        '409': {$ref: '#/components/responses/Http409'}
+        '422': {$ref: '#/components/responses/Http422'}
+        '429': {$ref: '#/components/responses/Http429'}
+        '500': {$ref: '#/components/responses/Http500'}
+        '503': {$ref: '#/components/responses/Http503'}
+  /transactions/{ref_id}:
+    get:
+      summary: Cek pesanan dalam mode yang sama
+      operationId: getOrder
+      parameters:
+        - name: ref_id
+          in: path
+          required: true
+          schema: {$ref: '#/components/schemas/Reference'}
+      responses:
+        '200':
+          description: Periksa data.status. Kode 00 untuk pending atau success dan 30 untuk failed.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Order'}
+        '401': {$ref: '#/components/responses/Http401'}
+        '403': {$ref: '#/components/responses/Http403'}
+        '404': {$ref: '#/components/responses/Http404'}
+        '422': {$ref: '#/components/responses/Http422'}
+        '429': {$ref: '#/components/responses/Http429'}
+        '500': {$ref: '#/components/responses/Http500'}
+        '503': {$ref: '#/components/responses/Http503'}
+components:
+  securitySchemes:
+    ApiKey:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: Kunci member sesuai mode. Produksi mewajibkan IP terdaftar.
+    Timestamp:
+      type: apiKey
+      in: header
+      name: X-Timestamp
+      description: Detik Unix dengan toleransi 300 detik.
+    Signature:
+      type: apiKey
+      in: header
+      name: X-Signature
+      description: HMAC-SHA256 heksadesimal dengan secret atas timestamp + "." + byte body mentah (kosong untuk GET).
+  responses:
+    Http401:
+      description: '10 tanda tangan salah, 11 waktu tidak valid, 13 akses ditolak'
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Http403:
+      description: '12 IP tidak terdaftar atau 13 akun ditolak'
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Http404:
+      description: '21 produk atau 25 transaksi tidak ditemukan'
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Http409:
+      description: '24 referensi dipakai dengan data atau mode berbeda'
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Http422:
+      description: '20 saldo kurang, 22 produk atau harga tidak tersedia, 23 input salah'
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Http429:
+      description: '29 batas permintaan terlampaui'
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Http500:
+      description: '99 kesalahan sistem, periksa status dengan referensi yang sama'
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Http503:
+      description: '22 layanan belum tersedia atau 99 gangguan layanan'
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+  schemas:
+    Error:
+      type: object
+      required: [success, code, message]
+      properties:
+        success: {type: boolean, enum: [false]}
+        code: {type: string, enum: ['10', '11', '12', '13', '20', '21', '22', '23', '24', '25', '29', '99']}
+        message: {type: string}
+    Mode: {type: string, enum: [sandbox, production]}
+    Reference: {type: string, pattern: '^[A-Za-z0-9_-]{1,100}$', example: ORDER-001}
+    PlayerInput:
+      type: object
+      required: [sku, destination]
+      properties:
+        sku: {type: string, pattern: '^[A-Za-z0-9_-]{1,64}$', example: TEST-SUCCESS}
+        destination: {type: string, minLength: 3, maxLength: 32, description: Format sesuai produk, example: '0012345'}
+        zone: {type: string, nullable: true, minLength: 1, maxLength: 20, description: Wajib hanya jika needs_zone bernilai true}
+    OrderInput:
+      allOf:
+        - {$ref: '#/components/schemas/PlayerInput'}
+        - type: object
+          required: [ref_id]
+          properties:
+            ref_id: {$ref: '#/components/schemas/Reference'}
+            max_price: {type: integer, format: int64, minimum: 1, maximum: 10000000000, example: 1500}
+    Ok:
+      type: object
+      required: [success, code, data]
+      properties:
+        success: {type: boolean, enum: [true]}
+        code: {type: string, enum: ['00']}
+    Balance:
+      allOf:
+        - {$ref: '#/components/schemas/Ok'}
+        - type: object
+          properties:
+            data:
+              type: object
+              required: [mode, balance]
+              properties:
+                mode: {$ref: '#/components/schemas/Mode'}
+                balance: {type: integer, format: int64, example: 1000000}
+    Products:
+      allOf:
+        - {$ref: '#/components/schemas/Ok'}
+        - type: object
+          required: [meta]
+          properties:
+            data:
+              type: array
+              items: {$ref: '#/components/schemas/Product'}
+            meta:
+              type: object
+              required: [mode, currency, count, full]
+              properties:
+                mode: {$ref: '#/components/schemas/Mode'}
+                currency: {type: string, enum: [IDR]}
+                count: {type: integer}
+                full: {type: boolean, enum: [true]}
+    Product:
+      type: object
+      required: [sku, name, brand, needs_zone, category, price, status]
+      properties:
+        sku: {type: string}
+        name: {type: string}
+        brand: {type: string, nullable: true}
+        needs_zone: {type: boolean}
+        category: {type: string, nullable: true}
+        price: {type: integer, format: int64}
+        status: {type: string, enum: [active, inactive]}
+    Player:
+      allOf:
+        - {$ref: '#/components/schemas/Ok'}
+        - type: object
+          properties:
+            data:
+              allOf:
+                - {$ref: '#/components/schemas/PlayerInput'}
+                - type: object
+                  required: [nickname, simulated]
+                  properties:
+                    nickname: {type: string}
+                    simulated: {type: boolean, enum: [true]}
+    Order:
+      type: object
+      required: [success, code, data]
+      properties:
+        success: {type: boolean}
+        code: {type: string, enum: ['00', '30']}
+        data: {$ref: '#/components/schemas/Transaction'}
+    Transaction:
+      type: object
+      required: [trx_id, ref_id, sku, destination, zone, price, status, sn, message, created_at]
+      properties:
+        trx_id: {type: string}
+        ref_id: {$ref: '#/components/schemas/Reference'}
+        sku: {type: string}
+        destination: {type: string}
+        zone: {type: string, nullable: true}
+        price: {type: integer, format: int64}
+        status: {type: string, enum: [pending, success, failed]}
+        sn: {type: string, nullable: true}
+        message: {type: string}
+        created_at: {type: string, format: date-time}
+    Webhook:
+      type: object
+      required: [data]
+      properties:
+        data: {$ref: '#/components/schemas/Transaction'}
