@@ -193,6 +193,34 @@ class ServiceReadiness
         ];
     }
 
+    /** Cache hanya dua status publik. Alasan, bukti dan tindakan tetap di panel admin. */
+    public function publicStatus(): array
+    {
+        try {
+            $live = TradingMode::current() === 'live';
+        } catch (H2hException) {
+            // Jangan teruskan pesan konfigurasi atau arahkan pengunjung kembali ke halaman ini.
+            $live = false;
+        }
+        $orders = $live && TradingMode::ordersEnabled();
+        $deposits = $live && TradingMode::depositsEnabled();
+        $key = 'status.public.v1.'.(int) $orders.'.'.(int) $deposits;
+
+        return cache()->remember($key, 30, function () use ($orders, $deposits) {
+            $report = $orders || $deposits ? $this->report() : [];
+            $services = [];
+            foreach (['Pembelian' => $orders, 'Deposit' => $deposits] as $name => $enabled) {
+                $services[$name] = ! $enabled ? 'Belum tersedia' : match ($report[$name]['state'] ?? null) {
+                    self::READY => self::READY,
+                    self::BLOCKED => self::BLOCKED,
+                    default => self::UNKNOWN,
+                };
+            }
+
+            return ['services' => $services, 'asOf' => now('Asia/Jakarta')->format('d/m/Y H:i:s')];
+        });
+    }
+
     public function message(string $service): string
     {
         $enabled = $service === 'Deposit' ? TradingMode::depositsEnabled() : TradingMode::ordersEnabled();
