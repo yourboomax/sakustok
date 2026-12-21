@@ -19,6 +19,13 @@ $race->verify();
 Http::preventStrayRequests();
 config($settings);
 $row = Deposit::findOrFail($id);
+// Induk tes berjalan di dalam transaksi yang belum commit, sehingga saklar aktivasi deposit
+// belum terlihat dari proses anak. Tagihan live yang sudah terikat bukti invoice menunjukkan
+// induk memang membuka deposit, jadi proses anak memakai keadaan yang sama.
+if (DB::table('settings')->where('key', 'deposits_activation')->value('value') === 'on'
+    || ($row->environment === 'live' && $row->invoice_mac !== null)) {
+    config(['h2h.deposit_test_activation' => true]);
+}
 Http::fake(function () use ($row, $paid) {
     echo json_encode([DB::selectOne('select connection_id() as id')->id, $row->status])."\n";
     flush();
