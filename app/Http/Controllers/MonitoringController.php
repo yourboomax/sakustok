@@ -29,6 +29,11 @@ class MonitoringController
         return view('admin.alerts', $this->monitor->alerts($request->validated()));
     }
 
+    public function alert(int $alert): View
+    {
+        return view('admin.alert', $this->monitor->alert($alert));
+    }
+
     public function scan(Request $request, FraudMonitor $fraud): RedirectResponse
     {
         $count = $fraud->scan($request->user());

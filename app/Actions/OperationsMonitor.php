@@ -2,8 +2,11 @@
 
 namespace App\Actions;
 
+use App\Services\AdminReconciliationService;
+use App\Services\FraudLogScope;
 use App\Services\FraudMonitor;
 use App\Services\ServiceReadiness;
+use App\Services\TradingMode;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -27,7 +30,7 @@ class OperationsMonitor
         $last = ServiceReadiness::lastScan();
 
         return [
-            'readiness' => app(\App\Services\ServiceReadiness::class)->report(),
+            'readiness' => app(ServiceReadiness::class)->report(),
             'attention' => $this->attention(),
             'lastScan' => $last, 'overdue' => ! $last || $last->lt(now()->subMinutes(ServiceReadiness::SCAN_MINUTES)),
             'alerts' => (clone $open)->count(), 'critical' => (clone $open)->where('level', 'critical')->count(),
@@ -38,15 +41,15 @@ class OperationsMonitor
             'failedJobs' => DB::table('failed_jobs')->where('failed_at', '>=', $since)->count(),
             'queues' => DB::table('jobs')->groupBy('queue')->orderBy('queue')
                 ->selectRaw('queue, COUNT(*) AS total, MIN(available_at) AS first_due, SUM(CASE WHEN available_at <= ? AND reserved_at IS NULL THEN 1 ELSE 0 END) AS ready', [now()->timestamp])->get(),
-            'deposits' => DB::table('deposits')->where('environment', \App\Services\TradingMode::current())->where('needs_review', true)->count(),
-            'stale' => DB::table('transactions')->where('environment', \App\Services\TradingMode::current())->where('mode', 'production')->where('status', 'pending')->where('created_at', '<', now()->subMinutes(15))->count(),
+            'deposits' => DB::table('deposits')->where('environment', TradingMode::current())->where('needs_review', true)->count(),
+            'stale' => DB::table('transactions')->where('environment', TradingMode::current())->where('mode', 'production')->where('status', 'pending')->where('created_at', '<', now()->subMinutes(15))->count(),
         ];
     }
 
     private function attention(): array
     {
         $cases = [];
-        $mode = \App\Services\TradingMode::current();
+        $mode = TradingMode::current();
         foreach (DB::table('deposits')->where('environment', $mode)
             ->where(fn ($query) => $query->where('needs_review', true)->orWhere('status', 'unpaid'))
             ->orderByDesc('needs_review')->orderBy('expired_at')->limit(10)->get(['id', 'needs_review', 'expired_at']) as $row) {
@@ -58,7 +61,7 @@ class OperationsMonitor
             ->oldest()->limit(10)->pluck('id') as $id) {
             $cases[] = ['Pembelian', $id, 'Periksa riwayat dan status akhir dengan referensi yang sama.'];
         }
-        foreach (app(\App\Services\AdminReconciliationService::class)->discrepancies()->select('u.id')->orderBy('u.id')->limit(10)->get() as $row) {
+        foreach (app(AdminReconciliationService::class)->discrepancies()->select('u.id')->orderBy('u.id')->limit(10)->get() as $row) {
             $cases[] = ['Akun', $row->id, 'Selisih saldo dan mutasi. Telusuri kredit, debit dan refund di Rekonsiliasi.'];
         }
 
@@ -83,9 +86,24 @@ class OperationsMonitor
         return ['cases' => $cases, 'states' => self::STATES, 'rules' => FraudMonitor::RULES];
     }
 
+    public function alert(int $id): array
+    {
+        $scope = new FraudLogScope($id);
+        abort_unless(isset(self::STATES[$scope->alert->state]), 404);
+
+        return [
+            'scope' => $scope, 'sources' => self::SOURCES,
+            'rule' => FraudMonitor::RULES[$scope->alert->rule], 'state' => self::STATES[$scope->alert->state],
+        ];
+    }
+
     public function logs(array $filters): array
     {
         $source = $filters['source'] ?? 'security';
+        $scope = isset($filters['case']) ? new FraudLogScope((int) $filters['case']) : null;
+        $fixed = $scope?->filters($source) ?? [];
+        abort_if(isset($filters['subject_id']) && (int) $filters['subject_id'] !== ($fixed['subject_id'] ?? null), 404);
+        $filters = $fixed + $filters;
         // Kolom yang dipilih dibatasi di server. Jangan memuat payload, stack trace, data tujuan, atau URL webhook.
         [$table, $fields, $time, $user, $ip] = match ($source) {
             'security', 'callbacks' => ['security_events', ['id', 'user_id', 'event', 'ip', 'http_status'], 'created_at', 'user_id', 'ip'],
@@ -99,7 +117,12 @@ class OperationsMonitor
             'audit' => ['audit_logs', ['id', 'actor_id', 'action', 'subject_type', 'subject_id', 'ip'], 'created_at', 'actor_id', 'ip'],
             'jobs' => ['failed_jobs', ['id', 'queue', 'connection'], 'failed_at', null, null],
         };
+        // Lonjakan dan tujuan bersama dihitung saat pesanan dibuat, meski statusnya berubah kemudian.
+        if ($source === 'orders' && $scope?->start) {
+            $time = 'created_at';
+        }
         $query = DB::table($table)->select([...$fields, $time.' as occurred_at']);
+        $scope?->constrain($query, $source);
         if ($source === 'callbacks') {
             $query->whereIn('event', ['callback.tripay', 'callback.digiflazz']);
         } elseif ($source === 'security') {
@@ -115,10 +138,10 @@ class OperationsMonitor
                 $query->whereNull('delivered_at')->whereNull('next_retry_at');
             }
         }
-        if (isset($filters['from'])) {
+        if (isset($filters['from']) && ! isset($fixed['from'])) {
             $query->where($time, '>=', Carbon::parse($filters['from'], 'Asia/Jakarta')->startOfDay()->utc());
         }
-        if (isset($filters['until'])) {
+        if (isset($filters['until']) && ! isset($fixed['until'])) {
             $query->where($time, '<', Carbon::parse($filters['until'], 'Asia/Jakarta')->startOfDay()->addDay()->utc());
         }
         if ($user && isset($filters['user_id'])) {
@@ -134,8 +157,8 @@ class OperationsMonitor
         if ($http && isset($filters['http'])) {
             $query->where($http, $filters['http']);
         }
-        $logs = $query->orderByDesc($time)->orderByDesc('id')->paginate(30)->withQueryString();
+        $logs = $query->orderByDesc($time)->orderByDesc('id')->paginate(30)->appends($filters);
 
-        return ['sources' => self::SOURCES, ...compact('source', 'logs', 'user', 'ip', 'http')];
+        return ['sources' => self::SOURCES, ...compact('source', 'logs', 'user', 'ip', 'http', 'scope', 'fixed', 'filters')];
     }
 }

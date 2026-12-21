@@ -36,6 +36,7 @@
             </div>
             <p class="break-words text-sm text-slate-600">Bukti terakhir: {{ \Illuminate\Support\Carbon::parse($case->last_seen_at)->timezone('Asia/Jakarta')->format('d/m/Y H:i:s') }} WIB @if ($case->ip) · IP {{ $case->ip }} @endif</p>
             <div class="flex flex-wrap gap-4 text-sm font-bold text-indigo-800">
+                <a class="hover:underline" href="{{ route('admin.monitor.alerts.show', $case->id) }}">Detail dan log kasus #{{ $case->id }}</a>
                 @if ($case->user_id)<a class="hover:underline" href="{{ route('admin.members.show', $case->user_id) }}">Periksa member #{{ $case->user_id }}</a>@endif
                 @if ($case->subject_type === 'transaction')
                     <a class="hover:underline" href="{{ route('admin.transactions.show', $case->subject_id) }}">Buka transaksi</a>

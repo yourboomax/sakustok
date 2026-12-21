@@ -14,6 +14,7 @@ Route::prefix('admin')->name('admin.')->controller(AdminController::class)
             Route::get('/', 'index')->name('index');
             Route::get('/log', 'logs')->name('logs');
             Route::get('/anti-fraud', 'alerts')->name('alerts');
+            Route::get('/anti-fraud/{alert}', 'alert')->whereNumber('alert')->name('alerts.show');
             Route::post('/scan', 'scan')->middleware('throttle:3,1,admin-scan')->name('scan');
             Route::post('/anti-fraud/{alert}', 'review')->whereNumber('alert')->middleware('throttle:30,1,admin-review')->name('review');
         });
