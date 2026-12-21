@@ -15,10 +15,14 @@
         <x-service-status service="Pembelian" />
         <div id="pesan" class="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_320px]"
              x-data="{ products: @js($products), sku: @js($initialSku), q: '', sent: false, confirming: false,
+                       reviewOrder() {
+                           if (this.sent || this.confirming || this.chosen?.status !== 'active' || this.chosen.price > {{ $balance }}) return;
+                           this.confirming = true;
+                           this.$refs.confirmation.showModal();
+                       },
                        submitConfirmed() {
-                           if (this.sent || !this.confirming || !this.$refs.form.reportValidity()) return;
+                           if (this.sent || !this.confirming || !this.$refs.confirmation.open || !this.$refs.form.reportValidity()) return;
                            this.sent = true;
-                           this.confirming = false;
                            this.$refs.form.submit();
                        },
                        get chosen() { return this.products.find(p => p.sku === this.sku) },
@@ -61,8 +65,7 @@
                 </div>
                 @if ($initialBrand !== '')
                     <form id="nominal" method="POST" action="{{ route('orders.store') }}" class="scroll-mt-6 space-y-5 border-t pt-5" x-ref="form"
-                          x-on:input="confirming = false" x-on:submit.prevent="confirming = true; $nextTick(() => $refs.cancel.focus())"
-                          x-on:keydown.escape.window="if (confirming) { confirming = false; $nextTick(() => $refs.review.focus()) }">
+                          x-on:input="if (confirming) $refs.confirmation.close()" x-on:submit.prevent="reviewOrder">
                         @csrf
                         <input type="hidden" name="ref_id" value="{{ 'WEB-'.Str::ulid() }}">
                         @isset($previous)
@@ -98,22 +101,26 @@
                         </fieldset>
                         @if ($pages){{ $pages->fragment('nominal')->links() }}@endif
                         <label class="flex items-start gap-3 text-sm text-slate-700"><input required type="checkbox" class="mt-0.5 rounded text-indigo-700">Saya sudah memeriksa tujuan dan nominal pesanan.</label>
-                        <div x-show="confirming" x-cloak class="rounded-xl border border-indigo-200 bg-indigo-50 p-4 text-sm" role="alertdialog" aria-labelledby="konfirmasi-judul" aria-modal="true">
+                        <dialog x-ref="confirmation" aria-labelledby="konfirmasi-judul"
+                                x-on:close="confirming = false; $nextTick(() => $refs.review.focus())"
+                                class="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-2xl bg-white p-5 text-sm shadow-xl backdrop:bg-slate-950/60">
                             <p id="konfirmasi-judul" class="font-bold text-indigo-950">Konfirmasi pesanan</p>
-                            <dl class="mt-2 space-y-1 text-indigo-950">
-                                <div class="flex justify-between gap-3"><dt>Produk</dt><dd class="text-right font-semibold" x-text="chosen?.name ?? '-'"></dd></div>
-                                <div class="flex justify-between gap-3"><dt>Tujuan</dt><dd class="text-right font-semibold break-all" x-text="confirming ? ($refs.destination?.value ?? '') + (zone && $refs.zone?.value ? ' (' + $refs.zone.value + ')' : '') : ''"></dd></div>
-                                <div class="flex justify-between gap-3"><dt>Harga</dt><dd class="text-right font-semibold" x-text="chosen ? 'Rp' + chosen.price.toLocaleString('id-ID') : '-'"></dd></div>
-                                <div class="flex justify-between gap-3"><dt>Saldo setelah bayar</dt><dd class="text-right font-semibold" x-text="chosen ? 'Rp' + ({{ $balance }} - chosen.price).toLocaleString('id-ID') : '-'"></dd></div>
+                            <dl class="mt-4 space-y-2 text-indigo-950">
+                                <div class="flex justify-between gap-3"><dt>Produk</dt><dd class="min-w-0 break-words text-right font-semibold" x-text="chosen?.name ?? '-'"></dd></div>
+                                <div class="flex justify-between gap-3"><dt>Tujuan</dt><dd class="min-w-0 break-words text-right font-semibold" x-text="confirming ? $refs.destination.value : ''"></dd></div>
+                                <div class="flex justify-between gap-3" x-show="chosen?.needs_zone"><dt x-text="chosen?.zone_label || 'Zona'"></dt><dd class="min-w-0 break-words text-right font-semibold" x-text="confirming ? $refs.zone.value : ''"></dd></div>
+                                <div class="flex justify-between gap-3"><dt>Saldo sebelum bayar</dt><dd class="min-w-0 break-words text-right font-semibold">Rp{{ number_format($balance, 0, ',', '.') }}</dd></div>
+                                <div class="flex justify-between gap-3"><dt>Harga</dt><dd class="min-w-0 break-words text-right font-semibold" x-text="chosen ? 'Rp' + chosen.price.toLocaleString('id-ID') : '-'"></dd></div>
+                                <div class="flex justify-between gap-3"><dt>Saldo setelah bayar</dt><dd class="min-w-0 break-words text-right font-semibold" x-text="chosen ? 'Rp' + ({{ $balance }} - chosen.price).toLocaleString('id-ID') : '-'"></dd></div>
                             </dl>
                             <p class="mt-2 text-xs text-indigo-900">Saldo dipotong saat pesanan diterima. Refund otomatis bila pesanan dipastikan gagal.</p>
                             <div class="mt-3 flex flex-wrap gap-2">
-                                <button type="button" class="min-h-11 rounded-xl bg-indigo-700 px-4 font-semibold text-white hover:bg-indigo-800" x-ref="pay" x-on:keydown.shift.tab.prevent="$refs.cancel.focus()" x-on:click="submitConfirmed">Ya, bayar sekarang</button>
-                                <button type="button" class="min-h-11 rounded-xl bg-white px-4 font-semibold text-indigo-800 ring-1 ring-indigo-200 hover:bg-indigo-100" x-ref="cancel" x-on:keydown.tab="if (!$event.shiftKey) { $event.preventDefault(); $refs.pay.focus() }" x-on:click="confirming = false; $nextTick(() => $refs.review.focus())">Periksa lagi</button>
+                                <button type="button" class="min-h-11 rounded-xl bg-indigo-700 px-4 font-semibold text-white hover:bg-indigo-800" x-ref="pay" x-bind:disabled="sent" x-on:click="submitConfirmed">Ya, bayar sekarang</button>
+                                <button type="button" class="min-h-11 rounded-xl bg-white px-4 font-semibold text-indigo-800 ring-1 ring-indigo-200 hover:bg-indigo-100" x-ref="cancel" autofocus x-on:click="$refs.confirmation.close()">Periksa lagi</button>
                             </div>
-                        </div>
+                        </dialog>
                         <x-portal-action x-ref="review" icon="saldo" class="w-full" disabled x-bind:disabled="!chosen || sent || confirming || chosen.status !== 'active' || chosen.price > {{ $balance }}">
-                            <span aria-live="polite" x-text="sent ? 'Mengirim pesanan…' : !chosen ? 'Pilih nominal' : chosen.status !== 'active' ? 'Belum dapat dipesan' : chosen.price > {{ $balance }} ? 'Saldo tidak cukup' : 'Bayar Rp' + chosen.price.toLocaleString('id-ID')">Pilih nominal</span>
+                            <span aria-live="polite" x-text="sent ? 'Mengirim pesanan…' : !chosen ? 'Pilih nominal' : chosen.status !== 'active' ? 'Belum dapat dipesan' : chosen.price > {{ $balance }} ? 'Saldo tidak cukup' : 'Periksa pesanan Rp' + chosen.price.toLocaleString('id-ID')">Pilih nominal</span>
                         </x-portal-action>
                     </form>
                 @endif
