@@ -80,8 +80,13 @@ class PerformanceRegressionTest extends TestCase
         $this->actingAs($members->first())->get('/admin')->assertForbidden();
         $this->get('/admin/transaksi')->assertForbidden();
         $history = $this->get('/riwayat')->assertOk()->viewData('orders');
-        $this->assertTrue($history->isNotEmpty());
+        $this->assertCount(20, $history);
+        $owned = DB::table('transactions')->where('user_id', $members->first()->id)->where('mode', 'production');
+        $this->assertSame($owned->count(), $history->total());
         $this->assertSame([$members->first()->id], $history->pluck('user_id')->unique()->all());
+        $this->assertSame(['production'], $history->pluck('mode')->unique()->all());
+        $other = $this->get('/riwayat?q=PERF-100000')->assertOk()->assertDontSee('TEST-100000');
+        $this->assertSame(0, $other->viewData('orders')->total());
         Http::assertNothingSent();
     }
 
