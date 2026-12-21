@@ -23,6 +23,7 @@ Route::prefix('admin')->name('admin.')->controller(AdminController::class)
     Route::get('/transaksi/unduh', 'exportTransactions')->middleware('throttle:10,1,admin-csv')->name('transactions.export');
         Route::get('/transaksi/{transaction}', 'transaction')->name('transactions.show');
         Route::get('/deposit', 'deposits')->name('deposits.index');
+        Route::get('/deposit/aktivasi', 'depositActivation')->name('deposits.activation');
         Route::prefix('katalog')->name('catalog.')->controller(SupplierCatalogController::class)->group(function () {
             Route::get('/', 'index')->name('index');
             Route::post('/sinkronisasi', 'sync')->middleware('throttle:5,1,catalog-sync')->name('sync');
@@ -46,7 +47,8 @@ Route::prefix('admin')->name('admin.')->controller(AdminController::class)
             Route::post('/saldo', 'refresh')->middleware('throttle:5,1,admin-sensitive')->name('balance');
             Route::post('/member/{member}', 'updateMember')->middleware('throttle:5,1,admin-sensitive')->name('members.update');
             Route::post('/transaksi/{transaction}', 'updateTransaction')->middleware('throttle:5,1,admin-sensitive')->name('transactions.update');
-            Route::post('/deposit/{deposit}', 'updateDeposit')->name('deposits.update');
+            Route::post('/deposit/aktivasi', 'updateDepositActivation')->middleware('throttle:5,1,admin-sensitive')->name('deposits.activation.update');
+            Route::post('/deposit/{deposit}', 'updateDeposit')->whereNumber('deposit')->name('deposits.update');
             // Didaftarkan sebelum /produk/{product?} agar "massal" tidak terbaca sebagai ID produk.
             Route::post('/produk/massal/pratinjau', 'previewBulkProducts')->middleware('throttle:30,1,admin-actions')->name('products.bulk.preview');
             Route::post('/produk/massal', 'applyBulkProducts')->middleware('throttle:5,1,admin-sensitive')->name('products.bulk.apply');

@@ -5,7 +5,6 @@ namespace App\Services\Deposits;
 use App\Models\Deposit;
 use App\Services\TradingMode;
 use Illuminate\Http\Client\ConnectionException;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 
 class TripayDetail
@@ -19,8 +18,9 @@ class TripayDetail
             return false;
         }
 
+        // Tagihan live hanya dibaca bila database memang dibuka dalam mode live.
         return $this->tripay->configured()
-            && DB::table('settings')->where('key', 'trading_mode')->value('value') === 'live';
+            && TradingMode::guard() === 'live';
     }
 
     /** Return normalized callback evidence or a safe diagnostic code. */

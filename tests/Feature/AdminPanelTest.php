@@ -132,6 +132,7 @@ class AdminPanelTest extends TestCase
         $this->assertFalse($this->member->refresh()->isFrozen());
         $this->post('/admin/pengaturan', ['min_deposit' => 30000, 'default_margin' => 800, 'password' => 'password', 'trading_mode' => 'live'])->assertSessionHas('notice');
         $this->assertDatabaseMissing('settings', ['key' => 'trading_mode', 'value' => 'live']);
+        $this->activateDeposits();
         $this->actingAs($this->member)->post('/deposit', ['method' => 'QRIS', 'amount' => 20000])->assertSessionHasErrors('amount');
         $this->get('/faq')->assertSee('Rp30.000');
     }

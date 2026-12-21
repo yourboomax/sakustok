@@ -54,6 +54,8 @@ class MemberFlowTest extends TestCase
         $this->get('/beli?layanan=game&brand=Free%20Fire')->assertOk()->assertViewHas('initialBrand', 'Free Fire')->assertSee('70 Diamonds')->assertDontSee('86 Diamonds');
         $this->get('/beli?layanan=pulsa&brand=Free%20Fire')->assertOk()->assertViewHas('initialBrand', '')->assertDontSee('70 Diamonds');
         $this->get('/deposit')->assertOk()->assertSee('Top-up saldo')->assertSee('Virtual Account');
+        $this->post('/deposit', ['method' => 'QRIS', 'amount' => 100000])->assertSessionHasErrors('h2h');
+        $this->activateDeposits();
         $this->post('/deposit', ['method' => 'QRIS', 'amount' => 500])->assertSessionHasErrors('amount');
         $this->post('/deposit', ['method' => 'QRIS', 'amount' => 100000])->assertRedirect('/deposit/riwayat');
         $this->get('/deposit/riwayat')->assertOk()->assertSee('Rp100.000')->assertSee('Dibayar');

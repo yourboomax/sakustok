@@ -30,6 +30,7 @@ class TripayReconcileTest extends TestCase
             'h2h.tripay.key' => 'fake', 'h2h.tripay.private_key' => 'fake-secret',
             'h2h.tripay.merchant' => 'test', 'h2h.tripay.reconcile' => true]);
         TradingMode::guard();
+        $this->activateDeposits();
         $user = User::factory()->create();
         $this->row = Deposit::create(['user_id' => $user->id, 'merchant_ref' => 'DEP1', 'gateway_ref' => 'T1',
             'method' => 'QRIS', 'environment' => 'live', 'status' => 'unpaid', 'amount' => 50000,

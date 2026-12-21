@@ -35,11 +35,21 @@ class DepositService
         }
         $environment = $this->environment();
         $testPayment = $environment === 'mock' && app()->runningUnitTests();
-        $deposit = Deposit::create([
-            'merchant_ref' => 'DEP'.Str::ulid(), 'user_id' => $user->id, 'environment' => $environment,
-            'method' => $input['method'], 'amount' => (int) $input['amount'], 'expired_at' => now()->addHour(),
-            'gateway_ref' => $testPayment ? 'MOCK'.Str::ulid() : null, 'status' => 'unpaid', 'fee' => 0,
-        ]);
+        // Tutup tagihan lewat tenggat lebih dulu, di luar transaksi, agar tetap tersimpan walau
+        // pembuatan tagihan baru ditolak kuota atau gagal.
+        $this->closeExpired($user);
+        // Satu transaksi: kunci member, cek kuota, lalu simpan tagihan.
+        // Pembuatan di gateway berjalan setelah baris tersimpan; kegagalannya menahan tagihan
+        // untuk ditinjau, bukan mengembalikan kuota, karena tagihan di gateway mungkin sudah ada.
+        $deposit = DB::transaction(function () use ($user, $input, $environment, $testPayment) {
+            $this->reserveQuota($user);
+
+            return Deposit::create([
+                'merchant_ref' => 'DEP'.Str::ulid(), 'user_id' => $user->id, 'environment' => $environment,
+                'method' => $input['method'], 'amount' => (int) $input['amount'], 'expired_at' => now()->addHour(),
+                'gateway_ref' => $testPayment ? 'MOCK'.Str::ulid() : null, 'status' => 'unpaid', 'fee' => 0,
+            ]);
+        }, 3);
         if ($testPayment) {
             $this->callback([
                 'reference' => $deposit->gateway_ref, 'merchant_ref' => $deposit->merchant_ref,
@@ -222,6 +232,39 @@ class DepositService
             $this->wallet->creditDeposit($deposit->user_id, $deposit->id, $deposit->amount);
         } else {
             $deposit->update(['status' => strtolower($data['status'])]);
+        }
+    }
+
+    /** Batas tagihan aktif per member; 0 berarti tanpa batas. */
+    public function quota(): int
+    {
+        return max(0, (int) config('h2h.tripay.max_active_invoices'));
+    }
+
+    /** Tutup tagihan member yang sudah lewat tenggat tetapi masih tercatat belum dibayar. */
+    private function closeExpired(User $user): void
+    {
+        Deposit::where('user_id', $user->id)->where('status', 'unpaid')->where('expired_at', '<=', now())
+            ->update(['status' => 'expired']);
+    }
+
+    /**
+     * Pastikan member masih punya kuota tagihan aktif sebelum membuat tagihan baru.
+     * Bila kuota penuh, tolak dengan pesan jelas agar member menyelesaikan atau menunggu
+     * tagihan lama kedaluwarsa. Dipanggil di dalam transaksi create() sehingga baris member
+     * terkunci sampai tagihan baru tersimpan.
+     */
+    private function reserveQuota(User $user): void
+    {
+        $quota = $this->quota();
+        if ($quota === 0) {
+            return;
+        }
+        User::whereKey($user->id)->lockForUpdate()->first();
+        $active = Deposit::where('user_id', $user->id)->where('status', 'unpaid')->where('expired_at', '>', now())->count();
+        if ($active >= $quota) {
+            throw new H2hException('29', 'Kuota tagihan deposit aktif penuh ('.$quota
+                .'). Selesaikan pembayaran tagihan lama lewat riwayat deposit atau tunggu hingga kedaluwarsa.', 429);
         }
     }
 

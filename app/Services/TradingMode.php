@@ -25,14 +25,39 @@ class TradingMode
             && filled(config('h2h.callback_secret'));
     }
 
+    /**
+     * Kesiapan teknis pembayaran deposit (mode, kunci, dan saklar aktivasi admin).
+     * Tidak lagi bergantung pada kesiapan pembelian produk: deposit punya saklar sendiri.
+     */
     public static function depositsEnabled(): bool
+    {
+        return self::depositGatewayReady() && self::depositActivated();
+    }
+
+    /** Syarat mode dan kredensial TriPay saja, tanpa melihat saklar aktivasi. */
+    public static function depositGatewayReady(): bool
     {
         if (self::current() === 'mock') {
             return app()->runningUnitTests();
         }
 
-        return self::ordersEnabled() && config('h2h.tripay.live') === true
+        if (! in_array(self::current(), ['live', 'testing'], true)) {
+            return false;
+        }
+
+        return config('h2h.tripay.live') === true
             && filled(config('h2h.tripay.merchant')) && filled(config('h2h.tripay.key')) && filled(config('h2h.tripay.private_key'));
+    }
+
+    /**
+     * Saklar aktivasi deposit dari admin; bawaan mati bila belum pernah diatur.
+     * Kunci `deposit_test_activation` hanya dipakai skrip uji proses anak agar keadaan
+     * induk yang belum commit bisa ditiru; tidak diisi dari lingkungan produksi.
+     */
+    public static function depositActivated(): bool
+    {
+        return (app()->runningUnitTests() && config('h2h.deposit_test_activation') === true)
+            || DB::table('settings')->where('key', \App\Support\DepositActivation::SETTING)->value('value') === \App\Support\DepositActivation::ON;
     }
 
     public static function guard(): string
