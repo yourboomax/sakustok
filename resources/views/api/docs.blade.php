@@ -59,6 +59,7 @@ curl_setopt_array($curl, [
 echo curl_exec($curl);</code></pre>
             </details>
             @include('api.languages')
+            <p>Setiap produk di <code>GET /products</code> dapat memuat <code>description</code> (deskripsi, maksimal 1.000 karakter), <code>notes</code> (catatan, maksimal 500 karakter) dan <code>process_estimate</code> (estimasi dalam menit, bilangan bulat 1 sampai 65.535). Ketiganya bernilai <code>null</code> jika belum diisi. Tampilkan deskripsi dan catatan sebagai teks polos. Klien lama dapat mengabaikan ketiga kolom ini.</p>
             <p>Gunakan 1–100 huruf Latin, angka, garis bawah atau tanda hubung untuk <code>ref_id</code>. Kirim tujuan dan zona sebagai string sesuai format produk agar nol di depan tetap ada. Isi <code>zone</code> hanya jika <code>needs_zone=true</code>. Parameter opsional <code>max_price</code> membatasi harga beli dalam rupiah.</p>
             @include('api.examples')
         </section>

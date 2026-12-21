@@ -38,6 +38,7 @@ class AdminCatalog
             $before['price'] = $product->price?->price;
             $product->fill([
                 'category_id' => $input['category_id'], 'name' => $input['name'], 'brand' => $input['brand'],
+                ...array_intersect_key($input, array_flip(['description', 'process_estimate', 'notes'])),
                 'needs_zone' => $input['needs_zone'],
                 'input_profile' => array_key_exists('input_profile', $input) ? $input['input_profile'] : $product->input_profile,
                 'zone_profile' => array_key_exists('zone_profile', $input) ? $input['zone_profile'] : $product->zone_profile,
@@ -48,6 +49,27 @@ class AdminCatalog
             AdminAudit::record($admin, 'product.saved', 'product', $product->id, $before, $input);
 
             return $product;
+        }, 3);
+    }
+
+    public function archiveProduct(User $actor, int $id, string $reason): void
+    {
+        DB::transaction(function () use ($actor, $id, $reason) {
+            $product = Product::where('environment', TradingMode::guard())->lockForUpdate()->findOrFail($id);
+            $product->delete();
+            AdminAudit::record($actor, 'product.archived', 'product', $id, ['deleted_at' => null], [
+                'sku' => $product->sku, 'reason' => $reason, 'deleted_at' => $product->deleted_at->toIso8601String(),
+            ]);
+        }, 3);
+    }
+
+    public function restoreProduct(User $actor, int $id): void
+    {
+        DB::transaction(function () use ($actor, $id) {
+            $product = Product::onlyTrashed()->where('environment', TradingMode::guard())->lockForUpdate()->findOrFail($id);
+            $before = ['sku' => $product->sku, 'deleted_at' => $product->deleted_at->toIso8601String()];
+            $product->restore();
+            AdminAudit::record($actor, 'product.restored', 'product', $id, $before, ['deleted_at' => null]);
         }, 3);
     }
 

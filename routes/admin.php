@@ -53,6 +53,8 @@ Route::prefix('admin')->name('admin.')->controller(AdminController::class)
             // Didaftarkan sebelum /produk/{product?} agar "massal" tidak terbaca sebagai ID produk.
             Route::post('/produk/massal/pratinjau', 'previewBulkProducts')->middleware('throttle:30,1,admin-actions')->name('products.bulk.preview');
             Route::post('/produk/massal', 'applyBulkProducts')->middleware('throttle:5,1,admin-sensitive')->name('products.bulk.apply');
+            Route::post('/produk/{id}/arsip', 'archiveProduct')->whereNumber('id')->middleware('throttle:5,1,admin-sensitive')->name('products.archive');
+            Route::post('/produk/{id}/pulihkan', 'restoreProduct')->whereNumber('id')->middleware('throttle:5,1,admin-sensitive')->name('products.restore');
             Route::post('/produk/{product?}', 'saveProduct')->name('products.save');
             Route::post('/produk/{product}/seller/restore', 'restoreSeller')->middleware('throttle:5,1,admin-sensitive')->name('sellers.restore');
             Route::post('/produk/{product}/seller/{seller?}', 'saveSeller')->name('sellers.save');

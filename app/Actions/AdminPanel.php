@@ -129,7 +129,8 @@ class AdminPanel
         return Product::with(['category', 'price', 'sellers'])->where('environment', TradingMode::current())
             ->when($filters['q'] ?? null, fn ($query, $q) => $query->where(fn ($query) => $query
                 ->where('sku', 'like', "%$q%")->orWhere('name', 'like', "%$q%")->orWhere('brand', 'like', "%$q%")))
-            ->when($filters['status'] ?? null, fn ($query, $status) => $query->where('status', $status))
+            ->when($filters['status'] ?? null, fn ($query, $status) => $status === 'archived'
+                ? $query->onlyTrashed() : $query->where('status', $status))
             ->when($filters['category'] ?? null, fn ($query, $category) => $query->where('category_id', (int) $category));
     }
 

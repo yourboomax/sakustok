@@ -10,6 +10,7 @@
                     <h2 class="text-lg font-bold">{{ $order->product?->name ?? $order->sku }}</h2>
                     <span data-status aria-live="polite"><x-member-status :value="$order->status" /></span>
                 </div>
+                <x-product-info :product="$order->product" />
                 <dl class="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
                     @foreach ([
                         'Tanggal' => $order->created_at->timezone('Asia/Jakarta')->format('d/m/Y H:i:s').' WIB',

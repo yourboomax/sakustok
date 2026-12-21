@@ -135,13 +135,13 @@ class MemberPanel
 
     public function history(User $user, array $filters): LengthAwarePaginator
     {
-        return $this->filteredOrders($user, $filters)->with('product:id,name,brand')->latest('id')->paginate(20)->withQueryString();
+        return $this->filteredOrders($user, $filters)->with('product:id,name,brand,deleted_at')->latest('id')->paginate(20)->withQueryString();
     }
 
     public function orderDetail(User $user, int $id): ?Transaction
     {
         // Ownership lewat relasi user: ID pesanan milik orang lain selalu 404.
-        return $this->orders($user)->with(['product:id,name,brand', 'attempts' => fn ($query) => $query->oldest('id')])->find($id);
+        return $this->orders($user)->with(['product:id,name,brand,description,process_estimate,notes', 'attempts' => fn ($query) => $query->oldest('id')])->find($id);
     }
 
     /** Status terbaru untuk polling JSON halaman riwayat; hanya milik user sendiri. */

@@ -31,7 +31,7 @@ class CatalogService
     /** Ringkasan layanan per kategori: [kategori => [[brand, jumlah produk], ...]]. */
     public function brands(string $mode): array
     {
-        return DB::table('products as p')->join('categories as c', 'c.id', '=', 'p.category_id')
+        return DB::table('products as p')->whereNull('p.deleted_at')->join('categories as c', 'c.id', '=', 'p.category_id')
             ->where('p.environment', $this->environment($mode))->whereNotNull('p.brand')
             ->groupBy('c.type', 'p.brand')->orderBy('c.type')->orderBy('p.brand')
             ->get(['c.type', 'p.brand', DB::raw('COUNT(*) AS total')])
@@ -56,11 +56,11 @@ class CatalogService
         $supplier = $mode === 'sandbox' ? "s.supplier = 'sandbox'" : "s.supplier <> 'sandbox'";
         $covered = "EXISTS (SELECT 1 FROM supplier_products s WHERE s.product_id = p.id AND $supplier AND s.is_active = ? AND s.is_blocked = ?"
             .' AND s.cost > 0 AND s.cost <= pp.price - CASE WHEN pp.min_margin > 0 THEN pp.min_margin ELSE 0 END)';
-        $query = DB::table('products as p')
+        $query = DB::table('products as p')->whereNull('p.deleted_at')
             ->leftJoin('categories as c', 'c.id', '=', 'p.category_id')
             ->leftJoin('product_prices as pp', fn ($join) => $join->on('pp.product_id', '=', 'p.id')->where('pp.tier', 'public'))
             ->where('p.environment', $this->environment($mode))
-            ->select('p.sku', 'p.name', 'p.brand', 'p.needs_zone', 'p.status', 'c.type as category', 'pp.price')
+            ->select('p.sku', 'p.name', 'p.description', 'p.process_estimate', 'p.notes', 'p.brand', 'p.needs_zone', 'p.status', 'c.type as category', 'pp.price')
             ->selectRaw($covered.' AS covered', [true, false])
             ->when($filters['category'] ?? null, fn ($query, $type) => $query->where('c.type', $type))
             ->when($filters['brand'] ?? null, fn ($query, $brand) => $query->where('p.brand', $brand))
@@ -90,6 +90,8 @@ class CatalogService
         return [
             ...(property_exists($row, 'favorite_id') ? ['favorite' => $row->favorite_id !== null] : []),
             'sku' => $row->sku, 'name' => $row->name, 'brand' => $row->brand, 'needs_zone' => (bool) $row->needs_zone,
+            'description' => $row->description, 'notes' => $row->notes,
+            'process_estimate' => $row->process_estimate === null ? null : (int) $row->process_estimate,
             'category' => $row->category, 'price' => (int) ($row->price ?? 0), 'status' => $available ? 'active' : 'inactive',
         ];
     }
