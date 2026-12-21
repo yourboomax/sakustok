@@ -48,16 +48,17 @@ trap 'rm -rf "$work"' EXIT
 if find public/build ! -type f ! -type d | grep -q .; then
     fail "public/build memuat symlink atau berkas khusus"
 fi
+[ -s public/build/manifest.json ] || fail "manifest Vite tidak ada atau kosong; jalankan npm run build dulu"
 (cd public/build && find . -type f -print0 | LC_ALL=C sort -z) > "$work/build-files.z"
 [ -s "$work/build-files.z" ] || fail "public/build kosong"
 mapfile -d '' build_files < "$work/build-files.z"
 
-tar --format=gnu --mtime="@$epoch" --owner=0 --group=0 --numeric-owner --no-recursion --mode=0644 \
-    --transform='s|^\./|public/build/|' -C public/build -cf "$work/build.tar" "${build_files[@]}"
-
-# Arsip rilis = git archive commit ini + public/build dari build yang sedang dipakai.
+# --append menulis sebelum penanda akhir git archive. Menempelkan dua tar mentah
+# membuat pembaca standar berhenti sebelum mencapai manifest dan aset Vite.
 git archive --format=tar "$sha" > "$work/$sha.tar"
-cat "$work/build.tar" >> "$work/$sha.tar"
+tar --append --file="$work/$sha.tar" --format=gnu --mtime="@$epoch" \
+    --owner=0 --group=0 --numeric-owner --no-recursion --mode=0644 \
+    --transform='s|^\./|public/build/|' -C public/build "${build_files[@]}"
 
 # Paket luar: dua berkas, urutan tetap, owner 0/0, mtime tetap.
 printf '%s  %s.tar\n' "$(sha256sum "$work/$sha.tar" | cut -d' ' -f1)" "$sha" > "$work/SHA256SUMS"
