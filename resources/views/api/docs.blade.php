@@ -18,6 +18,7 @@
             <p class="text-sm font-bold uppercase tracking-widest text-teal-200">Developer / Versi 1</p>
             <h1 class="mb-4 mt-2 text-3xl font-bold">Dokumentasi API H2H</h1>
             <code class="break-all text-sm">{{ url('/api/v1') }}</code>
+            <a class="mt-4 block font-bold text-teal-200 underline" href="{{ route('docs.openapi') }}">Unduh OpenAPI 3.0 (YAML)</a>
         </header>
         <section class="space-y-3">
             <h2 class="text-xl font-bold">1. Mulai dari sandbox</h2>
@@ -31,8 +32,12 @@
                     <div class="flex flex-wrap justify-between gap-2 py-3 text-sm"><code class="font-bold text-indigo-800">{{ $path }}</code><span>{{ $description }}</span></div>
                 @endforeach
             </div>
-            <p>Contoh PHP untuk sandbox. Isi variabel dari penyimpanan rahasia di server Anda. Ganti referensi hanya untuk pesanan baru.</p>
-            <pre class="overflow-x-auto rounded-2xl bg-slate-900 p-5 text-sm leading-6 text-teal-100"><code>$time = (string) time();
+            <p>Batas per menit adalah 120 permintaan per kunci dan 300 per IP. Contoh di bawah memakai variabel lingkungan server <code>SAKUSTOK_API_KEY</code> dan <code>SAKUSTOK_SECRET</code> khusus sandbox. Ganti referensi hanya untuk pesanan baru.</p>
+            <details class="rounded-xl border bg-white p-4" open>
+            <summary class="cursor-pointer font-bold">PHP dengan cURL</summary>
+            <pre class="mt-3 overflow-x-auto rounded-xl bg-slate-900 p-4 text-sm leading-6 text-teal-100"><code>$apiKey = getenv('SAKUSTOK_API_KEY');
+$secret = getenv('SAKUSTOK_SECRET');
+$time = (string) time();
 $body = json_encode([
     'ref_id' => 'ORDER-001',
     'sku' => 'TEST-SUCCESS',
@@ -51,16 +56,20 @@ curl_setopt_array($curl, [
         'X-Signature: '.$sign,
     ],
 ]);
-$response = curl_exec($curl);</code></pre>
-            <p>Untuk produk dengan <code>needs_zone</code>, tambahkan <code>zone</code>. Kirim tujuan dan zona sebagai string digit agar nol di depan tetap ada. Parameter opsional <code>max_price</code> membatasi harga beli dalam rupiah.</p>
+echo curl_exec($curl);</code></pre>
+            </details>
+            @include('api.languages')
+            <p>Gunakan 1–100 huruf Latin, angka, garis bawah atau tanda hubung untuk <code>ref_id</code>. Kirim tujuan dan zona sebagai string sesuai format produk agar nol di depan tetap ada. Isi <code>zone</code> hanya jika <code>needs_zone=true</code>. Parameter opsional <code>max_price</code> membatasi harga beli dalam rupiah.</p>
+            @include('api.examples')
         </section>
         <section class="space-y-3">
             <h2 class="text-xl font-bold">3. Cocokkan status dan webhook</h2>
             <p><code>pending</code> berarti pesanan diterima, bukan sukses. Tunggu <code>success</code> atau <code>failed</code>. Pesanan produksi yang gagal mendapat refund otomatis. Bila koneksi terputus, periksa status dengan referensi yang sama. Referensi unik per akun, termasuk lintas mode.</p>
             <p>Di sandbox gunakan <code>TEST-SUCCESS</code>, <code>TEST-FAILED</code>, <code>TEST-PENDING</code>, atau <code>TEST-TIMEOUT</code>. Saldo sandbox bersifat tetap dan tidak mengurangi saldo member.</p>
-            <p>Webhook final dikirim melalui POST dengan event <code>transaction.updated</code> di <code>X-SakuStok-Event</code>. Verifikasi <code>X-SakuStok-Signature</code> memakai HMAC-SHA256 atas body mentah dengan secret mode yang sesuai. Pengiriman dicoba hingga delapan kali.</p>
+            <p>Pengulangan dengan <code>ref_id</code>, mode, SKU, tujuan dan zona yang sama mengembalikan pesanan awal tanpa debit baru. Cek status dengan kunci mode yang sama. Sandbox tidak mengirim webhook keluar.</p>
+            <p>Di produksi, atur URL HTTPS publik untuk menerima POST saat status final. Periksa <code>X-SakuStok-Event</code> bernilai <code>transaction.updated</code>. Bandingkan <code>X-SakuStok-Signature</code> dengan HMAC-SHA256 heksadesimal atas body mentah memakai secret produksi secara waktu konstan. Tanpa balasan 2xx, jeda percobaan ulang adalah 1, 5, 15, 60, 360, 360, 360 menit (maksimal delapan percobaan).</p>
             <p>Header <code>X-SakuStok-Event-Id</code> tetap sama pada setiap percobaan untuk satu event. Header ini di luar tanda tangan. Setelah verifikasi, simpan <code>data.trx_id</code> per akun dan mode dengan batasan unik dalam transaksi yang sama dengan perubahan bisnis. Abaikan duplikat yang sudah diproses dan balas HTTP 2xx, termasuk saat header baru belum tersedia.</p>
-            <p class="rounded-xl bg-indigo-50 p-4 text-sm">Kode 00: diterima atau berhasil. 10–13: akses ditolak. 20: saldo kurang. 21–23: produk atau tujuan bermasalah. 24: konflik referensi. 25: tidak ditemukan. 29: terlalu banyak permintaan. 30: transaksi gagal. 99: periksa kembali status.</p>
+            @include('api.codes')
         </section>
         <section id="sinkron-katalog" class="scroll-mt-6 space-y-4 rounded-2xl border border-indigo-100 bg-white p-6">
             <h2 class="text-xl font-bold">4. Sinkron katalog ke website toko</h2>

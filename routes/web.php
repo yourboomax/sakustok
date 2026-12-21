@@ -15,6 +15,9 @@ Route::get('/', HomeController::class)->name('home');
 Route::get('/sitemap.xml', SitemapController::class)->name('sitemap');
 
 Route::view('/docs', 'api.docs')->name('docs');
+Route::get('/docs/openapi.yaml', fn () => response()->download(
+    base_path('docs/openapi.yaml'), 'openapi.yaml', ['Content-Type' => 'application/yaml']
+))->name('docs.openapi');
 Route::get('/katalog', [PublicCatalogController::class, 'index'])->name('catalog.index');
 Route::get('/katalog/{category}', [PublicCatalogController::class, 'category'])
     ->where('category', '[a-z0-9-]{1,40}')->name('catalog.category');
