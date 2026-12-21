@@ -91,6 +91,16 @@ class AdminWebhookHistoryTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_earlier_acceptance_protects_against_later_stale_failures_including_legacy_rows(): void
+    {
+        $this->actingAs($this->admin)->get($this->url)->assertSee('Belum ada percobaan webhook.');
+        $this->attempt(1, ['http_status' => 204]);
+        $this->attempt(2, ['http_status' => 502]);
+        $this->get($this->url.'?retry_only=1')->assertDontSee('HTTP 502')->assertSee('Tidak ada kegagalan yang sesuai filter.');
+        DB::table('webhook_deliveries')->where('attempt', 1)->update(['http_status' => 503]);
+        $this->get($this->url.'?retry_only=1')->assertSee('HTTP 502')->assertDontSee('HTTP 503');
+    }
+
     #[TestWith([['delivered_at' => '2026-12-18 18:00:00']])]
     #[TestWith([['http_status' => 202]])]
     #[TestWith([['next_retry_at' => '2026-12-19 18:00:00']])]
