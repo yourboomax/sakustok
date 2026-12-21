@@ -6,9 +6,11 @@ use App\Models\Product;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Services\CredentialService;
+use App\Services\TransactionProcessor;
 use App\Services\WalletService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Queue;
 use Tests\TestCase;
 
 class ProductArchiveTest extends TestCase
@@ -83,6 +85,23 @@ class ProductArchiveTest extends TestCase
         $this->assertSame(19500, $this->product->price()->sole()->price);
         $this->actingAs($this->member)->post('/order', $new)->assertRedirect('/riwayat');
         $this->assertSame(11000, $wallet->amount($this->member->id));
+    }
+
+    public function test_paid_pending_order_can_finish_after_archive(): void
+    {
+        Queue::fake();
+        $wallet = app(WalletService::class);
+        $wallet->creditDeposit($this->member->id, 1, 50000);
+        $this->actingAs($this->member)->post('/order', [
+            'sku' => 'ML86', 'ref_id' => 'WAITING', 'destination' => '0012345', 'zone' => '1001', 'max_price' => 19500,
+        ])->assertRedirect('/riwayat');
+        $order = Transaction::sole();
+        $this->assertSame('pending', $order->status);
+        $this->actingAs($this->admin)->post($this->url.'/arsip', ['reason' => 'Uji'])->assertSessionHas('notice');
+        app(TransactionProcessor::class)->process($order->id);
+        $this->assertSame('success', $order->refresh()->status);
+        $this->assertSame(30500, $wallet->amount($this->member->id));
+        $this->assertDatabaseCount('balance_mutations', 2);
     }
 
     public function test_archived_items_disappear_from_catalogs_and_api(): void
