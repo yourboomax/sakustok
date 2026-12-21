@@ -182,6 +182,21 @@ class AdminController
         return redirect()->route('admin.products.show', $product)->with('notice', 'Produk dan harga disimpan.');
     }
 
+    public function archiveProduct(Request $request, AdminCatalog $catalog, int $id): RedirectResponse
+    {
+        $input = $request->validate(['reason' => ['required', 'string', 'max:500']]);
+        $catalog->archiveProduct($request->user(), $id, $input['reason']);
+
+        return redirect()->route('admin.products.index', ['status' => 'archived'])->with('notice', 'Produk diarsipkan.');
+    }
+
+    public function restoreProduct(Request $request, AdminCatalog $catalog, int $id): RedirectResponse
+    {
+        $catalog->restoreProduct($request->user(), $id);
+
+        return redirect()->route('admin.products.show', $id)->with('notice', 'Produk dipulihkan.');
+    }
+
     public function bulkProducts(MemberIndexRequest $request): View
     {
         return view('admin.products-bulk', $this->panel->bulkProducts($request->validated()) + ['preview' => null, 'input' => []]);

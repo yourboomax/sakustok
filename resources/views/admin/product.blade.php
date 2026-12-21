@@ -40,5 +40,13 @@
             <details class="border-t py-4"><summary class="cursor-pointer font-bold text-indigo-800">Tambah seller</summary><x-admin.seller :product="$product" /></details>
         </x-admin.card>
         <x-admin.card><x-admin.seller-logs :product="$product" :logs="$sellerLogs" /></x-admin.card>
+        <x-admin.card title="Arsip produk">
+            <p class="text-sm text-slate-600">Produk hilang dari katalog dan tidak bisa dibeli. Riwayat, harga, dan seller tetap tersimpan.</p>
+            <form method="POST" action="{{ route('admin.products.archive', $product) }}" class="space-y-3">
+                @csrf
+                <x-admin.field name="reason" label="Alasan pengarsipan" maxlength="500" :value="old('reason')" />
+                <button class="min-h-11 rounded-xl bg-rose-700 px-4 text-sm font-bold text-white">Arsipkan produk</button>
+            </form>
+        </x-admin.card>
     @endif
 </x-admin.layout>
