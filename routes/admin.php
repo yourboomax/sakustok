@@ -39,7 +39,8 @@ Route::prefix('admin')->name('admin.')->controller(AdminController::class)
         Route::get('/rekonsiliasi', 'reconciliation')->name('reconciliation');
         Route::get('/pengumuman', 'announcements')->name('announcements.index');
     Route::post('/pengumuman/{announcement?}', 'saveAnnouncement')->whereNumber('announcement')->middleware('throttle:5,1,admin-sensitive')->name('announcements.save');
-    Route::get('/pengaturan', 'settings')->name('settings');
+        Route::get('/pengaturan', 'settings')->name('settings');
+        Route::get('/pengaturan/retensi-log', 'logRetention')->name('retention');
         Route::get('/company', 'inbox')->name('inbox');
         Route::get('/audit', 'audit')->name('audit');
 
@@ -58,6 +59,7 @@ Route::prefix('admin')->name('admin.')->controller(AdminController::class)
             Route::post('/kategori/{category?}', 'saveCategory')->name('categories.save');
             Route::post('/rekonsiliasi', 'report')->name('report');
             Route::post('/pengaturan', 'configure')->middleware('throttle:5,1,admin-sensitive')->name('configure');
+            Route::post('/pengaturan/retensi-log', 'updateLogRetention')->middleware('throttle:5,1,admin-sensitive')->name('retention.update');
             Route::post('/company', 'company')->name('company');
             Route::post('/company/{action}/{id}', 'moderate')->whereNumber('id')
                 ->whereIn('action', ['publish', 'hide', 'unsubscribe', 'handled'])->name('moderate');

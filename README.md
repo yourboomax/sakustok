@@ -92,6 +92,21 @@ Buka `/admin/monitoring` untuk status antrean database, galat API, webhook, kasu
 - `/admin/monitoring/anti-fraud` menjelaskan 11 aturan (termasuk bot formulir) beserta ambang dan jendela waktu. Periksa bukti dan catat keputusan. Pemindaian tidak memblokir akun, mengirim transaksi, atau mentransfer dana. Sinyal dari IP bersama atau pelanggan yang memesan berkali-kali dapat merupakan aktivitas sah. Kasus yang ditutup dapat dibuka kembali jika ada bukti baru.
 - Aturan selisih saldo menjumlahkan ledger per akun dan pemeriksaan refund mencocokkan pembelian gagal dengan mutasi refund. Pantau durasi pemindaian pada ukuran data produksi. Tetapkan kebijakan retensi dan akses log sebelum rilis. Belum ada notifikasi eksternal otomatis.
 
+## Retensi log operasional
+
+Scheduler menjalankan `h2h:prune-logs` setiap hari pukul 02.30 WIB dengan `withoutOverlapping`. Admin dapat mengubah masa simpan di **Pengaturan → Retensi log** dengan alasan dan kata sandi. Nilai sebelum dan sesudah perubahan masuk ke log audit.
+
+Secara bawaan, log API dan webhook terkirim disimpan 90 hari, peristiwa keamanan dan sinkronisasi katalog 180 hari, serta pekerjaan gagal 30 hari. Usia dihitung dari `created_at`, kecuali webhook dari `delivered_at` dan pekerjaan gagal dari `failed_at`. Hanya baris yang melewati batas yang dihapus, maksimal 1.000 per batch. Log audit, mutasi saldo, webhook belum terkirim atau masih diproses, serta sinkronisasi yang masih dirujuk penawaran katalog tetap disimpan.
+
+Selama transaksi masih memiliki percobaan webhook tertunda, bukti pengiriman sukses untuk transaksi tersebut tetap disimpan agar webhook tidak dikirim dua kali. Periksa jumlah calon penghapusan tanpa mengubah data dengan perintah berikut.
+
+```bash
+/Applications/XAMPP/xamppfiles/bin/php artisan h2h:prune-logs --dry-run
+/Applications/XAMPP/xamppfiles/bin/php artisan h2h:prune-logs --dry-run --api-logs=120 --security-events=180 --catalog-syncs=180 --webhook-deliveries=90 --failed-jobs=30
+```
+
+Setiap opsi hari berlaku sekali, minimal 7 hari. Tabel tanpa opsi tetap mengikuti pengaturan tersimpan. Tanpa `--dry-run`, penghapusan permanen berlaku untuk **semua** tabel yang memenuhi syarat.
+
 ## Sinkronisasi web client
 
 Di `/integrasi` tersedia CSV harga member dan skrip CLI PHP 8.2 untuk membuat katalog JSON privat di server toko. Panduan di `/docs#sinkron-katalog` menjelaskan variabel lingkungan, mode, markup rupiah, dan cron. Skrip hanya memanggil `GET /api/v1/products` dengan HMAC milik member. `ETag` mendukung pembaruan kondisional. Jangan sajikan file katalog lengkap langsung dari direktori web.
