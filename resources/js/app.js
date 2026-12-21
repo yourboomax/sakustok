@@ -48,42 +48,77 @@ Alpine.data('submitState', () => ({
     },
 }));
 
-// Polling ringan halaman riwayat: berhenti sendiri saat tidak ada pesanan pending lagi.
 Alpine.data('orderStatus', () => ({
     timer: null,
+    busy: false,
+    init() {
+        this.onVisibility = () => {
+            clearTimeout(this.timer);
+            if (!document.hidden) this.poll();
+        };
+        document.addEventListener('visibilitychange', this.onVisibility);
+        this.poll();
+    },
+    destroy() {
+        clearTimeout(this.timer);
+        document.removeEventListener('visibilitychange', this.onVisibility);
+    },
     async poll() {
-        const rows = [...this.$el.querySelectorAll('[data-order]')];
+        if (document.hidden || this.busy) return;
+        const root = this.$el;
+        const rows = [...root.querySelectorAll('[data-order]')];
         if (!rows.length) return;
+        this.busy = true;
+        const notice = root.querySelector('[data-polling]');
         try {
-            const response = await fetch(`${window.location.origin}/riwayat/status?ids=${rows.map((row) => row.dataset.order).join(',')}`, {
+            const url = new URL(root.dataset.url);
+            url.searchParams.set('ids', rows.map(row => row.dataset.order).join(','));
+            const response = await fetch(url, {
                 headers: { Accept: 'application/json' },
-                credentials: 'same-origin',
+                cache: 'no-store',
+                signal: AbortSignal.timeout(12000),
             });
-            if (!response.ok) return;
-            const { orders } = await response.json();
-            let pending = false;
-            for (const order of orders) {
-                const row = rows.find((item) => item.dataset.order === String(order.id));
-                if (!row) continue;
-                const cell = row.querySelector('[data-status]');
-                if (order.status === 'pending') {
-                    pending = true;
-                    continue;
-                }
-                if (cell) cell.textContent = order.label;
-                delete row.dataset.order;
-                const serial = row.querySelector('[data-serial]');
-                serial.textContent = order.sn ? `SN: ${order.sn}` : '';
-                serial.hidden = !order.sn;
-                const repeat = row.querySelector('[data-repeat]');
-                if (order.status === 'success') repeat.hidden = false;
-                else repeat.remove();
+            if ([401, 403, 404].includes(response.status)) {
+                if (notice) notice.hidden = true;
+                this.destroy();
+                return;
             }
-            if (!pending) return;
+            if (response.ok) {
+                const { orders } = await response.json();
+                for (const order of orders) {
+                    const row = rows.find(item => item.dataset.order === String(order.id));
+                    if (row) this.updateRow(row, order);
+                }
+                if (notice) notice.hidden = !root.querySelector('[data-order]');
+            }
         } catch {
-            // Jaringan sesaat: coba lagi pada jadwal berikutnya.
+            // Coba lagi setelah gangguan jaringan.
+        } finally {
+            this.busy = false;
         }
-        this.timer = setTimeout(() => this.poll(), 15000);
+        if (!document.hidden && root.isConnected && root.querySelector('[data-order]')) {
+            this.timer = setTimeout(() => this.poll(), 15000);
+        }
+    },
+    updateRow(row, order) {
+        const message = row.querySelector('[data-message]');
+        if (message) {
+            message.textContent = order.message ?? '';
+            message.hidden = !order.message;
+            row.querySelector('[data-review]').hidden = !order.needs_review;
+            row.querySelector('[data-sn]').textContent = order.sn ?? 'Belum tersedia';
+            row.querySelector('[data-finalized]').textContent = order.finalized_at ?? 'Belum final';
+        }
+        if (order.status === 'pending') return;
+        delete row.dataset.order;
+        row.querySelector('[data-status]').textContent = order.label;
+        const serial = row.querySelector('[data-serial]');
+        if (serial) {
+            serial.textContent = order.sn ? `SN: ${order.sn}` : '';
+            serial.hidden = !order.sn;
+        }
+        const repeat = row.querySelector('[data-repeat]');
+        if (repeat) repeat.hidden = order.status !== 'success';
     },
 }));
 
