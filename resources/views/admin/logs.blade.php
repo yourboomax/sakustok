@@ -1,23 +1,34 @@
 <x-admin.layout title="Log aktivitas">
     <x-admin.monitor-nav />
+    @if ($scope)
+        <x-admin.card>
+            <a href="{{ route('admin.monitor.alerts.show', $scope->alert->id) }}" class="inline-block font-bold text-indigo-800 hover:underline">Kasus anti-fraud #{{ $scope->alert->id }}</a>
+            <x-admin.fraud-context :scope="$scope" />
+            <p class="text-sm text-slate-600">Filter kasus terkunci. Pilih Atur ulang untuk melihat seluruh log sumber ini.</p>
+        </x-admin.card>
+    @endif
     <x-admin.card title="Sumber log">
         <nav aria-label="Sumber log" class="flex flex-wrap gap-2">
             @foreach ($sources as $key => $label)
                 <a href="{{ route('admin.monitor.logs', ['source' => $key]) }}" @class(['rounded-xl border px-3 py-3 text-sm font-semibold', 'border-indigo-700 bg-indigo-50 text-indigo-900' => $source === $key, 'border-slate-200 hover:border-indigo-400' => $source !== $key])>{{ $label }}</a>
             @endforeach
         </nav>
-        <form class="grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-3" method="GET">
+        <form class="grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-3 [&_input[readonly]]:bg-slate-100" method="GET">
             <input type="hidden" name="source" value="{{ $source }}">
+            @if ($scope)
+                <input type="hidden" name="case" value="{{ $scope->alert->id }}">
+                <input type="hidden" name="subject_id" value="{{ $scope->alert->subject_id }}">
+            @endif
             <div class="flex flex-wrap gap-4 text-sm sm:col-span-2 xl:col-span-3">
                 <label class="flex items-center gap-2"><input type="checkbox" name="recent" value="1" @checked(request()->boolean('recent'))>24 jam terakhir</label>
                 @if (in_array($source, ['api', 'webhooks']))<label class="flex items-center gap-2"><input type="checkbox" name="errors" value="1" @checked(request()->boolean('errors'))>Hanya galat</label>@endif
             </div>
-            <x-admin.field type="date" name="from" label="Mulai (WIB)" :value="request('from')" :required="false" />
-            <x-admin.field type="date" name="until" label="Sampai (WIB)" :value="request('until')" :required="false" />
-            <x-admin.field type="number" name="id" label="ID catatan" :value="request('id')" min="1" :required="false" />
-            @if ($ip)<x-admin.field name="ip" label="Alamat IP" :value="request('ip')" :required="false" />@endif
-            @if ($user)<x-admin.field type="number" name="user_id" label="ID akun" :value="request('user_id')" min="1" :required="false" />@endif
-            @if ($http)<x-admin.field type="number" name="http" label="Kode HTTP" :value="request('http')" min="100" max="599" :required="false" />@endif
+            <x-admin.field type="date" name="from" label="Mulai (WIB)" :value="$filters['from'] ?? null" :readonly="isset($fixed['from'])" :required="false" />
+            <x-admin.field type="date" name="until" label="Sampai (WIB)" :value="$filters['until'] ?? null" :readonly="isset($fixed['until'])" :required="false" />
+            <x-admin.field type="number" name="id" label="ID catatan" :value="$filters['id'] ?? null" :readonly="isset($fixed['id'])" min="1" :required="false" />
+            @if ($ip)<x-admin.field name="ip" label="Alamat IP" :value="$filters['ip'] ?? null" :readonly="isset($fixed['ip'])" :required="false" />@endif
+            @if ($user)<x-admin.field type="number" name="user_id" label="ID akun" :value="$filters['user_id'] ?? null" :readonly="isset($fixed['user_id'])" min="1" :required="false" />@endif
+            @if ($http)<x-admin.field type="number" name="http" label="Kode HTTP" :value="$filters['http'] ?? null" :readonly="isset($fixed['http'])" min="100" max="599" :required="false" />@endif
             <div class="flex items-center gap-3"><x-admin.button>Terapkan</x-admin.button><a class="py-3 text-sm font-bold text-indigo-800" href="{{ route('admin.monitor.logs', ['source' => $source]) }}">Atur ulang</a></div>
         </form>
     </x-admin.card>
