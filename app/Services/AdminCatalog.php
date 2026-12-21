@@ -52,6 +52,27 @@ class AdminCatalog
         }, 3);
     }
 
+    public function archiveProduct(User $actor, int $id, string $reason): void
+    {
+        DB::transaction(function () use ($actor, $id, $reason) {
+            $product = Product::where('environment', TradingMode::guard())->lockForUpdate()->findOrFail($id);
+            $product->delete();
+            AdminAudit::record($actor, 'product.archived', 'product', $id, ['deleted_at' => null], [
+                'sku' => $product->sku, 'reason' => $reason, 'deleted_at' => $product->deleted_at->toIso8601String(),
+            ]);
+        }, 3);
+    }
+
+    public function restoreProduct(User $actor, int $id): void
+    {
+        DB::transaction(function () use ($actor, $id) {
+            $product = Product::onlyTrashed()->where('environment', TradingMode::guard())->lockForUpdate()->findOrFail($id);
+            $before = ['sku' => $product->sku, 'deleted_at' => $product->deleted_at->toIso8601String()];
+            $product->restore();
+            AdminAudit::record($actor, 'product.restored', 'product', $id, $before, ['deleted_at' => null]);
+        }, 3);
+    }
+
     private function priorities(Product $product): array
     {
         return $product->sellers()->orderBy('id')->lockForUpdate()->pluck('priority', 'id')

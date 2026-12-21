@@ -59,6 +59,10 @@ class TransactionService
         }
         try {
             return DB::transaction(function () use ($product, $seller, $order, $channel, $price, $maxCost) {
+                // Serialisasi dengan arsip admin tanpa menghalangi pembelian lain pada SKU yang sama.
+                if (! $product->newQuery()->whereKey($product->id)->sharedLock()->first(['id'])) {
+                    throw new H2hException('21', 'Produk tidak ditemukan.', 404);
+                }
                 $transaction = Transaction::create([
                     ...$order, 'trx_id' => 'SKS'.Str::ulid(), 'product_id' => $product->id,
                     'environment' => $product->environment, 'channel' => $channel, 'price' => $price,

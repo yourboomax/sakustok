@@ -18,7 +18,7 @@ class SupplierCatalog
             ->leftJoin('products as p', 'p.id', '=', 's.product_id')
             ->leftJoin('product_prices as price', fn ($join) => $join->on('price.product_id', '=', 'p.id')->where('price.tier', 'public'))
             ->where('o.source', CatalogSyncService::source())->where('o.environment', TradingMode::current())
-            ->select('o.*', 'p.id as product_id', 'p.sku', 'p.locked', 's.is_blocked', 'price.price as selling_price', 'price.min_margin');
+            ->select('o.*', 'p.id as product_id', 'p.deleted_at as archived_at', 'p.sku', 'p.locked', 's.is_blocked', 'price.price as selling_price', 'price.min_margin');
     }
 
     public function index(array $filters): array

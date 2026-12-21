@@ -45,7 +45,7 @@ class ImportAllCatalogOffers
         $source = CatalogSyncService::source();
         $stats = ['created' => 0, 'curated' => 0, 'pending_curation' => 0, 'skipped' => 0];
         // Preload sekali agar pembuatan SKU unik dan resolusi kategori bebas N+1 query.
-        $this->usedSkus = array_fill_keys(Product::query()->pluck('sku')->all(), true);
+        $this->usedSkus = array_fill_keys(Product::withTrashed()->pluck('sku')->all(), true);
         $this->categoryCache = Category::query()->get()->keyBy('slug')->all();
 
         DB::table('catalog_offers as o')->where('o.source', $source)->where('o.environment', $mode)
