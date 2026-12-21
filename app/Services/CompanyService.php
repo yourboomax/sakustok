@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\User;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
@@ -53,6 +54,13 @@ class CompanyService
         $match = $category['brands']->first(fn ($row) => mb_strtolower($row->brand) === $wanted);
 
         return $match === null ? null : [...$category, 'brand' => $match->brand, 'total' => (int) $match->total];
+    }
+
+    public function brandProducts(string $category, string $brand): LengthAwarePaginator
+    {
+        return $this->sellable()->where('c.slug', $category)->where('p.brand', $brand)
+            ->orderBy('p.name')->orderBy('p.id')
+            ->paginate(24, ['p.name', 'p.description', 'p.process_estimate', 'p.notes']);
     }
 
     /** @return array<string, array{name: string, type: string, total: int}> */
