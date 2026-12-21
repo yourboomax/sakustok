@@ -4,38 +4,36 @@
             <a href="{{ route('orders.history') }}" class="inline-flex min-h-11 items-center rounded-xl bg-white px-4 text-sm font-semibold text-indigo-800 ring-1 ring-indigo-100 hover:bg-indigo-50">Kembali ke riwayat</a>
         </x-slot:actions>
 
-        <section class="member-card space-y-4">
-            <div class="flex flex-wrap items-center justify-between gap-3">
-                <h2 class="text-lg font-bold">{{ $order->product?->name ?? $order->sku }}</h2>
-                <x-member-status :value="$order->status" />
+        <section class="member-card space-y-4" @if ($order->status === 'pending') x-data="orderStatus" data-url="{{ route('orders.status') }}" @endif>
+            <div class="space-y-4" @if ($order->status === 'pending') data-order="{{ $order->id }}" @endif>
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                    <h2 class="text-lg font-bold">{{ $order->product?->name ?? $order->sku }}</h2>
+                    <span data-status aria-live="polite"><x-member-status :value="$order->status" /></span>
+                </div>
+                <dl class="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
+                    @foreach ([
+                        'Tanggal' => $order->created_at->timezone('Asia/Jakarta')->format('d/m/Y H:i:s').' WIB',
+                        'Trx ID' => $order->trx_id,
+                        'Ref ID' => $order->ref_id,
+                        'SKU' => $order->sku,
+                        'Tujuan' => $order->destination.($order->zone ? ' ('.$order->zone.')' : ''),
+                        'Harga' => 'Rp'.number_format($order->price, 0, ',', '.'),
+                        'Kanal' => $order->channel,
+                        'Status akhir' => $order->finalized_at?->timezone('Asia/Jakarta')->format('d/m/Y H:i:s \W\I\B') ?? 'Belum final',
+                        'Serial number' => $order->sn ?? 'Belum tersedia',
+                    ] as $label => $value)
+                        <div>
+                            <dt class="text-xs font-bold uppercase tracking-wide text-slate-500">{{ $label }}</dt>
+                            <dd class="mt-1 break-all" @if ($label === 'Status akhir') data-finalized @elseif ($label === 'Serial number') data-sn @endif>{{ $value }}</dd>
+                        </div>
+                    @endforeach
+                </dl>
+                <p data-message @if (!filled($order->message)) hidden @endif class="break-words rounded-xl bg-slate-50 p-4 text-sm text-slate-700">{{ $order->message }}</p>
+                <p data-review @if (!$order->needs_review) hidden @endif class="rounded-xl bg-amber-50 p-4 text-sm text-amber-900">Pesanan ini sedang diperiksa admin. Saldo tidak ditambah atau dikurangi lagi sampai pemeriksaan selesai.</p>
+                @if ($order->status === 'pending')
+                    <p data-polling hidden class="text-sm text-slate-600">Status diperiksa otomatis setiap 15 detik selama tab aktif.</p>
+                @endif
             </div>
-            <dl class="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
-                @foreach ([
-                    'Tanggal' => $order->created_at->timezone('Asia/Jakarta')->format('d/m/Y H:i:s').' WIB',
-                    'Trx ID' => $order->trx_id,
-                    'Ref ID' => $order->ref_id,
-                    'SKU' => $order->sku,
-                    'Tujuan' => $order->destination.($order->zone ? ' ('.$order->zone.')' : ''),
-                    'Harga' => 'Rp'.number_format($order->price, 0, ',', '.'),
-                    'Kanal' => $order->channel,
-                    'Status akhir' => $order->finalized_at?->timezone('Asia/Jakarta')->format('d/m/Y H:i:s').' WIB' ?? 'Belum final',
-                    'Serial number' => $order->sn ?? 'Belum tersedia',
-                ] as $label => $value)
-                    <div>
-                        <dt class="text-xs font-bold uppercase tracking-wide text-slate-500">{{ $label }}</dt>
-                        <dd class="mt-1 break-all">{{ $value }}</dd>
-                    </div>
-                @endforeach
-            </dl>
-            @if ($order->message)
-                <p class="rounded-xl bg-slate-50 p-4 text-sm text-slate-700">{{ $order->message }}</p>
-            @endif
-            @if ($order->needs_review)
-                <p class="rounded-xl bg-amber-50 p-4 text-sm text-amber-900">Pesanan ini sedang diperiksa admin. Saldo tidak ditambah atau dikurangi lagi sampai pemeriksaan selesai.</p>
-            @endif
-            @if ($order->status === 'pending')
-                <p class="text-sm text-slate-600">Status halaman ini diperbarui otomatis setiap 15 detik saat pesanan masih diproses.</p>
-            @endif
         </section>
 
         <section class="member-card">

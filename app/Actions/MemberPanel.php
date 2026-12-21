@@ -152,10 +152,12 @@ class MemberPanel
             return [];
         }
 
-        return $this->orders($user)->whereKey($ids)->get(['id', 'status', 'sn', 'needs_review'])
+        return $this->orders($user)->whereKey($ids)->get(['id', 'status', 'sn', 'needs_review', 'message', 'finalized_at'])
             ->map(fn (Transaction $order) => [
                 'id' => $order->id, 'status' => $order->status,
                 'label' => self::STATUSES[$order->status] ?? $order->status,
+                'message' => $order->message,
+                'finalized_at' => $order->finalized_at?->timezone('Asia/Jakarta')->format('d/m/Y H:i:s \W\I\B'),
                 'sn' => $order->sn, 'needs_review' => (bool) $order->needs_review,
             ])->all();
     }

@@ -81,6 +81,27 @@ class MemberOrderTrackingTest extends TestCase
         $this->actingAs($this->user)->get('/riwayat/status?ids='.implode(',', range(1, 30)))->assertOk();
     }
 
+    public function test_only_pending_detail_polls_and_returns_member_fields(): void
+    {
+        $order = $this->order();
+        $order->refresh()->update(['status' => 'pending', 'sn' => null, 'finalized_at' => null]);
+        $this->actingAs($this->user)->get('/riwayat/'.$order->id)->assertOk()
+            ->assertSee('x-data="orderStatus"', false)->assertSee('data-order="'.$order->id.'"', false)
+            ->assertSee('data-polling hidden', false)->assertSee('Belum final');
+        $this->getJson('/riwayat/status?ids='.$order->id)->assertJsonPath('orders.0.finalized_at', null);
+
+        foreach (['success', 'failed'] as $status) {
+            $order->update(['status' => $status, 'sn' => $status === 'success' ? '12345' : null,
+                'message' => 'Pesan <aman>', 'finalized_at' => now()]);
+            $this->getJson('/riwayat/status?ids='.$order->id)->assertOk()
+                ->assertJsonPath('orders.0.message', 'Pesan <aman>')->assertJsonPath('orders.0.sn', $order->sn)
+                ->assertJsonPath('orders.0.finalized_at', $order->finalized_at->timezone('Asia/Jakarta')->format('d/m/Y H:i:s').' WIB')
+                ->assertJsonMissingPath('orders.0.cost');
+            $this->get('/riwayat/'.$order->id)->assertOk()->assertSee('Pesan <aman>')
+                ->assertDontSee('orderStatus')->assertDontSee('data-order')->assertDontSee('diperiksa otomatis');
+        }
+    }
+
     public function test_history_lists_pending_rows_for_polling(): void
     {
         $order = $this->order();
