@@ -26,6 +26,7 @@ Route::prefix('admin')->name('admin.')->controller(AdminController::class)
     Route::get('/transaksi/unduh', 'exportTransactions')->middleware('throttle:10,1,admin-csv')->name('transactions.export');
         Route::get('/transaksi/{transaction}', 'transaction')->name('transactions.show');
         Route::get('/deposit', 'deposits')->name('deposits.index');
+        Route::get('/deposit/unduh', 'exportDeposits')->middleware('throttle:10,1,admin-deposit-csv')->name('deposits.export');
         Route::get('/deposit/aktivasi', 'depositActivation')->name('deposits.activation');
         Route::prefix('katalog')->name('catalog.')->controller(SupplierCatalogController::class)->group(function () {
             Route::get('/', 'index')->name('index');

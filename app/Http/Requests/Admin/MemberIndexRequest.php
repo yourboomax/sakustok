@@ -12,7 +12,7 @@ class MemberIndexRequest extends FormRequest
         $statuses = match ($this->route()->getName()) {
             'admin.members.index' => ['active', 'frozen'],
             'admin.transactions.index' => ['pending', 'success', 'failed'],
-            'admin.deposits.index' => ['unpaid', 'paid', 'expired', 'failed'],
+            'admin.deposits.index', 'admin.deposits.export' => ['unpaid', 'paid', 'expired', 'failed'],
             'admin.products.index' => ['active', 'inactive', 'disturbed', 'archived'],
             default => [],
         };
