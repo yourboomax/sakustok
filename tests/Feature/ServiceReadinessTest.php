@@ -33,6 +33,7 @@ class ServiceReadinessTest extends TestCase
             'h2h.tripay.live' => true, 'h2h.tripay.merchant' => 'hidden-test',
             'h2h.tripay.key' => 'hidden-test', 'h2h.tripay.private_key' => 'hidden-test',
         ]);
+        $this->activateDeposits();
     }
 
     private function invoice(User $member): Deposit

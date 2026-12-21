@@ -1,0 +1,52 @@
+<?php
+
+namespace App\Services\Deposits;
+
+use App\Models\User;
+use App\Services\AdminAudit;
+use App\Services\H2hException;
+use App\Services\TradingMode;
+use App\Support\DepositActivation;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Menyalakan atau mematikan deposit secara terpisah dari alur pembelian deposit.
+ *
+ * Hanya admin aktif yang boleh mengubah saklar ini; setiap perubahan dicatat di
+ * audit_logs dengan nilai sebelum dan sesudah. Member biasa tidak punya rute ke sini
+ * dan tidak pernah melihat kontrolnya.
+ */
+class DepositActivationService
+{
+    public function status(): array
+    {
+        return [
+            'activated' => TradingMode::depositActivated(),
+            'gateway_ready' => TradingMode::depositGatewayReady(),
+            'enabled' => TradingMode::depositsEnabled(),
+            'mode' => TradingMode::current(),
+            'quota' => max(0, (int) config('h2h.tripay.max_active_invoices')),
+        ];
+    }
+
+    public function set(User $actor, bool $activate, string $reason): void
+    {
+        if (! $actor->isAdmin()) {
+            throw new H2hException('13', 'Hanya admin aktif yang boleh mengubah aktivasi deposit.', 403);
+        }
+        if (trim($reason) === '' || mb_strlen($reason) > 200) {
+            throw new H2hException('23', 'Alasan aktivasi deposit wajib diisi (maksimal 200 karakter).');
+        }
+        DB::transaction(function () use ($actor, $activate, $reason) {
+            $before = ['activated' => TradingMode::depositActivated(), 'enabled' => TradingMode::depositsEnabled()];
+            if ($activate && ! TradingMode::depositGatewayReady()) {
+                throw new H2hException('99', 'Deposit belum bisa dinyalakan: mode atau kredensial pembayaran belum siap.', 503);
+            }
+            DB::table('settings')->updateOrInsert(['key' => DepositActivation::SETTING], [
+                'value' => $activate ? DepositActivation::ON : DepositActivation::OFF,
+            ]);
+            AdminAudit::record($actor, $activate ? 'deposit.activated' : 'deposit.deactivated', 'settings', 0, $before,
+                ['activated' => TradingMode::depositActivated(), 'enabled' => TradingMode::depositsEnabled(), 'reason' => $reason]);
+        });
+    }
+}

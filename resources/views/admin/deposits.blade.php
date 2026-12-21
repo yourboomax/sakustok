@@ -1,4 +1,8 @@
 <x-admin.layout title="Deposit">
+    <x-admin.card title="Aktivasi deposit">
+        <p class="text-sm text-slate-600">Saklar aktivasi, kesiapan pembayaran, dan kuota tagihan aktif diatur terpisah dari pembelian.</p>
+        <a href="{{ route('admin.deposits.activation') }}" class="inline-flex min-h-11 items-center rounded-xl bg-indigo-700 px-4 text-sm font-bold text-white hover:bg-indigo-800">Buka pengaturan aktivasi</a>
+    </x-admin.card>
     <x-admin.card>
         <x-admin.filter label="Referensi tagihan atau pembayaran" :statuses="['unpaid' => 'Belum dibayar', 'paid' => 'Lunas', 'expired' => 'Kedaluwarsa', 'failed' => 'Gagal']">
             <label class="py-3 text-sm"><input type="checkbox" name="review" value="1" @checked(request()->boolean('review'))> Perlu tinjauan</label>

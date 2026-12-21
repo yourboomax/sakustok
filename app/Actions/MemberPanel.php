@@ -194,6 +194,9 @@ class MemberPanel
             'minimum' => app(AdminOperations::class)->settings()['min_deposit'],
             'methodGroups' => $groups,
             'recent' => Deposit::where('user_id', $user->id)->latest('id')->limit(5)->get(),
+            'activeInvoices' => Deposit::where('user_id', $user->id)->where('status', 'unpaid')
+                ->where('expired_at', '>', now())->count(),
+            'invoiceQuota' => max(0, (int) config('h2h.tripay.max_active_invoices')),
         ];
     }
 

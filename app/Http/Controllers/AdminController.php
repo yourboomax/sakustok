@@ -7,6 +7,7 @@ use App\Http\Requests\Admin\AnnouncementRequest;
 use App\Http\Requests\Admin\BulkProductRequest;
 use App\Http\Requests\Admin\CatalogRequest;
 use App\Http\Requests\Admin\CompanySettingsRequest;
+use App\Http\Requests\Admin\DepositActivationRequest;
 use App\Http\Requests\Admin\MemberActionRequest;
 use App\Http\Requests\Admin\MemberIndexRequest;
 use App\Http\Requests\Admin\ReconcileRequest;
@@ -25,6 +26,7 @@ use App\Services\AdminCatalog;
 use App\Services\AdminOperations;
 use App\Services\AdminReconciliationService;
 use App\Services\AdminTransactionService;
+use App\Services\Deposits\DepositActivationService;
 use App\Services\Suppliers\SupplierDriver;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -134,6 +136,19 @@ class AdminController
         $service->reviewDeposit($request->user(), $deposit, $request->validated('action'), $request->validated('reason'));
 
         return back()->with('notice', 'Tinjauan deposit disimpan tanpa perubahan saldo.');
+    }
+
+    public function depositActivation(DepositActivationService $service): View
+    {
+        return view('admin.deposit-activation', $service->status());
+    }
+
+    public function updateDepositActivation(DepositActivationRequest $request, DepositActivationService $service): RedirectResponse
+    {
+        $activate = $request->validated('action') === 'activate';
+        $service->set($request->user(), $activate, $request->validated('reason'));
+
+        return back()->with('notice', $activate ? 'Deposit dinyalakan dan tercatat di log audit.' : 'Deposit dimatikan dan tercatat di log audit.');
     }
 
     public function products(MemberIndexRequest $request): View

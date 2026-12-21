@@ -15,6 +15,9 @@
                     <p class="text-sm text-slate-600">Saldo <strong class="tabular-nums text-[#0a1938]">Rp{{ number_format($balance, 0, ',', '.') }}</strong></p>
                 </div>
                 @if ($depositsEnabled)
+                    @if ($invoiceQuota > 0)
+                        <p class="mt-3 text-xs text-slate-600" role="note">Tagihan aktif: {{ $activeInvoices }} dari {{ $invoiceQuota }}. Tagihan yang belum dibayar memakai kuota sampai kedaluwarsa.</p>
+                    @endif
                     <form method="POST" action="{{ route('deposits.store') }}" class="mt-4 space-y-4"
                           x-data="{ group: @js($first), method: @js(old('method', '')), amount: @js((int) old('amount', $minimum)), sent: false, groups: @js($methodGroups) }" @submit="sent = true">
                         @csrf

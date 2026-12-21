@@ -12,6 +12,7 @@ class BrandingTest extends TestCase
 
     public function test_account_actions_still_submit_forms_and_balance_shortcut_remains_a_link(): void
     {
+        $this->activateDeposits();
         foreach (['login' => 'masuk', 'register' => 'daftar'] as $page => $icon) {
             $this->get(route($page))->assertOk()->assertSeeInOrder([
                 '<form method="POST" action="'.route($page).'"',
