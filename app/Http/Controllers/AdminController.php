@@ -8,6 +8,7 @@ use App\Http\Requests\Admin\BulkProductRequest;
 use App\Http\Requests\Admin\CatalogRequest;
 use App\Http\Requests\Admin\CompanySettingsRequest;
 use App\Http\Requests\Admin\DepositActivationRequest;
+use App\Http\Requests\Admin\LogRetentionRequest;
 use App\Http\Requests\Admin\MemberActionRequest;
 use App\Http\Requests\Admin\MemberIndexRequest;
 use App\Http\Requests\Admin\ReconcileRequest;
@@ -27,6 +28,7 @@ use App\Services\AdminOperations;
 use App\Services\AdminReconciliationService;
 use App\Services\AdminTransactionService;
 use App\Services\Deposits\DepositActivationService;
+use App\Services\LogRetention;
 use App\Services\Suppliers\SupplierDriver;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -151,6 +153,18 @@ class AdminController
         $service->set($request->user(), $activate, $request->validated('reason'));
 
         return back()->with('notice', $activate ? 'Deposit dinyalakan dan tercatat di log audit.' : 'Deposit dimatikan dan tercatat di log audit.');
+    }
+
+    public function logRetention(LogRetention $retention): View
+    {
+        return view('admin.log-retention', ['days' => $retention->days()]);
+    }
+
+    public function updateLogRetention(LogRetentionRequest $request, LogRetention $retention): RedirectResponse
+    {
+        $retention->update($request->user(), $request->validated('days'), $request->validated('reason'));
+
+        return back()->with('notice', 'Retensi log disimpan dan tercatat di log audit.');
     }
 
     public function products(MemberIndexRequest $request): View
