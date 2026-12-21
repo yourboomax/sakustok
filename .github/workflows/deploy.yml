@@ -77,11 +77,15 @@ jobs:
               run: |
                   set -eu
                   sha=$(git rev-parse HEAD)
-                  git archive --format=tar "$sha" > "$sha.tar"
-                  tar -rf "$sha.tar" public/build
-                  sha256sum "$sha.tar" > SHA256SUMS
-                  tar -cf release.tar "$sha.tar" SHA256SUMS
-                  sha256sum release.tar
+                  bash deploy/build-release.sh "$sha" public/build .
+                  check_dir=$(mktemp -d)
+                  trap 'rm -rf "$check_dir"' EXIT
+                  verified_sha=$(bash deploy/validate-archive.sh release.tar "$check_dir")
+                  [ "$verified_sha" = "$sha" ] || { echo "SHA terverifikasi tidak cocok"; exit 1; }
+                  sha256sum "$sha.tar" release.tar
+
+            - name: Uji determinisme dan keamanan arsip rilis
+              run: bash tests/deploy-archive-test.sh
 
             - name: Siapkan kunci deploy
               env:

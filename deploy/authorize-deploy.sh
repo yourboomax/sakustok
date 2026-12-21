@@ -10,7 +10,7 @@ MARKER="sakustok-deploy"
 KEYS="$HOME_DIR/.ssh/authorized_keys"
 
 case "$APP" in "$HOME_DIR/sakustok") ;; *) echo "Target tidak valid" >&2; exit 1 ;; esac
-for file in "$APP/deploy/remote-release.sh" "$APP/deploy/release-command.sh" "$APP/deploy/backup-database.php"; do
+for file in "$APP/deploy/remote-release.sh" "$APP/deploy/release-command.sh" "$APP/deploy/validate-archive.sh" "$APP/deploy/backup-database.php"; do
     [ -f "$file" ] || { echo "Skrip deploy belum terpasang: $file" >&2; exit 1; }
 done
 command -v /usr/bin/flock >/dev/null

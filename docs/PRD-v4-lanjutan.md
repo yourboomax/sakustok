@@ -112,6 +112,23 @@ Format setiap item: masalah, ruang lingkup, kriteria selesai yang teruji, perkir
   - Pemeriksaan keamanan `release-command.sh` (path traversal, symlink, checksum) tetap utuh.
 - **Ukuran:** M. **Dependensi:** akses ke workflow deploy; tidak butuh akses server.
 
+##### Progres P0-2A (21 Desember 2026 — lokal, menunggu CI Ubuntu & review)
+
+P0-2 **belum selesai**. P0-2A hanya mencakup determinisme pembuatan arsip dan validasi konten/path arsip pada branch `feat/ariq/p0-2a-deterministic-archive` (basis `6dc2d09`):
+
+- **Masalah diperbaiki:**
+  1. `tar -rf "$sha.tar" public/build` di `.github/workflows/deploy.yml` sebelumnya menyisipkan `mtime`, urutan, owner, dan mode non-deterministik; diganti `deploy/build-release.sh` (GNU tar `--format=gnu --sort=name --mtime="@$epoch" --owner=0 --group=0 --numeric-owner --mode='u=rwX,go=rX'`, `SHA256SUMS` dua spasi konsisten, wrapper `release.tar` deterministik).
+  2. Filter dua tahap di `deploy/release-command.sh:59-63` memicu *false-positive* (22 entri valid seperti `.env.example`, `bootstrap/cache/.gitignore`, `storage/**/.gitignore` terdeteksi lalu `grep -Ev` menyaring seluruh 530 entri → menolak 527 entri valid); diganti `deploy/validate-archive.sh` eksplisit & *fail-closed* (validasi envelope tepat 2 berkas, batas 100 MB, checksum, blok karakter khusus/baris baru lewat `quoting-style`, blok non-`[-d]`, dan aturan `awk` per path).
+- **Bukti lokal (GNU tar 1.34 / GNU bash 5.1.16 via `tests/deploy-archive-test.sh`):**
+  - Dua build dari commit `6dc2d09` dengan `mtime` dan izin `public/build` berbeda menghasilkan SHA-256 identik: inner `6dc2d09...tar` = `fb408d67dc37a9dba63bcd570a419bf14ecf5d91a0f54719c82c2bcbbe5bd4d3`, wrapper `release.tar` = `c295a36d9ee3ef50d87bfc4bedafd2fa44c20326cf74221f662ecd69c25850ad`; seluruh entri owner `0/0`, timestamp commit `2026-12-21 02:32 UTC`, tanpa awalan `./`.
+  - Arsip nyata `git archive HEAD` diterima (`6dc2d09154e0a17cb2d2c774349bcaddbdb5496f`) dan seluruh path valid (`.env.example`, `bootstrap/cache/.gitignore`, `storage/**/.gitignore`, `.htaccess`, `public/build/manifest.json`, `artisan`) diterima.
+  - **61/61** kasus berbahaya & envelope rusak ditolak (absolute path, `..`, `./`, `//`, backslash, newline, symlink, hardlink, FIFO, char/block device, `.env*`, `config/.env.example`, kunci privat/SSH, kredensial, dump SQL/SQLite/DB, log, cache/storage runtime, `public/hot`, `public/storage`, `.git`, `vendor`, `node_modules`, backup, arsip kosong, envelope 1/3 berkas/dir/symlink, SHA salah, checksum 2 baris/salah hash/salah nama, >100 MB).
+- **Keterbatasan & sisa risiko (P0-2B / P0-2C masih terbuka):**
+  - Verifikasi final GNU tar di runner **Ubuntu** GitHub Actions dan `ReleaseArchiveTest` (dilewati di Windows) belum berjalan karena branch belum di-push.
+  - Catatan transisi server: sebelum rilis pertama pasca-P0-2A, server hosting perlu memiliki `deploy/validate-archive.sh` bersama `deploy/release-command.sh` (saat ini `release-command.sh` masih dieksekusi dari disk `$APP/deploy/`).
+  - **P0-2B (terbuka):** `flock` tingkat `release-command.sh`, cek `CURRENT = SHA` sebelum `backup-database.php`, mencegah `remote-release.sh` menimpa dirinya sendiri saat berjalan, TOCTOU `ps` worker vs `flock`, guard `deployed-sha.txt` kosong, dan gate branch `main` pada `workflow_dispatch`.
+  - **P0-2C (terbuka):** skrip `rollback.sh` / swap rilis atomik, retensi/log stderr/verifikasi trailer/off-site `backup-database.php`, dan retensi arsip `~/deploy-releases-sakustok/*.tar`.
+
 #### P0-3 Dokumentasi API lengkap + OpenAPI 3 (backlog v3 A2)
 
 - **Masalah:** T3. Integrator tidak bisa menyelesaikan integrasi hanya dari `/docs`.
