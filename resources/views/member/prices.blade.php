@@ -41,7 +41,7 @@
                 @forelse ($products as $product)
                     <div class="grid grid-cols-2 gap-x-3 gap-y-1 py-3 sm:grid-cols-[1fr_1.8fr_1fr_auto] sm:items-center">
                         <span class="break-all font-mono text-xs sm:text-sm">{{ $product['sku'] }}</span>
-                        <span class="min-w-0 break-words"><strong>{{ $product['name'] }}</strong><span class="block text-xs text-slate-600">{{ $product['brand'] }}</span></span>
+                        <span class="min-w-0 break-words"><strong>{{ $product['name'] }}</strong><span class="block text-xs text-slate-600">{{ $product['brand'] }}</span><x-product-info :product="$product" /></span>
                         <strong class="tabular-nums sm:text-right">Rp{{ number_format($product['price'], 0, ',', '.') }}</strong>
                         <span @class(['inline-flex rounded-lg px-2 py-1 text-xs font-semibold', 'bg-teal-50 text-teal-900' => $product['status'] === 'active', 'bg-slate-100 text-slate-700' => $product['status'] !== 'active'])>{{ $product['status'] === 'active' ? 'Tersedia' : 'Belum dapat dipesan' }}</span>
                         <form method="POST" action="{{ route('prices.favorite') }}" class="col-span-full flex flex-wrap items-center justify-end gap-3">

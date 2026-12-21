@@ -141,7 +141,7 @@ class MemberPanel
     public function orderDetail(User $user, int $id): ?Transaction
     {
         // Ownership lewat relasi user: ID pesanan milik orang lain selalu 404.
-        return $this->orders($user)->with(['product:id,name,brand', 'attempts' => fn ($query) => $query->oldest('id')])->find($id);
+        return $this->orders($user)->with(['product:id,name,brand,description,process_estimate,notes', 'attempts' => fn ($query) => $query->oldest('id')])->find($id);
     }
 
     /** Status terbaru untuk polling JSON halaman riwayat; hanya milik user sendiri. */

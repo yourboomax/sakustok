@@ -71,6 +71,15 @@
             <section class="space-y-4">
                 <h2 class="text-xl font-bold">Ringkasan {{ $brand['name'] }}</h2>
                 <p class="text-slate-700">{{ $brand['name'] }} termasuk kategori {{ $brand['category'] }} dengan {{ number_format($brand['total'], 0, ',', '.') }} produk siap jual di katalog SakuStok H2H.</p>
+                <ul class="grid gap-4 sm:grid-cols-2">
+                    @foreach ($products as $product)
+                        <li class="min-w-0 break-words rounded-xl border border-indigo-100 bg-white p-4">
+                            <h3 class="font-semibold">{{ $product->name }}</h3>
+                            <x-product-info :product="$product" />
+                        </li>
+                    @endforeach
+                </ul>
+                {{ $products->links() }}
                 <p class="text-slate-700">Harga dan pembelian hanya tersedia setelah masuk ke panel member. Belum punya akun? <a class="font-bold text-indigo-700 underline" href="{{ route('register') }}">Daftar gratis</a> atau <a class="font-bold text-indigo-700 underline" href="{{ route('login') }}">masuk</a>.</p>
             </section>
         @endisset

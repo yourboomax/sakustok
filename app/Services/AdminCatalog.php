@@ -38,6 +38,7 @@ class AdminCatalog
             $before['price'] = $product->price?->price;
             $product->fill([
                 'category_id' => $input['category_id'], 'name' => $input['name'], 'brand' => $input['brand'],
+                ...array_intersect_key($input, array_flip(['description', 'process_estimate', 'notes'])),
                 'needs_zone' => $input['needs_zone'],
                 'input_profile' => array_key_exists('input_profile', $input) ? $input['input_profile'] : $product->input_profile,
                 'zone_profile' => array_key_exists('zone_profile', $input) ? $input['zone_profile'] : $product->zone_profile,

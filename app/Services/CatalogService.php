@@ -60,7 +60,7 @@ class CatalogService
             ->leftJoin('categories as c', 'c.id', '=', 'p.category_id')
             ->leftJoin('product_prices as pp', fn ($join) => $join->on('pp.product_id', '=', 'p.id')->where('pp.tier', 'public'))
             ->where('p.environment', $this->environment($mode))
-            ->select('p.sku', 'p.name', 'p.brand', 'p.needs_zone', 'p.status', 'c.type as category', 'pp.price')
+            ->select('p.sku', 'p.name', 'p.description', 'p.process_estimate', 'p.notes', 'p.brand', 'p.needs_zone', 'p.status', 'c.type as category', 'pp.price')
             ->selectRaw($covered.' AS covered', [true, false])
             ->when($filters['category'] ?? null, fn ($query, $type) => $query->where('c.type', $type))
             ->when($filters['brand'] ?? null, fn ($query, $brand) => $query->where('p.brand', $brand))
@@ -90,6 +90,8 @@ class CatalogService
         return [
             ...(property_exists($row, 'favorite_id') ? ['favorite' => $row->favorite_id !== null] : []),
             'sku' => $row->sku, 'name' => $row->name, 'brand' => $row->brand, 'needs_zone' => (bool) $row->needs_zone,
+            'description' => $row->description, 'notes' => $row->notes,
+            'process_estimate' => $row->process_estimate === null ? null : (int) $row->process_estimate,
             'category' => $row->category, 'price' => (int) ($row->price ?? 0), 'status' => $available ? 'active' : 'inactive',
         ];
     }

@@ -14,6 +14,13 @@
             <x-admin.field name="input_profile" label="Format ID tujuan" :options="['' => 'Otomatis sesuai brand'] + \App\Support\ProductInputProfile::destinationOptions()" :value="old('input_profile', $product?->input_profile)" :required="false" />
             <x-admin.field name="zone_profile" label="Format zona / server" :options="['' => 'Otomatis sesuai brand'] + \App\Support\ProductInputProfile::zoneOptions()" :value="old('zone_profile', $product?->zone_profile)" :required="false" />
             <x-admin.field name="zone_label" label="Label zona / server" :value="old('zone_label', $product?->zone_label)" maxlength="40" :required="false" />
+            @foreach (['description' => ['Deskripsi produk', 1000], 'notes' => ['Catatan untuk pembeli', 500]] as $field => [$label, $limit])
+                <label class="block min-w-0 text-sm font-semibold text-slate-800">
+                    {{ $label }} (teks polos, maks. {{ $limit }} karakter)
+                    <textarea name="{{ $field }}" rows="3" maxlength="{{ $limit }}" class="mt-2 block w-full rounded-xl border-slate-300 text-sm font-normal">{{ old($field, $product?->{$field}) }}</textarea>
+                </label>
+            @endforeach
+            <x-admin.field name="process_estimate" type="number" label="Estimasi proses (menit)" :value="old('process_estimate', $product?->process_estimate)" min="1" max="65535" :required="false" />
             <x-admin.field name="price" type="number" label="Harga jual (Rp)" :value="old('price', $product?->price?->price)" min="1" />
             <x-admin.field name="min_margin" type="number" label="Margin minimum (Rp)" :value="old('min_margin', $product?->price?->min_margin ?? $margin)" min="0" />
             <x-admin.field name="status" label="Status" :options="$product ? ['inactive' => 'Nonaktif', 'active' => 'Aktif', 'disturbed' => 'Gangguan'] : ['inactive' => 'Nonaktif']" :value="$product?->status" />
