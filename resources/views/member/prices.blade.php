@@ -1,8 +1,11 @@
 @php($categories = \App\Actions\MemberPanel::CATEGORIES)
+@php($isFrozen = auth()->user()->isFrozen())
 <x-app-layout title="Daftar harga">
     <x-member-page heading="Daftar harga" description="Harga jual untuk akun Anda. Diperbarui otomatis mengikuti harga pemasok.">
         <x-slot:actions>
-            <a href="{{ route('client.csv') }}" class="inline-flex min-h-11 items-center rounded-xl bg-white px-4 text-sm font-semibold text-indigo-800 ring-1 ring-indigo-100 hover:bg-indigo-50">Unduh CSV</a>
+            @unless ($isFrozen)
+                <a href="{{ route('client.csv') }}" class="inline-flex min-h-11 items-center rounded-xl bg-white px-4 text-sm font-semibold text-indigo-800 ring-1 ring-indigo-100 hover:bg-indigo-50">Unduh CSV</a>
+            @endunless
         </x-slot:actions>
         <section class="member-card space-y-4">
             <div class="flex flex-wrap gap-4 text-sm font-semibold text-indigo-700">
@@ -44,19 +47,21 @@
                         <span class="min-w-0 break-words"><strong>{{ $product['name'] }}</strong><span class="block text-xs text-slate-600">{{ $product['brand'] }}</span><x-product-info :product="$product" /></span>
                         <strong class="tabular-nums sm:text-right">Rp{{ number_format($product['price'], 0, ',', '.') }}</strong>
                         <span @class(['inline-flex rounded-lg px-2 py-1 text-xs font-semibold', 'bg-teal-50 text-teal-900' => $product['status'] === 'active', 'bg-slate-100 text-slate-700' => $product['status'] !== 'active'])>{{ $product['status'] === 'active' ? 'Tersedia' : 'Belum dapat dipesan' }}</span>
-                        <form method="POST" action="{{ route('prices.favorite') }}" class="col-span-full flex flex-wrap items-center justify-end gap-3">
-                            @csrf
-                            <input type="hidden" name="sku" value="{{ $product['sku'] }}">
-                            <button name="save" value="{{ $product['favorite'] ? 0 : 1 }}" class="min-h-11 rounded-lg px-3 font-semibold text-indigo-800 ring-1 ring-indigo-200">
-                                {{ $product['favorite'] ? 'Hapus dari favorit' : 'Simpan favorit' }}<span class="sr-only"> {{ $product['name'] }}</span>
-                            </button>
-                            @if ($product['status'] === 'active')
-                                <a class="inline-flex min-h-11 items-center rounded-lg bg-indigo-700 px-5 font-bold text-white" href="{{ route('orders.create', ['sku' => $product['sku']]) }}#nominal">Beli<span class="sr-only"> {{ $product['name'] }}</span></a>
-                            @endif
-                        </form>
+                        @unless ($isFrozen)
+                            <form method="POST" action="{{ route('prices.favorite') }}" class="col-span-full flex flex-wrap items-center justify-end gap-3">
+                                @csrf
+                                <input type="hidden" name="sku" value="{{ $product['sku'] }}">
+                                <button name="save" value="{{ $product['favorite'] ? 0 : 1 }}" class="min-h-11 rounded-lg px-3 font-semibold text-indigo-800 ring-1 ring-indigo-200">
+                                    {{ $product['favorite'] ? 'Hapus dari favorit' : 'Simpan favorit' }}<span class="sr-only"> {{ $product['name'] }}</span>
+                                </button>
+                                @if ($product['status'] === 'active')
+                                    <a class="inline-flex min-h-11 items-center rounded-lg bg-indigo-700 px-5 font-bold text-white" href="{{ route('orders.create', ['sku' => $product['sku']]) }}#nominal">Beli<span class="sr-only"> {{ $product['name'] }}</span></a>
+                                @endif
+                            </form>
+                        @endunless
                     </div>
                 @empty
-                    <p class="py-4 text-slate-600">{{ request()->boolean('favorit') ? 'Tidak ada favorit yang cocok. Simpan produk dari daftar harga atau ubah filter.' : 'Belum ada produk pada pilihan ini. Coba nama atau SKU lain.' }}</p>
+                    <p class="py-4 text-slate-600">{{ request()->boolean('favorit') ? 'Tidak ada favorit yang cocok. Ubah filter untuk melihat produk lain.' : 'Belum ada produk pada pilihan ini. Coba nama atau SKU lain.' }}</p>
                 @endforelse
             </div>
             {{ $products->links() }}

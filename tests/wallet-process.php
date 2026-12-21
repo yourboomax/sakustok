@@ -41,9 +41,21 @@ if (is_array($operation)) {
 try {
     DB::transaction(function () use ($user, $operation) {
         $wallet = app(WalletService::class);
+        // Baca sebelum proses induk mengonfirmasi pembekuan. Snapshot koneksi ini masih aktif.
+        if ($operation === 'freeze') {
+            Queue::fake();
+            $snapshot = User::findOrFail($user);
+            if ($snapshot->isFrozen()) {
+                throw new RuntimeException('Akun sudah beku saat permintaan dimulai.');
+            }
+        }
         echo json_encode([DB::selectOne('select connection_id() as id')->id, $wallet->amount($user)])."\n";
         flush();
-        if ($operation === 'credit') {
+        if ($operation === 'freeze') {
+            app(TransactionService::class)->create($snapshot, [
+                'ref_id' => 'FREEZE-1', 'sku' => 'FF70', 'destination' => '00123456',
+            ]);
+        } elseif ($operation === 'credit') {
             $wallet->creditDeposit($user, 2, 7000);
         } else {
             $wallet->purchase(Transaction::findOrFail($operation));

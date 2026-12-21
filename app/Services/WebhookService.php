@@ -146,6 +146,8 @@ class WebhookService
     public function resend(int $id, int $userId): bool
     {
         return DB::transaction(function () use ($id, $userId) {
+            // Hanya permintaan manual. Penjadwalan otomatis pesanan lama tetap berjalan.
+            ActiveAccount::lock($userId);
             $orderId = DB::table('webhook_deliveries')->join('transactions', 'transactions.id', '=', 'webhook_deliveries.transaction_id')
                 ->where('webhook_deliveries.id', $id)->where('transactions.user_id', $userId)
                 ->value('transaction_id');

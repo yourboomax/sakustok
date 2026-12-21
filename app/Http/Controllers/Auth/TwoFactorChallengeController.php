@@ -64,6 +64,11 @@ class TwoFactorChallengeController extends Controller
         }
 
         $user = User::find($id);
+        if ($user?->role === 'admin' && $user->isFrozen()) {
+            $request->session()->forget(['2fa.pending', '2fa.expires', '2fa.role']);
+
+            return null;
+        }
 
         return $user?->hasTwoFactor() && $user->role === $request->session()->get('2fa.role') ? $user : null;
     }

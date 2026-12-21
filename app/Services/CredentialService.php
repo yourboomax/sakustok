@@ -23,6 +23,7 @@ class CredentialService
         $secret = bin2hex(random_bytes(32));
 
         DB::transaction(function () use ($user, $mode, $whitelist, $webhookUrl, $key, $secret, $ip): void {
+            ActiveAccount::lock($user->id);
             $existing = ApiCredential::where('user_id', $user->id)
                 ->where('mode', $mode)
                 ->lockForUpdate()

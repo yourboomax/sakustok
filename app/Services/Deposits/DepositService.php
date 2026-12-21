@@ -4,6 +4,7 @@ namespace App\Services\Deposits;
 
 use App\Models\Deposit;
 use App\Models\User;
+use App\Services\ActiveAccount;
 use App\Services\H2hException;
 use App\Services\TradingMode;
 use App\Services\WalletService;
@@ -75,7 +76,7 @@ class DepositService
             throw new H2hException('99', 'Referensi tagihan perlu diperiksa admin.', 503);
         }
 
-        return $this->checkoutUrl($user, $deposit->refresh());
+        return $this->checkoutUrl($user, $deposit);
     }
 
     /**
@@ -87,14 +88,20 @@ class DepositService
         if ($user->isFrozen() || ! $user->hasVerifiedEmail()) {
             throw new H2hException('13', 'Akun belum dapat mengisi saldo.', 403);
         }
-        if (! $this->canReopen($user, $deposit)) {
-            throw new H2hException('23', 'Tagihan tidak dapat dibuka. Periksa riwayat atau hubungi admin.', 409);
-        }
-        if ($deposit->environment !== TradingMode::guard()) {
-            throw new H2hException('23', 'Tagihan ini dibuat di mode lain. Buat deposit baru.', 409);
-        }
+        return DB::transaction(function () use ($user, $deposit) {
+            // Seperti callback, kunci tagihan dulu lalu pemiliknya. Keduanya bisa berubah
+            // saat menunggu jawaban gateway atau setelah route mengikat model.
+            $bill = Deposit::where('user_id', $user->id)->sharedLock()->find($deposit->id);
+            $member = ActiveAccount::lock($user->id);
+            if (! $bill || ! $this->canReopen($member, $bill)) {
+                throw new H2hException('23', 'Tagihan tidak dapat dibuka. Periksa riwayat atau hubungi admin.', 409);
+            }
+            if ($bill->environment !== TradingMode::guard()) {
+                throw new H2hException('23', 'Tagihan ini dibuat di mode lain. Buat deposit baru.', 409);
+            }
 
-        return $deposit->checkout_url;
+            return $bill->checkout_url;
+        }, 3);
     }
 
     public function canReopen(User $user, Deposit $deposit): bool
@@ -256,11 +263,14 @@ class DepositService
      */
     private function reserveQuota(User $user): void
     {
+        // Status tetap diperiksa dan dikunci walaupun batas tagihan dinonaktifkan.
+        if (ActiveAccount::lock($user->id, exclusive: true)->role !== 'member') {
+            throw new H2hException('13', 'Akun belum dapat mengisi saldo.', 403);
+        }
         $quota = $this->quota();
         if ($quota === 0) {
             return;
         }
-        User::whereKey($user->id)->lockForUpdate()->first();
         $active = Deposit::where('user_id', $user->id)->where('status', 'unpaid')->where('expired_at', '>', now())->count();
         if ($active >= $quota) {
             throw new H2hException('29', 'Kuota tagihan deposit aktif penuh ('.$quota
