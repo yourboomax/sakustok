@@ -17,6 +17,7 @@ use App\Services\TransactionService;
 use App\Services\WalletService;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
@@ -239,6 +240,40 @@ class FrozenAccountOperationsTest extends TestCase
         $this->assertDatabaseMissing('security_events', ['event' => 'api.key_issued']);
         $this->assertDatabaseCount('balance_mutations', 1);
         Queue::assertNotPushed(ProcessTransaction::class);
+        $this->assertFunds(50000);
+    }
+
+    public function test_existing_session_keeps_unexpired_invoice_history_but_cannot_open_payment_after_freeze(): void
+    {
+        $this->activateDeposits();
+        $bill = $this->makeDeposit([
+            'user_id' => $this->member->id, 'merchant_ref' => 'INV-VISIBLE', 'gateway_ref' => 'GW-VISIBLE',
+            'checkout_url' => 'https://tripay.co.id/checkout/VISIBLE', 'expired_at' => now()->addMinutes(15),
+        ]);
+        $continue = route('deposits.continue', $bill);
+        $history = route('deposits.history');
+        $login = $this->post('/login', ['email' => $this->member->email, 'password' => 'password'])
+            ->assertRedirect('/dashboard');
+        $cookie = config('session.cookie');
+        $this->withCookie($cookie, $login->getCookie($cookie)->getValue());
+        foreach (['/dashboard', $history] as $page) {
+            $this->get($page)->assertOk()->assertSee('INV-VISIBLE')->assertSee($continue);
+        }
+        $this->changeStatus('freeze');
+        Auth::forgetGuards();
+        foreach (['/dashboard', $history] as $page) {
+            $this->get($page)->assertOk()->assertSee('INV-VISIBLE')->assertSee('mode baca-saja')
+                ->assertDontSee($continue)->assertDontSee($bill->checkout_url);
+        }
+        $this->from($history)->get($continue)->assertRedirect($history)->assertSessionHasErrors('h2h');
+        $this->assertTrue($bill->refresh()->expired_at->isFuture());
+        $this->assertSame('unpaid', $bill->status);
+        $this->assertDatabaseCount('balance_mutations', 1);
+        $this->assertFunds(50000);
+        $this->changeStatus('unfreeze');
+        Auth::forgetGuards();
+        $this->get($history)->assertOk()->assertSee($continue);
+        $this->get($continue)->assertRedirect($bill->checkout_url);
         $this->assertFunds(50000);
     }
 
