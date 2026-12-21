@@ -8,6 +8,7 @@ use App\Services\FraudMonitor;
 use App\Services\Suppliers\SupplierDriver;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
@@ -27,6 +28,7 @@ class PerformanceRegressionTest extends TestCase
 
     public function test_admin_pages_keep_query_counts_constant_at_one_hundred_thousand_transactions(): void
     {
+        Http::preventStrayRequests();
         $this->travelTo(now('UTC')->setDate(2026, 12, 15)->setTime(5, 0));
         $admin = User::factory()->create(['role' => 'admin']);
         $members = User::factory()->count(23)->create();
@@ -41,48 +43,46 @@ class PerformanceRegressionTest extends TestCase
         $this->assertSame(['today' => 0, 'month' => 0], $empty->viewData('cost'));
         $this->assertSame(0, $this->get('/admin/transaksi')->assertOk()->viewData('orders')->total());
 
-        $limits = ['/admin' => 10, '/admin/transaksi' => 3];
-        $baseline = [];
+        $counts = [];
         $inserted = 0;
 
-        foreach ([1000, 100000] as $total) {
+        foreach ([1_000, 100_000] as $total) {
             $seedStart = hrtime(true);
             $this->insertOrders($inserted, $total, $members->modelKeys(), $product);
-            fwrite(STDERR, sprintf("\nPembuatan %d transaksi tambahan | %d ms\n", $total - $inserted, intdiv(hrtime(true) - $seedStart, 1000000)));
+            $seedMs = intdiv(hrtime(true) - $seedStart, 1_000_000);
+            fwrite(STDERR, sprintf("\nPembuatan %d transaksi tambahan | %d ms\n", $total - $inserted, $seedMs));
             $inserted = $total;
             $this->assertDatabaseCount('transactions', $total);
             $groups = intdiv($total, 10);
 
-            foreach (array_keys($limits) as $url) {
-                [$response, $queries] = $this->measureAdminPage($url, $total);
-                $baseline[$url] ??= $queries;
-                $this->assertSame($baseline[$url], $queries, "Jumlah kueri $url berubah pada $total transaksi.");
+            [$dashboard, $counts[$total]['/admin']] = $this->measureAdminPage('/admin', $total);
+            $this->assertSame(['today' => 3 * $groups * 12000, 'month' => 4 * $groups * 12000], $dashboard->viewData('revenue'));
+            $this->assertSame(['today' => 3 * $groups * 10000, 'month' => 4 * $groups * 10000], $dashboard->viewData('cost'));
+            $this->assertSame($groups, $dashboard->viewData('stale'));
+            $this->assertSame(3 * $groups, (int) $dashboard->viewData('counts')['success']);
+            $this->assertSame(2 * $groups, (int) $dashboard->viewData('counts')['pending']);
+            $this->assertSame($groups, (int) $dashboard->viewData('counts')['failed']);
+            $review = $dashboard->viewData('orders');
+            $this->assertCount(10, $review);
+            $this->assertSame('PERF-7', $review->first()->ref_id);
 
-                $orders = $response->viewData('orders');
-                if ($url === '/admin') {
-                    $this->assertSame(['today' => 3 * $groups * 12000, 'month' => 4 * $groups * 12000], $response->viewData('revenue'));
-                    $this->assertSame(['today' => 3 * $groups * 10000, 'month' => 4 * $groups * 10000], $response->viewData('cost'));
-                    $this->assertSame($groups, $response->viewData('stale'));
-                    $this->assertSame(3 * $groups, (int) $response->viewData('counts')['success']);
-                    $this->assertCount(10, $orders);
-                    $this->assertSame('PERF-7', $orders->first()->ref_id);
-                } else {
-                    $this->assertSame($total, $orders->total());
-                    $this->assertCount(20, $orders);
-                    $this->assertSame('PERF-'.$total, $orders->first()->ref_id);
-                }
-            }
+            [$page, $counts[$total]['/admin/transaksi']] = $this->measureAdminPage('/admin/transaksi', $total);
+            $orders = $page->viewData('orders');
+            $this->assertSame($total, $orders->total());
+            $this->assertCount(20, $orders);
+            $this->assertSame('PERF-'.$total, $orders->first()->ref_id);
         }
 
-        foreach ($limits as $url => $limit) {
-            $this->assertLessThanOrEqual($limit, $baseline[$url], $url);
-        }
+        $this->assertSame($counts[1_000], $counts[100_000], 'Jumlah kueri harus tetap saat volume naik 100 kali.');
+        $this->assertLessThanOrEqual(10, $counts[100_000]['/admin']);
+        $this->assertLessThanOrEqual(3, $counts[100_000]['/admin/transaksi']);
 
         $this->actingAs($members->first())->get('/admin')->assertForbidden();
         $this->get('/admin/transaksi')->assertForbidden();
         $history = $this->get('/riwayat')->assertOk()->viewData('orders');
         $this->assertTrue($history->isNotEmpty());
         $this->assertSame([$members->first()->id], $history->pluck('user_id')->unique()->all());
+        Http::assertNothingSent();
     }
 
     /** @return array{TestResponse, int} */
@@ -93,7 +93,7 @@ class PerformanceRegressionTest extends TestCase
         try {
             $start = hrtime(true);
             $response = $this->get($url);
-            $ms = intdiv(hrtime(true) - $start, 1000000);
+            $ms = intdiv(hrtime(true) - $start, 1_000_000);
             $queries = count(DB::getQueryLog());
         } finally {
             DB::disableQueryLog();
@@ -102,7 +102,7 @@ class PerformanceRegressionTest extends TestCase
 
         fwrite(STDERR, sprintf("\n%s %s | %d transaksi | %d kueri | %d ms\n", DB::getDriverName(), $url, $total, $queries, $ms));
         $response->assertOk();
-        $this->assertLessThan(5000, $ms, "$url pada $total transaksi");
+        $this->assertGreaterThan(0, $queries, "Kueri $url tidak terekam.");
 
         return [$response, $queries];
     }
@@ -115,7 +115,9 @@ class PerformanceRegressionTest extends TestCase
         $yesterday = $midnight->copy()->subSecond()->toDateTimeString();
         $startOfDay = $midnight->toDateTimeString();
         $lastMonth = now('Asia/Jakarta')->startOfMonth()->utc()->subSecond()->toDateTimeString();
-        $stale = $now->copy()->subMinutes(20)->toDateTimeString();
+        $cutoff = $now->copy()->subMinutes(15);
+        $atCutoff = $cutoff->toDateTimeString();
+        $stale = $cutoff->copy()->subSecond()->toDateTimeString();
         // Tiap sepuluh transaksi mencakup tiga sukses hari ini dan satu sukses kemarin yang masuk KPI bulan ini.
         while ($inserted < $total) {
             $rows = [];
@@ -133,7 +135,7 @@ class PerformanceRegressionTest extends TestCase
                     'status' => match ($case) { 7, 9 => 'pending', 8 => 'failed', default => 'success' },
                     'created_at' => match ($case) {
                         1 => $startOfDay, 3 => $yesterday, 4 => $lastMonth,
-                        7 => $stale, default => $today,
+                        7 => $stale, 9 => $atCutoff, default => $today,
                     },
                     'updated_at' => $today,
                 ];

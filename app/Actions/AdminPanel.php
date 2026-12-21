@@ -26,7 +26,8 @@ class AdminPanel
         $orders = Transaction::where('environment', $mode)->where('mode', 'production');
         $local = now('Asia/Jakarta');
         $today = $local->copy()->startOfDay()->utc();
-        $stale = (clone $orders)->where('status', 'pending')->where('created_at', '<', now()->utc()->subMinutes(15));
+        $cutoff = $local->copy()->subMinutes(15)->utc();
+        $stale = (clone $orders)->where('status', 'pending')->where('created_at', '<', $cutoff);
         $snapshot = json_decode(DB::table('settings')->where('key', 'supplier_balance')->value('value') ?? 'null', true);
 
         // Hari ini bagian dari bulan berjalan. Hitung keempat KPI dalam satu pembacaan.
@@ -48,7 +49,7 @@ class AdminPanel
             'members' => User::where('role', 'member')->count(),
             'deposits' => Deposit::where('environment', $mode)->where('needs_review', true)->count(),
             'orders' => $orders->with('user')->where(fn ($q) => $q->where('needs_review', true)
-                ->orWhere(fn ($q) => $q->where('status', 'pending')->where('created_at', '<', now()->subMinutes(15))))
+                ->orWhere(fn ($q) => $q->where('status', 'pending')->where('created_at', '<', $cutoff)))
                 ->oldest('id')->limit(10)->get(),
         ];
     }
