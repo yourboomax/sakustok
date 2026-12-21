@@ -21,18 +21,23 @@ class AdminPanel
     {
         $mode = TradingMode::current();
         $orders = Transaction::where('environment', $mode)->where('mode', 'production');
-        $today = now('Asia/Jakarta')->startOfDay()->utc();
+        $local = now('Asia/Jakarta');
+        $today = $local->copy()->startOfDay()->utc();
         $stale = (clone $orders)->where('status', 'pending')->where('created_at', '<', now()->utc()->subMinutes(15));
         $snapshot = json_decode(DB::table('settings')->where('key', 'supplier_balance')->value('value') ?? 'null', true);
 
-        $month = now('Asia/Jakarta')->startOfMonth()->utc();
-        $money = fn ($from) => (clone $orders)->where('status', 'success')->where('created_at', '>=', $from)
-            ->selectRaw('COALESCE(SUM(price), 0) AS revenue, COALESCE(SUM(cost), 0) AS cost')->first();
+        // Hari ini bagian dari bulan berjalan. Hitung keempat KPI dalam satu pembacaan.
+        $money = (clone $orders)->where('status', 'success')
+            ->where('created_at', '>=', $local->copy()->startOfMonth()->utc())
+            ->selectRaw('SUM(price) AS revenue_month, SUM(cost) AS cost_month')
+            ->selectRaw('SUM(CASE WHEN created_at >= ? THEN price ELSE 0 END) AS revenue_today', [$today])
+            ->selectRaw('SUM(CASE WHEN created_at >= ? THEN cost ELSE 0 END) AS cost_today', [$today])
+            ->first();
 
         return [
             'counts' => (clone $orders)->where('created_at', '>=', $today)->selectRaw('status, COUNT(*) AS total')->groupBy('status')->pluck('total', 'status'),
-            'revenue' => ['today' => (int) $money($today)->revenue, 'month' => (int) $money($month)->revenue],
-            'cost' => ['today' => (int) $money($today)->cost, 'month' => (int) $money($month)->cost],
+            'revenue' => ['today' => (int) $money->revenue_today, 'month' => (int) $money->revenue_month],
+            'cost' => ['today' => (int) $money->cost_today, 'month' => (int) $money->cost_month],
             'stale' => $stale->count(),
             'openAlerts' => DB::table('fraud_alerts')->whereIn('state', ['open', 'investigating'])->count(),
             'lastScan' => \App\Services\ServiceReadiness::lastScan(),

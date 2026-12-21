@@ -2,15 +2,17 @@
 
 namespace Tests\Feature;
 
+use App\Models\User;
 use App\Services\CatalogSyncService;
 use App\Services\FraudMonitor;
 use App\Services\Suppliers\SupplierDriver;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
 /**
- * Penjaga regresi performa untuk backlog A8: sinkronisasi katalog dan FraudMonitor
+ * Sinkronisasi katalog, FraudMonitor, dan halaman operasional admin
  * harus tetap menghasilkan data yang sama tanpa jumlah query yang tumbuh per baris.
  */
 class PerformanceRegressionTest extends TestCase
@@ -21,6 +23,123 @@ class PerformanceRegressionTest extends TestCase
     {
         parent::setUp();
         $this->seed();
+    }
+
+    public function test_admin_pages_keep_query_counts_constant_at_one_hundred_thousand_transactions(): void
+    {
+        $this->travelTo(now('UTC')->setDate(2026, 12, 15)->setTime(5, 0));
+        $admin = User::factory()->create(['role' => 'admin']);
+        $members = User::factory()->count(23)->create();
+        $product = DB::table('products')->value('id');
+        $this->get('/admin')->assertNotFound();
+        $this->get('/admin/transaksi')->assertNotFound();
+        $this->actingAs($admin);
+
+        // Kompilasi Blade sebelum pengukuran sekaligus periksa hasil SUM tanpa transaksi.
+        $empty = $this->get('/admin')->assertOk();
+        $this->assertSame(['today' => 0, 'month' => 0], $empty->viewData('revenue'));
+        $this->assertSame(['today' => 0, 'month' => 0], $empty->viewData('cost'));
+        $this->assertSame(0, $this->get('/admin/transaksi')->assertOk()->viewData('orders')->total());
+
+        $limits = ['/admin' => 10, '/admin/transaksi' => 3];
+        $baseline = [];
+        $inserted = 0;
+
+        foreach ([1000, 100000] as $total) {
+            $seedStart = hrtime(true);
+            $this->insertOrders($inserted, $total, $members->modelKeys(), $product);
+            fwrite(STDERR, sprintf("\nPembuatan %d transaksi tambahan | %d ms\n", $total - $inserted, intdiv(hrtime(true) - $seedStart, 1000000)));
+            $inserted = $total;
+            $this->assertDatabaseCount('transactions', $total);
+            $groups = intdiv($total, 10);
+
+            foreach (array_keys($limits) as $url) {
+                [$response, $queries] = $this->measureAdminPage($url, $total);
+                $baseline[$url] ??= $queries;
+                $this->assertSame($baseline[$url], $queries, "Jumlah kueri $url berubah pada $total transaksi.");
+
+                $orders = $response->viewData('orders');
+                if ($url === '/admin') {
+                    $this->assertSame(['today' => 3 * $groups * 12000, 'month' => 4 * $groups * 12000], $response->viewData('revenue'));
+                    $this->assertSame(['today' => 3 * $groups * 10000, 'month' => 4 * $groups * 10000], $response->viewData('cost'));
+                    $this->assertSame($groups, $response->viewData('stale'));
+                    $this->assertSame(3 * $groups, (int) $response->viewData('counts')['success']);
+                    $this->assertCount(10, $orders);
+                    $this->assertSame('PERF-7', $orders->first()->ref_id);
+                } else {
+                    $this->assertSame($total, $orders->total());
+                    $this->assertCount(20, $orders);
+                    $this->assertSame('PERF-'.$total, $orders->first()->ref_id);
+                }
+            }
+        }
+
+        foreach ($limits as $url => $limit) {
+            $this->assertLessThanOrEqual($limit, $baseline[$url], $url);
+        }
+
+        $this->actingAs($members->first())->get('/admin')->assertForbidden();
+        $this->get('/admin/transaksi')->assertForbidden();
+        $history = $this->get('/riwayat')->assertOk()->viewData('orders');
+        $this->assertTrue($history->isNotEmpty());
+        $this->assertSame([$members->first()->id], $history->pluck('user_id')->unique()->all());
+    }
+
+    /** @return array{TestResponse, int} */
+    private function measureAdminPage(string $url, int $total): array
+    {
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        try {
+            $start = hrtime(true);
+            $response = $this->get($url);
+            $ms = intdiv(hrtime(true) - $start, 1000000);
+            $queries = count(DB::getQueryLog());
+        } finally {
+            DB::disableQueryLog();
+            DB::flushQueryLog();
+        }
+
+        fwrite(STDERR, sprintf("\n%s %s | %d transaksi | %d kueri | %d ms\n", DB::getDriverName(), $url, $total, $queries, $ms));
+        $response->assertOk();
+        $this->assertLessThan(5000, $ms, "$url pada $total transaksi");
+
+        return [$response, $queries];
+    }
+
+    private function insertOrders(int $inserted, int $total, array $members, int $product): void
+    {
+        $now = now()->utc();
+        $today = $now->toDateTimeString();
+        $midnight = now('Asia/Jakarta')->startOfDay()->utc();
+        $yesterday = $midnight->copy()->subSecond()->toDateTimeString();
+        $startOfDay = $midnight->toDateTimeString();
+        $lastMonth = now('Asia/Jakarta')->startOfMonth()->utc()->subSecond()->toDateTimeString();
+        $stale = $now->copy()->subMinutes(20)->toDateTimeString();
+        // Tiap sepuluh transaksi mencakup tiga sukses hari ini dan satu sukses kemarin yang masuk KPI bulan ini.
+        while ($inserted < $total) {
+            $rows = [];
+            $end = min($inserted + 500, $total);
+            while ($inserted < $end) {
+                $id = ++$inserted;
+                $case = $id % 10;
+                $rows[] = [
+                    'trx_id' => 'T-'.$id, 'ref_id' => 'PERF-'.$id,
+                    'user_id' => $members[$id % count($members)], 'product_id' => $product,
+                    'sku' => 'PERF', 'destination' => 'TEST-'.$id,
+                    'price' => 12000, 'cost' => 10000, 'max_cost' => 11000,
+                    'mode' => $case === 5 ? 'sandbox' : 'production',
+                    'environment' => $case === 6 ? 'testing' : 'mock',
+                    'status' => match ($case) { 7, 9 => 'pending', 8 => 'failed', default => 'success' },
+                    'created_at' => match ($case) {
+                        1 => $startOfDay, 3 => $yesterday, 4 => $lastMonth,
+                        7 => $stale, default => $today,
+                    },
+                    'updated_at' => $today,
+                ];
+            }
+            DB::table('transactions')->insert($rows);
+        }
     }
 
     /** @return array<int, array<string, mixed>> */
