@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Services\AdminBulkCatalog;
 use App\Services\AdminOperations;
 use App\Services\AdminReconciliationService;
+use App\Services\AdminWebhookHistory;
 use App\Services\TradingMode;
 use Illuminate\Support\Facades\DB;
 
@@ -87,12 +88,13 @@ class AdminPanel
         return ['orders' => $query->latest('id')->paginate(20)->withQueryString()];
     }
 
-    public function order(Transaction $order): array
+    public function order(Transaction $order, bool $retryOnly = false): array
     {
         return [
             'order' => $order->load(['user', 'product', 'attempts']),
             'entries' => BalanceMutation::where('reference_type', 'transaction')->where('reference_id', $order->id)->get(),
-            'webhooks' => DB::table('webhook_deliveries')->where('transaction_id', $order->id)->orderBy('attempt')->get(),
+            'webhooks' => app(AdminWebhookHistory::class)->attempts($order, $retryOnly),
+            'retryOnly' => $retryOnly,
         ];
     }
 

@@ -114,9 +114,11 @@ class AdminController
         }, 'transaksi-admin-'.now('Asia/Jakarta')->format('Ymd-His').'.csv', ['Content-Type' => 'text/csv; charset=UTF-8', 'Cache-Control' => 'private, no-store']);
     }
 
-    public function transaction(Transaction $transaction): View
+    public function transaction(Request $request, Transaction $transaction): View
     {
-        return view('admin.transaction', $this->panel->order($transaction));
+        $request->validate(['retry_only' => ['sometimes', 'boolean']]);
+
+        return view('admin.transaction', $this->panel->order($transaction, $request->boolean('retry_only')));
     }
 
     public function updateTransaction(ReviewRequest $request, Transaction $transaction, AdminTransactionService $service): RedirectResponse
