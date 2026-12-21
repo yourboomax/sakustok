@@ -45,6 +45,72 @@ class ServiceReadinessTest extends TestCase
         ]);
     }
 
+    public function test_public_status_with_no_evidence_never_scans_or_contacts_providers(): void
+    {
+        $this->mock(FraudMonitor::class)->shouldNotReceive('scan');
+        $page = $this->get('/status')->assertOk()->assertSee('Status layanan')
+            ->assertSee('Pembelian')->assertSee('Terhambat')->assertSee('Deposit')->assertSee('Belum terverifikasi');
+        $this->assertSame(['Pembelian' => 'Terhambat', 'Deposit' => 'Belum terverifikasi'], $page->viewData('services'));
+        $this->assertDatabaseMissing('settings', ['key' => 'monitor_last_scan']);
+        $this->assertDatabaseMissing('settings', ['key' => 'trading_mode']);
+        $this->assertDatabaseCount('fraud_alerts', 0);
+        $this->assertDatabaseCount('reconciliations', 0);
+        Http::assertNothingSent();
+        Queue::assertNothingPushed();
+    }
+
+    public function test_public_cache_is_short_lived_and_never_contains_admin_or_personal_data(): void
+    {
+        $private = 'internal-only-123';
+        $member = User::factory()->create();
+        $this->invoice($member);
+        $this->partialMock(ServiceReadiness::class)->shouldReceive('report')->twice()->andReturn([
+            'Pembelian' => ['state' => 'Siap', 'checks' => [['reason' => $member->email, 'action' => $private]]],
+            'Deposit' => ['state' => 'Siap'],
+            'Internal' => ['state' => $private],
+        ], [
+            'Pembelian' => ['state' => 'Terhambat', 'checks' => [['reason' => $private]]],
+            'Deposit' => ['state' => $private],
+        ]);
+        $ready = ['Pembelian' => 'Siap', 'Deposit' => 'Siap'];
+        $page = $this->get('/status')->assertOk()->assertViewHas('services', $ready);
+        $asOf = $page->viewData('asOf');
+        $this->assertSame(['services' => $ready, 'asOf' => $asOf], cache('status.public.v1.1.1'));
+        $this->travel(29)->seconds();
+        $again = $this->actingAs($member)->get('/status?detail=1')->assertOk()
+            ->assertViewHas('asOf', $asOf)->assertViewHas('services', $ready);
+        $this->travel(2)->seconds();
+        $changed = $this->get('/status')->assertOk()->assertDontSee($asOf)->assertViewHas('services', [
+            'Pembelian' => 'Terhambat', 'Deposit' => 'Belum terverifikasi',
+        ]);
+        foreach ([$page, $again, $changed] as $response) {
+            foreach ([$private, $member->email, 'hidden-test', 'hidden-invoice', 'Digiflazz', 'TriPay',
+                '/admin', '/api/v1', 'callback', 'monitor_last_scan', 'supplier_balance', 'checks'] as $term) {
+                $response->assertDontSee($term);
+            }
+        }
+        Http::assertNothingSent();
+        Queue::assertNothingPushed();
+    }
+
+    public function test_public_cache_does_not_reuse_live_results_when_mode_or_activation_changes(): void
+    {
+        $this->partialMock(ServiceReadiness::class)->shouldReceive('report')->twice()->andReturn([
+            'Pembelian' => ['state' => 'Siap'], 'Deposit' => ['state' => 'Siap'],
+        ]);
+        $this->get('/status')->assertOk()->assertViewHas('services', ['Pembelian' => 'Siap', 'Deposit' => 'Siap']);
+        DB::table('settings')->where('key', 'deposits_activation')->update(['value' => 'off']);
+        $this->get('/status')->assertOk()->assertViewHas('services', ['Pembelian' => 'Siap', 'Deposit' => 'Belum tersedia']);
+        foreach (['mock', 'digiflazz', 'invalid'] as $driver) {
+            config(['h2h.driver' => $driver, 'h2h.testing' => true]);
+            $this->get('/status')->assertOk()->assertViewHas('services', [
+                'Pembelian' => 'Belum tersedia', 'Deposit' => 'Belum tersedia',
+            ])->assertDontSee('Siap')->assertDontSee('mock')->assertDontSee('testing');
+        }
+        Http::assertNothingSent();
+        Queue::assertNothingPushed();
+    }
+
     public function test_inspection_shows_cases_without_financial_writes_or_secrets(): void
     {
         $admin = User::factory()->create(['role' => 'admin']);
@@ -94,6 +160,8 @@ class ServiceReadinessTest extends TestCase
         $this->assertSame('Terhambat', $service->report()['Pembelian']['state']);
         DB::table('settings')->where('key', 'supplier_balance')->update(['value' => json_encode($snapshot + ['amount' => 100000])]);
         $this->assertSame('Siap', $service->report()['Pembelian']['state']);
+        $this->get('/status')->assertOk()->assertViewHas('services', ['Pembelian' => 'Siap', 'Deposit' => 'Belum tersedia'])
+            ->assertDontSee('Digiflazz')->assertDontSee('100000');
         $this->assertSame('Terhambat', $service->report()['Deposit']['state']);
         config(['queue.default' => 'sync']);
         $this->assertSame('Terhambat', $service->report()['Pembelian']['state']);
@@ -128,6 +196,8 @@ class ServiceReadinessTest extends TestCase
         $report = $service->report();
         $this->assertSame('Siap', $report['Deposit']['state']);
         $this->assertSame('Terhambat', $report['Pembelian']['state']);
+        $this->get('/status')->assertOk()->assertViewHas('services', ['Pembelian' => 'Terhambat', 'Deposit' => 'Siap'])
+            ->assertDontSee('hidden-invoice')->assertDontSee('hidden-test')->assertDontSee($user->email);
         $this->get('/faq')->assertOk()->assertSee('Deposit siap.')->assertSee('Pembelian sedang terhambat.')->assertDontSee('hidden-test');
         $this->actingAs($user)->get('/deposit')->assertOk()->assertSee('Deposit siap.');
         $this->get('/beli')->assertOk()->assertSee('Pembelian sedang terhambat.');
