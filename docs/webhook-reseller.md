@@ -4,9 +4,15 @@
 
 1. Masuk dengan email terverifikasi dan pilih **Playground sandbox**. Cek saldo tetap Rp1.000.000 dan lihat produk contoh. Semua contoh memakai data bawaan tanpa membaca kunci, URL, pesanan, atau saldo akun.
 2. Jalankan transaksi sukses, gagal atau pending. Simulasi langsung menunjukkan hasil skenario. API yang memakai antrean dapat mengembalikan pending dahulu. Tekan **Cek status** untuk memakai referensi yang sama. Lima referensi terakhir tersedia per akun dan sesi. Pending tetap pending dan tidak menghasilkan webhook final.
-3. Salin contoh permintaan, respons atau webhook final. Placeholder hanya untuk dokumentasi. Hitung tanda tangan di server sendiri sesuai panduan API. Playground tidak mengirim apa pun. Pengujian langsung lewat API sandbox dengan URL webhook terdaftar dapat mengirim HTTP sungguhan.
+3. Salin contoh permintaan, respons atau webhook final. Placeholder hanya untuk dokumentasi. Hitung tanda tangan di server sendiri sesuai panduan API. Playground dan transaksi API sandbox tidak mengirim webhook ke luar.
 4. Buka **Monitor webhook** untuk melihat percobaan akun di luar playground. Ringkasan menghitung seluruh hasil sesuai mode, waktu pembuatan dan potongan referensi. Filter hasil mempersempit daftar. Waktu ditampilkan dalam WIB. Tanda garis pada HTTP berarti tidak ada kode yang tercatat.
 5. Cocokkan percobaan berdasarkan mode dan referensi. **Kirim ulang sekarang** memajukan jadwal terakhir dan dapat mengirim ke URL terdaftar. Gunakan hanya setelah memastikan penerima siap menangani duplikat. Pengiriman yang sudah jatuh tempo, diklaim, dimulai, atau diterima tidak dapat dimajukan. Hubungi dukungan jika antrean tertahan.
+
+## Pemeriksaan admin
+
+Di detail transaksi, bagian **Webhook member** menunjukkan ID event, nomor percobaan, HTTP, hasil, waktu mulai POST, penerimaan dan jadwal dalam WIB. Hanya delapan karakter awal token klaim panjang yang terlihat. Gunakan ID event untuk mencocokkan catatan tanpa membagikan URL atau token lengkap.
+
+**Perlu kirim ulang** menyaring kegagalan HTTP terakhir pada riwayat yang masih tersedia. Bukti penerimaan, klaim aktif, jadwal kirim atau percobaan yang digantikan menutup kandidat. Periksa hasil ambigu di **Semua percobaan**. Konfirmasikan log penerima, terutama untuk data lama yang telah melewati masa retensi. Filter ini hanya membaca data dan tidak mengirim permintaan.
 
 ## Penerima
 

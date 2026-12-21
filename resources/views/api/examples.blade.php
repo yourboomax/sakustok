@@ -12,6 +12,7 @@
         'GET /balance' => [null, [...$ok, 'data' => ['mode' => 'sandbox', 'balance' => 1000000]]],
         'GET /products' => [null, [...$ok, 'data' => [[
             'sku' => 'TEST-SUCCESS', 'name' => 'Uji berhasil', 'brand' => 'Sandbox', 'needs_zone' => false,
+            'description' => null, 'notes' => null, 'process_estimate' => null,
             'category' => 'sandbox', 'price' => 1500, 'status' => 'active',
         ]], 'meta' => ['mode' => 'sandbox', 'currency' => 'IDR', 'count' => 1, 'full' => true]]],
         'POST /check-id' => [$player, [...$ok, 'data' => [...$player, 'nickname' => 'Sandbox-2345', 'simulated' => true]]],

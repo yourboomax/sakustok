@@ -92,7 +92,7 @@
                                 @forelse ($products as $product)
                                     <label class="flex min-h-16 cursor-pointer items-center gap-3 rounded-xl border border-slate-200 p-4">
                                         <input type="radio" name="sku" x-model="sku" value="{{ $product['sku'] }}" @disabled($product['status'] !== 'active') required>
-                                        <span class="text-sm"><strong class="block">{{ $product['name'] }}</strong>Rp{{ number_format($product['price'], 0, ',', '.') }}{{ $product['status'] === 'active' ? '' : ' · tidak tersedia' }}</span>
+                                        <span class="text-sm"><strong class="block">{{ $product['name'] }}</strong>Rp{{ number_format($product['price'], 0, ',', '.') }}{{ $product['status'] === 'active' ? '' : ' · tidak tersedia' }}<x-product-info :product="$product" /></span>
                                     </label>
                                 @empty
                                     <p class="text-sm text-slate-600">Belum ada nominal untuk layanan ini.</p>

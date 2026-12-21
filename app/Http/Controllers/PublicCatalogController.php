@@ -63,6 +63,7 @@ class PublicCatalogController extends Controller
                 ['name' => $found['name'], 'url' => $categoryUrl],
                 ['name' => $found['brand'], 'url' => $brandUrl],
             ],
+            'products' => $company->brandProducts($found['slug'], $found['brand']),
             'brand' => ['name' => $found['brand'], 'total' => $found['total'], 'category' => $found['name'], 'url' => $brandUrl],
         ]);
     }

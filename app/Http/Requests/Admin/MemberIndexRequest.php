@@ -13,7 +13,7 @@ class MemberIndexRequest extends FormRequest
             'admin.members.index' => ['active', 'frozen'],
             'admin.transactions.index' => ['pending', 'success', 'failed'],
             'admin.deposits.index' => ['unpaid', 'paid', 'expired', 'failed'],
-            'admin.products.index' => ['active', 'inactive', 'disturbed'],
+            'admin.products.index' => ['active', 'inactive', 'disturbed', 'archived'],
             default => [],
         };
 

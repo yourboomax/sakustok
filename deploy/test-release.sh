@@ -4,14 +4,16 @@
 #   bash deploy/test-release.sh
 #
 # 1. Determinisme: deploy/build-release.sh dijalankan dua kali untuk commit yang sama,
-#    dengan timestamp dan izin public/build yang berbeda, lalu sha256 dibandingkan.
-# 2. Keamanan: release-command.sh dijalankan sebagai forced command di HOME sementara;
+#    dengan timestamp public/build yang berbeda, lalu sha256 dibandingkan.
+# 2. Ekstraksi: tar biasa harus memulihkan aplikasi, manifest dan semua aset Vite.
+# 3. Keamanan: release-command.sh dijalankan sebagai forced command di HOME sementara;
 #    path traversal, symlink, checksum, rahasia, rerun identik, dan arsip berbeda untuk
 #    SHA yang sama semuanya harus ditolak atau diterima sesuai aturan.
 #
-# Memerlukan: bash, git, GNU tar, sha256sum, base64, awk, grep, dan php (hanya untuk
+# Memerlukan: bash, git, GNU tar, sha256sum, base64, awk, grep, Python 3, dan php (hanya untuk
 # memeriksa urutan: arsip yang sah harus diterima lalu berhenti di skrip instalasi).
 set -Eeuo pipefail
+export TZ=UTC
 
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$repo"
@@ -44,7 +46,48 @@ epoch="$(git log -1 --format=%ct HEAD)"
 tar -tvf "$work/first/release.tar" | grep -q "$(date -u -d "@$epoch" '+%Y-%m-%d')" \
     && pass "timestamp entri memakai commit ($epoch)" || bad "timestamp entri bukan mtime commit"
 
-# --- 2. Keamanan release-command.sh ---------------------------------------------
+# --- 2. Jalur ekstraksi yang dipakai release-command.sh dan remote-release.sh ---
+printf 'Ekstraksi paket rilis\n'
+sha="$(git rev-parse HEAD)"
+mkdir "$work/package" "$work/installed"
+tar -xf "$work/first/release.tar" -C "$work/package"
+(cd "$work/package" && sha256sum -c SHA256SUMS)
+tar -tf "$work/package/$sha.tar" > "$work/entries.txt"
+tar -xf "$work/package/$sha.tar" -C "$work/installed"
+for file in artisan bootstrap/app.php public/index.php; do
+    git show "$sha:$file" | cmp - "$work/installed/$file"
+done
+pass "berkas aplikasi hasil ekstraksi sama dengan commit"
+
+python_bin="$(command -v python3 || command -v python)"
+"$python_bin" - "$work/entries.txt" "$work/installed" <<'PY'
+from collections import Counter
+import json
+from pathlib import Path
+import sys
+
+entries = Counter(Path(line) for line in Path(sys.argv[1]).read_text().splitlines())
+installed = Path(sys.argv[2])
+root = Path("public/build")
+manifest = root / "manifest.json"
+if entries[manifest] != 1:
+    sys.exit(f"GAGAL: {manifest} harus muncul tepat sekali, ditemukan {entries[manifest]}")
+for source in root.rglob("*"):
+    if source.is_file() and (entries[source] != 1 or (installed / source).read_bytes() != source.read_bytes()):
+        sys.exit(f"GAGAL: aset hilang, ganda atau berbeda: {source}")
+assets = json.loads((installed / manifest).read_text())
+for entry, suffix in [("resources/css/app.css", ".css"), ("resources/js/app.js", ".js")]:
+    if not assets[entry]["file"].endswith(suffix):
+        sys.exit(f"GAGAL: tipe aset tidak sesuai: {entry}")
+for item in assets.values():
+    for name in [item["file"], *item.get("css", []), *item.get("assets", [])]:
+        path = root / name
+        if not path.is_relative_to(root) or ".." in path.parts or not path.is_file() or not path.stat().st_size:
+            sys.exit(f"GAGAL: referensi manifest tidak valid: {name}")
+print("  ok   satu manifest, CSS, JS dan seluruh aset Vite identik setelah ekstraksi standar")
+PY
+
+# --- 3. Keamanan release-command.sh ---------------------------------------------
 printf 'Keamanan release-command.sh\n'
 # release-command.sh memakai install -d -m dan install -m, yang tidak bisa mengatur
 # izin pada sistem berkas Windows (FAT/NTFS lewat Git Bash). Di sana bagian ini
@@ -54,7 +97,6 @@ if [ "$(uname -o 2>/dev/null || true)" = Msys ]; then
 else
 php="$(command -v php || true)"
 command_script="$repo/deploy/release-command.sh"
-sha="$(git rev-parse HEAD)"
 good="$work/first/$sha.tar"
 
 # Paket luar (SHA.tar + SHA256SUMS) dengan tar yang sama seperti workflow.

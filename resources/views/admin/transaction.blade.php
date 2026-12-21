@@ -13,7 +13,31 @@
                 <pre class="mt-3 overflow-x-auto rounded-lg bg-slate-950 p-4 text-xs leading-6 text-slate-100">{{ json_encode(['request' => $attempt->request, 'response' => $attempt->raw_response], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE) }}</pre>
             </details>
         @empty<p>Belum ada percobaan.</p>@endforelse
-        @foreach ($webhooks as $item)<p class="text-sm">Webhook {{ $item->attempt }} · HTTP {{ $item->http_status ?: 'Belum ada respons' }}</p>@endforeach
+    </x-admin.card>
+    <x-admin.card title="Webhook member" id="webhook">
+        <nav class="flex flex-wrap gap-3 text-sm font-semibold" aria-label="Filter webhook">
+            @foreach ([0 => 'Semua percobaan', 1 => 'Perlu kirim ulang'] as $filter => $label)
+                <a href="{{ route('admin.transactions.show', ['transaction' => $order, 'retry_only' => $filter]) }}#webhook"
+                   @if ($retryOnly === (bool) $filter) aria-current="page" @endif
+                   @class(['rounded-lg px-3 py-2', 'bg-indigo-700 text-white' => $retryOnly === (bool) $filter, 'bg-slate-100 text-indigo-800' => $retryOnly !== (bool) $filter])>{{ $label }}</a>
+            @endforeach
+        </nav>
+        <p class="text-sm text-slate-600">Filter menampilkan kegagalan terakhir tanpa bukti penerimaan, klaim atau jadwal aktif. Cocokkan dengan log penerima sebelum mengambil tindakan. Hasil tidak pasti perlu diperiksa di semua percobaan.</p>
+        @forelse ($webhooks as $item)
+            <article class="space-y-3 rounded-xl border p-4 text-sm">
+                <h3 class="font-semibold">Percobaan {{ $item->attempt }} · HTTP {{ $item->http_status ?? 'Belum ada respons' }}</h3>
+                <dl class="grid gap-3 sm:grid-cols-2">
+                    <div><dt class="text-slate-600">ID event</dt><dd class="break-all font-mono">{{ $item->event_id ?? 'Belum tercatat' }}</dd></div>
+                    <div><dt class="text-slate-600">Hasil</dt><dd>{{ $item->outcome ?? 'Belum tercatat' }}</dd></div>
+                    @foreach (['post_started_at' => 'POST dimulai', 'delivered_at' => 'Diterima', 'next_retry_at' => 'Jadwal kirim'] as $key => $label)
+                        <div><dt class="text-slate-600">{{ $label }}</dt><dd>{{ $item->{$key} ? \Illuminate\Support\Carbon::parse($item->{$key}, 'UTC')->timezone('Asia/Jakarta')->format('d/m/Y H:i:s').' WIB' : '—' }}</dd></div>
+                    @endforeach
+                    <div><dt class="text-slate-600">Token klaim (potongan)</dt><dd class="font-mono">{{ $item->claim_prefix !== null ? $item->claim_prefix.'…' : '—' }}</dd></div>
+                </dl>
+            </article>
+        @empty
+            <p class="text-sm">{{ $retryOnly ? 'Tidak ada kegagalan yang sesuai filter.' : 'Belum ada percobaan webhook.' }}</p>
+        @endforelse
     </x-admin.card>
     <x-admin.card title="{{ $order->needs_review ? 'Perlu tinjauan' : 'Tindakan admin' }}">
         <p class="text-sm leading-6 text-slate-600">Status akhir tidak bisa diganti. Refund manual hanya untuk debit transaksi gagal yang belum dikembalikan. Timeout harus tetap diproses.</p>

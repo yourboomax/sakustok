@@ -113,7 +113,7 @@ class ServiceReadiness
         $catalog = $sync && $sync->status !== 'success'
             ? $this->check('Katalog', $sync->status === 'failed' ? false : null, $sync->status === 'failed' ? 'Sinkronisasi gagal.' : 'Sinkronisasi belum selesai.', $action)
             : $this->recent('Katalog', $sync?->updated_at, 65, $action);
-        $mapped = DB::table('products as p')->join('product_prices as pp', 'pp.product_id', '=', 'p.id')
+        $mapped = DB::table('products as p')->whereNull('p.deleted_at')->join('product_prices as pp', 'pp.product_id', '=', 'p.id')
             ->join('supplier_products as s', 's.product_id', '=', 'p.id')
             ->where('p.environment', 'live')->where('p.status', 'active')->where('pp.tier', 'public')
             ->where('s.supplier', 'digiflazz')->where('s.is_active', true)->where('s.is_blocked', false)

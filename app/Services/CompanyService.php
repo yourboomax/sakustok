@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\User;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
@@ -55,6 +56,13 @@ class CompanyService
         return $match === null ? null : [...$category, 'brand' => $match->brand, 'total' => (int) $match->total];
     }
 
+    public function brandProducts(string $category, string $brand): LengthAwarePaginator
+    {
+        return $this->sellable()->where('c.slug', $category)->where('p.brand', $brand)
+            ->orderBy('p.name')->orderBy('p.id')
+            ->paginate(24, ['p.name', 'p.description', 'p.process_estimate', 'p.notes']);
+    }
+
     /** @return array<string, array{name: string, type: string, total: int}> */
     public function categoryIndex(): array
     {
@@ -75,7 +83,7 @@ class CompanyService
      */
     private function sellable(): Builder
     {
-        return DB::table('products as p')->join('categories as c', 'c.id', '=', 'p.category_id')
+        return DB::table('products as p')->whereNull('p.deleted_at')->join('categories as c', 'c.id', '=', 'p.category_id')
             ->join('product_prices as prices', 'prices.product_id', '=', 'p.id')
             ->where('prices.tier', 'public')->where('p.environment', TradingMode::current())
             ->where('p.status', 'active')->where('c.type', '!=', 'sandbox')->whereNotNull('p.brand')

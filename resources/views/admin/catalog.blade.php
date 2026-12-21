@@ -51,7 +51,9 @@
                         <p @class(['font-semibold', 'text-teal-800' => $offer->available && !$offer->is_blocked, 'text-rose-800' => !$offer->available || $offer->is_blocked])>{{ $offer->is_blocked ? 'Diblokir admin' : ($offer->available ? 'Tersedia' : 'Tidak tersedia') }}</p>
                     </div>
                     <div class="min-w-0 md:text-right">
-                        @if ($offer->product_id)
+                        @if ($offer->archived_at)
+                            <a class="inline-block break-all py-3 font-bold text-indigo-700 hover:underline" href="{{ route('admin.products.index', ['status' => 'archived', 'q' => $offer->sku]) }}">Arsip {{ $offer->sku }}</a>
+                        @elseif ($offer->product_id)
                             <a href="{{ route('admin.products.show', $offer->product_id) }}" class="inline-block break-all py-3 font-bold text-indigo-700 hover:underline">Kelola {{ $offer->sku }}</a>
                         @elseif ($offer->available)
                             <a class="inline-block rounded-xl border border-indigo-200 px-4 py-3 font-semibold text-indigo-800 hover:bg-indigo-50" href="{{ route('admin.catalog.show', $offer->id) }}">Petakan produk</a>

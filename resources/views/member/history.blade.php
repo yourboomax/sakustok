@@ -33,7 +33,7 @@
                         <strong class="tabular-nums md:text-right">Rp{{ number_format($order->price, 0, ',', '.') }}</strong>
                         <div>
                             <span data-status><x-member-status :value="$order->status" /></span>
-                            @if (in_array($order->status, ['pending', 'success'], true))
+                            @if ($order->product && !$order->product->trashed() && in_array($order->status, ['pending', 'success'], true))
                                 <div data-repeat @if ($order->status === 'pending')hidden @endif>
                                     <a class="flex min-h-11 items-center font-semibold text-indigo-700 underline" href="{{ route('orders.repeat', $order->id) }}#nominal">Beli lagi</a>
                                 </div>
