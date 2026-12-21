@@ -48,6 +48,30 @@ Alpine.data('submitState', () => ({
     },
 }));
 
+Alpine.data('depositCountdown', () => ({
+    elapsed: 0,
+    timer: null,
+    init() {
+        const rows = this.$el.querySelectorAll('[data-remaining]');
+        if (!rows.length) return;
+        const last = Math.max(...Array.from(rows, row => Number(row.dataset.remaining)));
+        // Gunakan sisa waktu dari server. Tab yang sempat tertidur langsung mengejar waktu.
+        const start = Date.now();
+        this.timer = setInterval(() => {
+            this.elapsed = Math.floor((Date.now() - start) / 1000);
+            if (this.elapsed >= last) this.destroy();
+        }, 1000);
+    },
+    destroy() {
+        clearInterval(this.timer);
+    },
+    format(seconds) {
+        const left = Math.max(0, seconds - this.elapsed);
+        return [Math.floor(left / 3600), Math.floor(left / 60) % 60, left % 60]
+            .map(value => String(value).padStart(2, '0')).join(':');
+    },
+}));
+
 Alpine.data('orderStatus', () => ({
     timer: null,
     busy: false,
