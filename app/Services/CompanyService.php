@@ -83,7 +83,7 @@ class CompanyService
      */
     private function sellable(): Builder
     {
-        return DB::table('products as p')->join('categories as c', 'c.id', '=', 'p.category_id')
+        return DB::table('products as p')->whereNull('p.deleted_at')->join('categories as c', 'c.id', '=', 'p.category_id')
             ->join('product_prices as prices', 'prices.product_id', '=', 'p.id')
             ->where('prices.tier', 'public')->where('p.environment', TradingMode::current())
             ->where('p.status', 'active')->where('c.type', '!=', 'sandbox')->whereNotNull('p.brand')

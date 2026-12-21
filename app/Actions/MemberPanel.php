@@ -135,7 +135,7 @@ class MemberPanel
 
     public function history(User $user, array $filters): LengthAwarePaginator
     {
-        return $this->filteredOrders($user, $filters)->with('product:id,name,brand')->latest('id')->paginate(20)->withQueryString();
+        return $this->filteredOrders($user, $filters)->with('product:id,name,brand,deleted_at')->latest('id')->paginate(20)->withQueryString();
     }
 
     public function orderDetail(User $user, int $id): ?Transaction
