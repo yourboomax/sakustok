@@ -13,7 +13,10 @@ use App\Services\AdminOperations;
 use App\Services\AdminReconciliationService;
 use App\Services\AdminWebhookHistory;
 use App\Services\TradingMode;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\LazyCollection;
 
 class AdminPanel
 {
@@ -100,11 +103,37 @@ class AdminPanel
 
     public function deposits(array $filters): array
     {
-        return ['deposits' => Deposit::with('user')->when($filters['q'] ?? null, fn ($query, $q) => $query->where(fn ($query) => $query
-            ->where('merchant_ref', 'like', "%$q%")->orWhere('gateway_ref', $q)))
+        return ['deposits' => $this->depositQuery($filters)->latest('id')->paginate(20)->withQueryString()];
+    }
+
+    private function depositQuery(array $filters): Builder
+    {
+        $reference = $filters['q'] ?? null;
+
+        return Deposit::with('user:id,name,email')
+            ->select([
+                'id', 'user_id', 'merchant_ref', 'gateway_ref', 'method', 'amount', 'fee',
+                'status', 'needs_review', 'created_at', 'expired_at', 'paid_at',
+            ])
+            ->when(filled($reference), fn ($query) => $query->where(fn ($query) => $query
+                ->where('merchant_ref', 'like', "%$reference%")->orWhere('gateway_ref', $reference)))
             ->when($filters['status'] ?? null, fn ($query, $status) => $query->where('status', $status))
             ->when($filters['review'] ?? null, fn ($query) => $query->where('needs_review', true))
-            ->latest('id')->paginate(20)->withQueryString()];
+            ->when($filters['from'] ?? null, fn ($query, $from) => $query
+                ->where('created_at', '>=', Carbon::parse($from, 'Asia/Jakarta')->startOfDay()->utc()))
+            ->when($filters['until'] ?? null, fn ($query, $until) => $query
+                ->where('created_at', '<', Carbon::parse($until, 'Asia/Jakarta')->addDay()->startOfDay()->utc()));
+    }
+
+    public function depositRows(array $filters): LazyCollection
+    {
+        return $this->depositQuery($filters)->lazyByIdDesc(500)->map(fn (Deposit $deposit) => [
+            $deposit->created_at?->timezone('Asia/Jakarta')->format('Y-m-d H:i:s'),
+            $deposit->merchant_ref, $deposit->gateway_ref, $deposit->user?->name, $deposit->user?->email,
+            $deposit->method, $deposit->amount, $deposit->fee, $deposit->status, $deposit->needs_review ? 'Ya' : 'Tidak',
+            $deposit->expired_at->timezone('Asia/Jakarta')->format('Y-m-d H:i:s'),
+            $deposit->paid_at?->timezone('Asia/Jakarta')->format('Y-m-d H:i:s'),
+        ]);
     }
 
     public function products(array $filters): array

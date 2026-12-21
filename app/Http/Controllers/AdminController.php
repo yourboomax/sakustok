@@ -125,21 +125,30 @@ class AdminController
         return back()->with('notice', $announcement->wasRecentlyCreated ? 'Pengumuman dibuat.' : 'Pengumuman diperbarui.');
     }
 
-    public function exportTransactions(MemberIndexRequest $request): StreamedResponse    {
+    public function exportTransactions(MemberIndexRequest $request): StreamedResponse
+    {
         $ids = $this->panel->orders($request->validated())['orders']->getCollection()->pluck('id');
-        $orders = \App\Models\Transaction::whereKey($ids)->with('user:id,name')->lazyById(500);
+        $rows = Transaction::whereKey($ids)->with('user:id,name')->lazyById(500)->map(fn (Transaction $order) => [
+            $order->created_at->timezone('Asia/Jakarta')->format('Y-m-d H:i:s'), $order->trx_id, $order->ref_id, $order->user?->name,
+            $order->sku, $order->destination, $order->zone, $order->price, $order->cost, $order->status, $order->sn,
+        ]);
 
-        return response()->streamDownload(function () use ($orders) {
+        return $this->downloadCsv('transaksi-admin', [
+            'tanggal', 'trx_id', 'ref_id', 'member', 'sku', 'tujuan', 'zona', 'harga', 'modal', 'status', 'sn',
+        ], $rows);
+    }
+
+    private function downloadCsv(string $prefix, array $header, iterable $rows): StreamedResponse
+    {
+        return response()->streamDownload(function () use ($header, $rows) {
             $stream = fopen('php://output', 'w');
-            fputcsv($stream, ['tanggal', 'trx_id', 'ref_id', 'member', 'sku', 'tujuan', 'zona', 'harga', 'modal', 'status', 'sn'], ',', '"', '');
-            foreach ($orders as $order) {
-                $row = [$order->created_at->timezone('Asia/Jakarta')->format('Y-m-d H:i:s'), $order->trx_id, $order->ref_id, $order->user?->name,
-                    $order->sku, $order->destination, $order->zone, $order->price, $order->cost, $order->status, $order->sn];
+            fputcsv($stream, $header, ',', '"', '');
+            foreach ($rows as $row) {
                 // Cegah spreadsheet menjalankan isi kolom sebagai formula.
                 fputcsv($stream, array_map(fn ($field) => is_string($field) && preg_match('/^\s*[=+@-]/u', $field) ? "'".$field : $field, $row), ',', '"', '');
             }
             fclose($stream);
-        }, 'transaksi-admin-'.now('Asia/Jakarta')->format('Ymd-His').'.csv', ['Content-Type' => 'text/csv; charset=UTF-8', 'Cache-Control' => 'private, no-store']);
+        }, $prefix.'-'.now('Asia/Jakarta')->format('Ymd-His').'.csv', ['Content-Type' => 'text/csv; charset=UTF-8', 'Cache-Control' => 'private, no-store']);
     }
 
     public function transaction(Request $request, Transaction $transaction): View
@@ -159,6 +168,14 @@ class AdminController
     public function deposits(MemberIndexRequest $request): View
     {
         return view('admin.deposits', $this->panel->deposits($request->validated()));
+    }
+
+    public function exportDeposits(MemberIndexRequest $request): StreamedResponse
+    {
+        return $this->downloadCsv('deposit-admin', [
+            'tanggal', 'merchant_ref', 'gateway_ref', 'member', 'email', 'metode', 'nominal', 'biaya',
+            'status', 'perlu_tinjauan', 'batas_waktu', 'dibayar',
+        ], $this->panel->depositRows($request->validated()));
     }
 
     public function updateDeposit(ReviewRequest $request, Deposit $deposit, AdminTransactionService $service): RedirectResponse

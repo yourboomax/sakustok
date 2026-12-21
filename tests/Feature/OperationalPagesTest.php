@@ -44,6 +44,7 @@ class OperationalPagesTest extends TestCase
         foreach ([
             ['/admin', $this->admin, 'Ringkasan operasional', ['Buka monitoring', 'Transaksi hari ini', $this->reference]],
             ['/admin/transaksi', $this->admin, 'Transaksi', ['Unduh CSV', 'Dari tanggal', $this->reference]],
+            ['/admin/deposit', $this->admin, 'Deposit', ['Dari tanggal', 'Sampai tanggal', 'Unduh CSV', 'Perlu tinjauan']],
             ['/riwayat', $this->member, 'Riwayat transaksi', [$this->reference]],
             ['/beli', $this->member, 'Beli produk', ['Saldo', 'Free Fire']],
         ] as [$url, $user, $heading, $content]) {
@@ -55,7 +56,7 @@ class OperationalPagesTest extends TestCase
         Http::assertNothingSent();
     }
 
-    public function test_admin_summary_and_transactions_fit_mobile_and_desktop_in_chrome(): void
+    public function test_admin_summary_transactions_and_deposits_fit_mobile_and_desktop_in_chrome(): void
     {
         $chrome = (new ExecutableFinder)->find(PHP_OS_FAMILY === 'Windows' ? 'chrome' : 'google-chrome');
         $manifest = public_path('build/manifest.json');
@@ -65,7 +66,7 @@ class OperationalPagesTest extends TestCase
         $assets = json_decode(file_get_contents($manifest), true, flags: JSON_THROW_ON_ERROR);
         $css = file_get_contents(public_path('build/'.$assets['resources/css/app.css']['file']));
         $frames = '';
-        foreach (['/admin', '/admin/transaksi'] as $url) {
+        foreach (['/admin', '/admin/transaksi', '/admin/deposit'] as $url) {
             $html = $this->actingAs($this->admin)->get($url)->assertOk()->getContent();
             $html = preg_replace('/<link\b[^>]*>/i', '', $html);
             $document = str_replace('</head>', '<style>'.$css.'</style></head>', $html).<<<'HTML'
@@ -95,7 +96,7 @@ HTML;
                 '--host-resolver-rules=MAP * ~NOTFOUND', '--window-size=1600,1050', '--dump-dom', $uri]);
             $process->setTimeout(150)->mustRun();
             preg_match_all('/data-result="([^"]+)"/', $process->getOutput(), $matches);
-            $this->assertSame(['PASS-390', 'PASS-1440', 'PASS-390', 'PASS-1440'], $matches[1]);
+            $this->assertSame(['PASS-390', 'PASS-1440', 'PASS-390', 'PASS-1440', 'PASS-390', 'PASS-1440'], $matches[1]);
         } finally {
             if (is_file($file)) {
                 unlink($file);
