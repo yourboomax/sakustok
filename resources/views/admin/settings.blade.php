@@ -11,6 +11,10 @@
         </form>
         <p class="text-sm text-slate-600">Perubahan minimum berlaku untuk deposit berikutnya. Margin produk yang sudah ada tidak ikut berubah.</p>
     </x-admin.card>
+    <x-admin.card title="Retensi log">
+        <p class="text-sm text-slate-600">Atur berapa lama log operasional disimpan sebelum dihapus otomatis.</p>
+        <a href="{{ route('admin.retention') }}" class="inline-flex min-h-11 items-center font-bold text-indigo-700 hover:underline">Atur retensi log</a>
+    </x-admin.card>
     <x-admin.card title="Integrasi">
         <p>Driver: {{ config('h2h.driver') }} · Antrean: {{ config('queue.default') }}</p>
         <p class="text-sm text-slate-600">Mode dan kredensial pembayaran hanya bisa dikonfigurasi di server. Panel tidak menampilkan rahasia.</p>

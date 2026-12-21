@@ -8,9 +8,11 @@ use App\Services\Deposits\DepositService;
 use App\Services\FraudMonitor;
 use App\Services\H2hException;
 use App\Services\ImportAllCatalogOffers;
+use App\Services\LogRetention;
 use App\Services\TransactionProcessor;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
+use Illuminate\Validation\ValidationException;
 
 Artisan::command('admin:alamat', function () {
     $this->line(url(AdminEntry::segment()));
@@ -62,10 +64,39 @@ Artisan::command('h2h:score-sellers', function (\App\Services\SellerScoring $sco
     $this->info("Skor diperbarui untuk $count seller.");
 })->purpose('Hitung skor seller dari riwayat upaya transaksi nyata tanpa mengubah urutan');
 
+Artisan::command('h2h:prune-logs
+    {--dry-run : Hitung tanpa menghapus}
+    {--api-logs= : Hari retensi log API}
+    {--security-events= : Hari retensi peristiwa keamanan}
+    {--catalog-syncs= : Hari retensi sinkronisasi katalog}
+    {--webhook-deliveries= : Hari sejak webhook terkirim}
+    {--failed-jobs= : Hari sejak pekerjaan gagal}', function (LogRetention $retention) {
+    $overrides = [];
+    foreach (array_keys(LogRetention::DEFAULTS) as $table) {
+        $option = str_replace('_', '-', $table);
+        if ($this->input->hasParameterOption('--'.$option)) {
+            $overrides[$table] = $this->option($option);
+        }
+    }
+    $dryRun = $this->option('dry-run');
+    try {
+        $results = $retention->prune($overrides, $dryRun);
+    } catch (ValidationException $error) {
+        $this->error('Retensi harus berupa bilangan bulat 7–365000 hari. '.implode(' ', $error->validator->errors()->all()));
+
+        return 1;
+    }
+    $this->table(['Tabel', 'Hari', $dryRun ? 'Akan dihapus (simulasi)' : 'Dihapus'], $results);
+
+    return 0;
+})->purpose('Pangkas log operasional sesuai retensi atau batas sementara per tabel');
+
 Schedule::command('h2h:monitor')->everyMinute()->withoutOverlapping(5);
 
 // Cron hosting berjalan tiap 5 atau 6 menit, jadi jadwal harus jatuh di menit kelipatan 30
 // (00:20 tidak pernah terpanggil oleh cron */6).
+Schedule::command('h2h:prune-logs')->timezone('Asia/Jakarta')->dailyAt('02:30')->withoutOverlapping();
+
 Schedule::call(fn () => app(AdminReconciliationService::class)->record(now('Asia/Jakarta')->subDay()->toDateString()))
     ->name('h2h:reconcile')->timezone('Asia/Jakarta')->dailyAt('00:30')->withoutOverlapping();
 
