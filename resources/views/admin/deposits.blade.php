@@ -3,14 +3,23 @@
         <p class="text-sm text-slate-600">Saklar aktivasi, kesiapan pembayaran, dan kuota tagihan aktif diatur terpisah dari pembelian.</p>
         <a href="{{ route('admin.deposits.activation') }}" class="inline-flex min-h-11 items-center rounded-xl bg-indigo-700 px-4 text-sm font-bold text-white hover:bg-indigo-800">Buka pengaturan aktivasi</a>
     </x-admin.card>
-    <x-admin.card>
+    <x-admin.card title="Riwayat deposit">
+        <p class="text-sm text-slate-600">Tanggal mengikuti waktu pembuatan tagihan dalam WIB. CSV memuat seluruh hasil filter di semua halaman.</p>
         <x-admin.filter label="Referensi tagihan atau pembayaran" :statuses="['unpaid' => 'Belum dibayar', 'paid' => 'Lunas', 'expired' => 'Kedaluwarsa', 'failed' => 'Gagal']">
+            <x-admin.field label="Dari tanggal" name="from" type="date" :value="request('from')" :required="false" />
+            <x-admin.field label="Sampai tanggal" name="until" type="date" :value="request('until')" :required="false" />
             <label class="py-3 text-sm"><input type="checkbox" name="review" value="1" @checked(request()->boolean('review'))> Perlu tinjauan</label>
         </x-admin.filter>
+        <a class="inline-flex min-h-11 items-center rounded-xl bg-white px-4 py-2 text-sm font-bold text-indigo-800 ring-1 ring-indigo-100 hover:bg-indigo-50"
+           href="{{ route('admin.deposits.export', request()->only('q', 'status', 'from', 'until', 'review')) }}">Unduh CSV (filter ini)</a>
         @forelse ($deposits as $deposit)
             <details class="border-t pt-4">
                 <summary class="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3 text-sm">
-                    <div class="min-w-0 break-all"><strong>{{ $deposit->merchant_ref }}</strong><p>{{ $deposit->user->email }}</p></div>
+                    <div class="min-w-0 break-all">
+                        <strong>{{ $deposit->merchant_ref }}</strong>
+                        <p>{{ $deposit->user->email }}</p>
+                        <p class="text-slate-600">{{ $deposit->created_at?->timezone('Asia/Jakarta')->format('d/m/Y H:i') }} WIB</p>
+                    </div>
                     <span>{{ $deposit->method }} · Rp{{ number_format($deposit->amount, 0, ',', '.') }}</span>
                     <x-admin.status :value="$deposit->status" />
                     @if ($deposit->needs_review)<b class="text-rose-800">Perlu tinjauan</b>@endif

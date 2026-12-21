@@ -14,6 +14,7 @@ Route::prefix('admin')->name('admin.')->controller(AdminController::class)
             Route::get('/', 'index')->name('index');
             Route::get('/log', 'logs')->name('logs');
             Route::get('/anti-fraud', 'alerts')->name('alerts');
+            Route::get('/anti-fraud/{alert}', 'alert')->whereNumber('alert')->name('alerts.show');
             Route::post('/scan', 'scan')->middleware('throttle:3,1,admin-scan')->name('scan');
             Route::post('/anti-fraud/{alert}', 'review')->whereNumber('alert')->middleware('throttle:30,1,admin-review')->name('review');
         });
@@ -25,6 +26,7 @@ Route::prefix('admin')->name('admin.')->controller(AdminController::class)
     Route::get('/transaksi/unduh', 'exportTransactions')->middleware('throttle:10,1,admin-csv')->name('transactions.export');
         Route::get('/transaksi/{transaction}', 'transaction')->name('transactions.show');
         Route::get('/deposit', 'deposits')->name('deposits.index');
+        Route::get('/deposit/unduh', 'exportDeposits')->middleware('throttle:10,1,admin-deposit-csv')->name('deposits.export');
         Route::get('/deposit/aktivasi', 'depositActivation')->name('deposits.activation');
         Route::prefix('katalog')->name('catalog.')->controller(SupplierCatalogController::class)->group(function () {
             Route::get('/', 'index')->name('index');
