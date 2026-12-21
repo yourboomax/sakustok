@@ -73,15 +73,13 @@ jobs:
                   npm ci --ignore-scripts --no-audit
                   npm run build
 
-            - name: Susun arsip rilis
+            - name: Susun arsip rilis (deterministik)
               run: |
                   set -eu
-                  sha=$(git rev-parse HEAD)
-                  git archive --format=tar "$sha" > "$sha.tar"
-                  tar -rf "$sha.tar" public/build
-                  sha256sum "$sha.tar" > SHA256SUMS
-                  tar -cf release.tar "$sha.tar" SHA256SUMS
-                  sha256sum release.tar
+                  # Paket untuk SHA yang sama harus identik byte demi byte agar rerun
+                  # tidak ditolak server sebagai "arsip berbeda". Skrip ini juga dipakai tes.
+                  deploy/build-release.sh
+                  sha256sum -- "$(git rev-parse HEAD).tar" release.tar SHA256SUMS
 
             - name: Siapkan kunci deploy
               env:

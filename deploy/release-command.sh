@@ -6,6 +6,7 @@ set -Eeuo pipefail
 HOME_DIR="$HOME"
 APP="$HOME_DIR/sakustok"
 RELEASES="$HOME_DIR/deploy-releases-sakustok"
+PHP_BIN="${PHP_BIN:-/usr/local/bin/php}"
 
 fail() { printf 'Ditolak: %s\n' "$*" >&2; exit 1; }
 [ -z "${SSH_ORIGINAL_COMMAND:-}" ] || fail "Kunci ini hanya menerima paket rilis SakuStok"
@@ -56,9 +57,14 @@ done
 if /usr/bin/tar -tvf "$archive" | /usr/bin/awk '$1 !~ /^[-d]/{ found=1 } END { exit !found }'; then
     fail "Arsip memuat symlink atau tipe berkas khusus"
 fi
-# Penyaringan dua tahap karena grep POSIX tidak mendukung lookahead.
-if printf '%s\n' "${paths[@]}" | /usr/bin/grep -Eq '(^|/)(\.env|\.env\.[^/]+)$|^bootstrap/cache/[^/]+$|^storage/'; then
-    if printf '%s\n' "${paths[@]}" | /usr/bin/grep -Ev '^storage/[^/]+/(\.gitignore|\.gitkeep)$'; then
+# Penyaringan dua tahap karena grep POSIX tidak mendukung lookahead: tahap 1 memilih
+# path sensitif, tahap 2 membuang yang memang diizinkan.
+# Tanpa -q: grep -q berhenti pada kecocokan pertama, produsennya kena SIGPIPE, dan
+# dengan pipefail pipeline dianggap gagal sehingga pemeriksaan ini terlewat diam-diam.
+# Yang diizinkan: .env.example (template tanpa rahasia), entri direktori (berakhir /),
+# dan placeholder .gitignore/.gitkeep. Berkas runtime atau rahasia lain ditolak.
+if printf '%s\n' "${paths[@]}" | /usr/bin/grep -E '(^|/)(\.env|\.env\.[^/]+)$|^bootstrap/cache/[^/]+$|^storage/' > "$WORK/sensitive.txt"; then
+    if /usr/bin/grep -Ev '(^|/)\.env\.example$|/$|(^|/)(\.gitignore|\.gitkeep)$' "$WORK/sensitive.txt" >/dev/null; then
         fail "Arsip memuat rahasia atau data runtime"
     fi
 fi
@@ -66,12 +72,17 @@ fi
 # Hanya pindahkan berkas rilis ke direktori SakuStok, lalu biarkan skrip instalasi lokal bekerja.
 TARGET="$RELEASES/$sha.tar"
 if [ -f "$TARGET" ]; then
-    [ "$(/usr/bin/sha256sum "$TARGET" | cut -d' ' -f1)" = "$(/usr/bin/sha256sum "$archive" | cut -d' ' -f1)" ] || fail "SHA yang sama sudah memiliki arsip berbeda"
+    old_sum="$(/usr/bin/sha256sum "$TARGET" | cut -d' ' -f1)"
+    new_sum="$(/usr/bin/sha256sum "$archive" | cut -d' ' -f1)"
+    if [ "$old_sum" != "$new_sum" ]; then
+        printf 'Arsip tersimpan: %s\nArsip dikirim : %s\n' "$old_sum" "$new_sum" >&2
+        fail "SHA yang sama sudah memiliki arsip berbeda: paket untuk satu SHA harus identik byte demi byte. Bangun ulang dengan deploy/build-release.sh; jangan menghapus arsip lama tanpa memeriksa rilis yang memakainya."
+    fi
 else
     install -m 600 "$archive" "$TARGET"
 fi
 printf 'Paket rilis terverifikasi: %s (%s byte).\n' "$sha" "$(stat -c %s "$TARGET")"
 
 # Deploy dibatasi ke aplikasi SakuStok; skrip memeriksa migrasi dan keadaan aplikasi.
-/usr/local/bin/php "$APP/deploy/backup-database.php"
+"$PHP_BIN" "$APP/deploy/backup-database.php"
 /usr/bin/bash "$APP/deploy/remote-release.sh" "$sha"
