@@ -3,8 +3,8 @@
 @endphp
 <x-app-layout title="Beranda">
     <x-member-page heading="Halo, {{ auth()->user()->name }}" description="Ringkasan layanan, saldo, dan aktivitas akun reseller.">
-        <div class="grid items-start gap-5 xl:grid-cols-[minmax(0,1.2fr)_minmax(300px,0.9fr)]">
-            <div class="space-y-5">
+        <div class="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1.2fr)_minmax(300px,0.9fr)]">
+            <div class="min-w-0 space-y-5">
                 <section class="portal-hero overflow-hidden rounded-3xl p-5 shadow-lg shadow-indigo-950/10 sm:p-6" aria-label="Ringkasan akun">
                     <div class="grid grid-cols-2 divide-x divide-white/25 rounded-2xl bg-white/10 py-4 text-center">
                         <div class="px-3"><p class="text-sm font-medium text-teal-100">Saldo</p><p class="mt-1 text-2xl font-bold tabular-nums sm:text-3xl">Rp{{ number_format($balance, 0, ',', '.') }}</p></div>
@@ -57,7 +57,7 @@
                     </div>
                 </section>
             </div>
-            <div class="space-y-5">
+            <div class="min-w-0 space-y-5">
                 <section class="member-card" aria-labelledby="member-notices-heading">
                     <div class="flex items-center justify-between gap-3 border-b pb-3"><h2 id="member-notices-heading" class="text-lg font-bold">Informasi terbaru</h2><a href="{{ route('company.page', 'faq') }}" class="text-xs font-bold text-indigo-800 hover:underline">Lihat semua</a></div>
                     @foreach ($announcements as $announcement)
