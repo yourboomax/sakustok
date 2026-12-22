@@ -37,7 +37,7 @@ class MemberBrowserTest extends TestCase
     }
 
     /** Jalankan HTML dan aset asli di Chrome tanpa koneksi ke pemasok atau server aplikasi. */
-    private function inspectPage(string $url, string $script, int $width = 390): array
+    private function pageHtml(string $url, string $script = ''): string
     {
         $manifest = json_decode(file_get_contents(public_path('build/manifest.json')), true, flags: JSON_THROW_ON_ERROR);
         $css = file_get_contents(public_path('build/'.$manifest['resources/css/app.css']['file']));
@@ -46,13 +46,20 @@ class MemberBrowserTest extends TestCase
         $html = preg_replace('/<link\b[^>]*>/i', '', $html);
         $policy = '<meta http-equiv="Content-Security-Policy" content="form-action &apos;none&apos;; connect-src &apos;none&apos;">';
         $html = str_replace('</head>', $policy.'<style>'.$css.'</style></head>', $html);
-        $html .= '<script>window.fetch = async () => Response.error()</script><script type="module">'.str_ireplace('</script', '<\/script', $js)."\n".<<<'JS'
+
+        return $html.'<script>window.fetch = async () => Response.error()</script><script type="module">'
+            .str_ireplace('</script', '<\/script', $js)."\n".$script."\n</script>";
+    }
+
+    private function inspectPage(string $url, string $script, int $width = 390): array
+    {
+        $html = $this->pageHtml($url, <<<'JS'
 const result = value => frameElement.setAttribute('data-report', JSON.stringify(value));
 const tick = () => new Promise(resolve => setTimeout(resolve, 30));
 try {
     await tick();
 JS
-            ."\n".$script."\n".' } catch (error) { result({error: String(error)}) }</script>';
+            ."\n".$script."\n".' } catch (error) { result({error: String(error)}) }');
 
         $file = storage_path('framework/member-'.bin2hex(random_bytes(8)).'.html');
         $profile = sys_get_temp_dir().'/'.basename($file, '.html');
@@ -79,54 +86,27 @@ JS
     public function test_cancel_keeps_balance_and_confirm_submits_only_once(): void
     {
         Queue::fake();
-        $report = $this->inspectPage('/beli?layanan=game&brand=Mobile%20Legends', <<<'JS'
-const form = document.querySelector('#nominal');
-const modal = form.querySelector('dialog');
-const review = form.querySelector('[x-ref="review"]');
-const pay = form.querySelector('[x-ref="pay"]');
-// Alpine dan event close dialog bisa selesai pada frame berbeda. Sisakan waktu
-// dalam anggaran virtual Chrome (3 detik) untuk melaporkan langkah yang gagal.
-const deadline = performance.now() + 2400;
-const waitFor = async (ready, message) => {
-    while (!ready()) {
-        if (performance.now() >= deadline) throw new Error(message);
-        await tick();
-    }
-};
-const clicks = [];
-form.submit = () => clicks.push(Object.fromEntries(new FormData(form)));
-form.elements.destination.value = '0012345';
-form.querySelector('[value="ML86"]').click();
-await waitFor(() => !review.disabled && !form.elements.zone.disabled && form.elements.zone.required, 'Nominal belum siap');
-form.elements.zone.value = '1001';
-review.click();
-const blocked = !modal.open && !clicks.length;
-form.querySelector('[type=checkbox]').click();
-review.click();
-await waitFor(() => modal.open && modal.innerText.includes('1001'), 'Ringkasan zona belum tampil');
-const summary = modal.innerText;
-const opened = modal.open && modal.clientWidth > 0 && modal.scrollWidth <= modal.clientWidth;
-let closed = false;
-modal.addEventListener('close', () => { closed = true; }, {once: true});
-form.querySelector('[x-ref="cancel"]').click();
-await waitFor(() => closed && !modal.open && !review.disabled, 'Dialog belum selesai ditutup');
-const cancelled = !modal.open && !clicks.length && !review.disabled;
-review.click();
-await waitFor(() => modal.open && !pay.disabled && pay.clientWidth > 0, 'Tombol bayar belum siap');
-pay.click();
-pay.click();
-result({blocked, opened, summary, cancelled, clicks});
-JS);
+        // Jam virtual --dump-dom bisa habis sebelum Chrome mengirim event close.
+        $process = new Process(['node', base_path('tests/confirm-purchase.mjs'), $this->chrome]);
+        $process->setInput($this->pageHtml('/beli?layanan=game&brand=Mobile%20Legends'));
+        $process->setTimeout(90)->mustRun();
+        $report = json_decode($process->getOutput(), true, flags: JSON_THROW_ON_ERROR);
+        $this->assertSame([], $report['errors']);
         $this->assertTrue($report['blocked']);
         $this->assertTrue($report['opened']);
+        $this->assertTrue($report['cancelFocused']);
         foreach (['86', '0012345', '1001', 'Rp50.000', 'Rp19.500', 'Rp30.500'] as $text) {
             $this->assertStringContainsString($text, $report['summary']);
         }
         $this->assertTrue($report['cancelled']);
+        $this->assertSame(1, $report['closes']);
+        $this->assertTrue($report['reviewFocused']);
         $this->assertSame(0, Transaction::count());
         $this->assertSame(50000, app(WalletService::class)->amount($this->member->id));
         $this->assertCount(1, $report['clicks']);
         $input = $report['clicks'][0];
+        $this->assertSame('0012345', $input['destination']);
+        $this->assertSame('1001', $input['zone']);
         $this->post('/order', $input)->assertRedirect('/riwayat');
         $this->post('/order', $input)->assertRedirect('/riwayat');
         $this->assertSame('ML86', Transaction::sole()->sku);
