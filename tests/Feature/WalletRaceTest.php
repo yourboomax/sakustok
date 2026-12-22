@@ -7,6 +7,7 @@ use App\Models\BalanceMutation;
 use App\Models\Product;
 use App\Models\Transaction;
 use App\Models\User;
+use App\Services\AdminOperations;
 use App\Services\TradingMode;
 use App\Services\TransactionService;
 use App\Services\WalletService;
@@ -72,6 +73,24 @@ class WalletRaceTest extends RaceTestCase
         $this->assertSame('panel', Transaction::sole()->channel);
         $this->assertSame([20000, 500], BalanceMutation::orderBy('id')->pluck('balance_after')->all());
         Queue::assertPushed(ProcessTransaction::class, 1);
+    }
+
+    public function test_order_started_during_admin_freeze_rechecks_account_before_debit(): void
+    {
+        if (DB::getDriverName() !== 'mysql') {
+            $this->markTestSkipped('Memerlukan MySQL InnoDB.');
+        }
+        $this->seed();
+        $admin = User::factory()->create(['role' => 'admin']);
+        $member = User::factory()->create(['role' => 'member', 'status' => 'active']);
+        $wallet = app(WalletService::class);
+        $wallet->creditDeposit($member->id, 1, 20000);
+        $this->raceWallet($member->id, 'freeze', 20000, '13', fn () => app(AdminOperations::class)
+            ->member($admin, $member, ['action' => 'freeze', 'reason' => 'Tinjauan akun']));
+        $this->assertTrue($member->fresh()->isFrozen());
+        $this->assertDatabaseCount('transactions', 0);
+        $this->assertDatabaseCount('balance_mutations', 1);
+        $this->assertSame(20000, $wallet->amount($member->id));
     }
 
     private function raceWallet(int $user, string|int|array $operation, int $snapshot, string $expected, callable $first): void

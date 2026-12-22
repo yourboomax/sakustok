@@ -28,6 +28,8 @@ class AppServiceProvider extends ServiceProvider
 {
     public function boot(): void
     {
+        Gate::define('access-panel', fn (User $user) => $user->role !== 'admin' || ! $user->isFrozen());
+        Gate::define('active-account', fn (User $user) => ! $user->isFrozen());
         Gate::define('admin', fn (User $user) => $user->isAdmin());
         Paginator::defaultView('components.pagination');
         if ($this->app->isProduction()) {

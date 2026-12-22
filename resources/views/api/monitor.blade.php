@@ -4,7 +4,9 @@
         <header class="portal-hero rounded-3xl p-6 sm:p-8">
             <h1 class="text-2xl font-bold sm:text-3xl">Monitor webhook</h1>
             <p class="mt-2">Riwayat pengiriman akun Anda. Setiap percobaan dihitung terpisah.</p>
-            <a class="mt-3 inline-block font-semibold underline" href="{{ route('integration.playground') }}">Lihat contoh sandbox tanpa pengiriman di playground →</a>
+            @can('active-account')
+                <a class="mt-3 inline-block font-semibold underline" href="{{ route('integration.playground') }}">Lihat contoh sandbox tanpa pengiriman di playground →</a>
+            @endcan
         </header>
         @if ($invalid ?? false)
             <p role="alert" class="member-card">Filter tidak valid. Gunakan huruf, angka, garis bawah atau tanda hubung untuk referensi.
@@ -12,6 +14,7 @@
             </p>
         @else
             @php
+                $isFrozen = auth()->user()->isFrozen();
                 $wib = static fn ($value) => \Illuminate\Support\Carbon::parse($value)->timezone('Asia/Jakarta')->format('d/m/Y H:i:s').' WIB';
             @endphp
             @if (session('notice') || $errors->has('webhook'))
@@ -57,8 +60,8 @@
                             <p>{{ $title }} {{ $wib($row->$field) }}</p>
                         @endif
                     @endforeach
-                    <p>{{ $row->hint }}</p>
-                    @if ($row->result === 'waiting' && ! $row->claimed && ! $row->post_started_at && ! $row->outcome && $row->next_retry_at > now()->toDateTimeString())
+                    <p>{{ $isFrozen && $row->result === 'waiting' ? 'Pengiriman diproses otomatis. Hubungi dukungan jika tertahan.' : $row->hint }}</p>
+                    @if (! $isFrozen && $row->result === 'waiting' && ! $row->claimed && ! $row->post_started_at && ! $row->outcome && $row->next_retry_at > now()->toDateTimeString())
                         <form method="POST" action="{{ route('webhooks.resend', $row->id) }}">
                             @csrf
                             <button class="font-bold text-indigo-700">Kirim ulang sekarang</button>

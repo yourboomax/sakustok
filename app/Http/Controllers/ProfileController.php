@@ -34,15 +34,18 @@ class ProfileController extends Controller
      */
     public function update(ProfileUpdateRequest $request): RedirectResponse
     {
-        $user = $request->user();
-        $user->fill($request->safe()->only(['name', 'email']));
-        $user->whatsapp = $request->validated('whatsapp');
+        DB::transaction(function () use ($request) {
+            $user = User::lockForUpdate()->findOrFail($request->user()->id);
+            abort_if($user->isFrozen(), 403);
+            $user->fill($request->safe()->only(['name', 'email']));
+            $user->whatsapp = $request->validated('whatsapp');
 
-        if ($user->isDirty('email')) {
-            $user->email_verified_at = null;
-        }
+            if ($user->isDirty('email')) {
+                $user->email_verified_at = null;
+            }
 
-        $user->save();
+            $user->save();
+        }, 3);
 
         return Redirect::route('profile.edit')->with('status', 'profile-updated');
     }
@@ -59,6 +62,7 @@ class ProfileController extends Controller
         $user = $request->user();
         $blockedReason = DB::transaction(function () use ($request, $user): ?string {
             $locked = User::lockForUpdate()->findOrFail($user->id);
+            abort_if($locked->isFrozen(), 403);
             if ($locked->role === 'admin') {
                 $this->recordDeletionEvent('account.deletion_blocked', $locked->id, $request->ip(), 422);
 

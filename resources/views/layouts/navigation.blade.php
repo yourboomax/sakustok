@@ -7,9 +7,11 @@
             <a href="{{ route('dashboard') }}" aria-label="Beranda panel"><x-application-logo class="block h-8 w-auto sm:h-9" /></a>
         </div>
         <div class="flex items-center gap-2 text-sm font-semibold">
-            <a href="{{ route('deposits.create') }}" class="hidden min-h-11 items-center gap-2 rounded-xl bg-indigo-50 px-3 text-indigo-900 hover:bg-indigo-100 sm:inline-flex">
-                <img src="{{ asset('images/sakustok/services/tombol/ikon-saldo.svg') }}" alt="" width="18" height="18">Isi saldo
-            </a>
+            @can('active-account')
+                <a href="{{ route('deposits.create') }}" class="hidden min-h-11 items-center gap-2 rounded-xl bg-indigo-50 px-3 text-indigo-900 hover:bg-indigo-100 sm:inline-flex">
+                    <img src="{{ asset('images/sakustok/services/tombol/ikon-saldo.svg') }}" alt="" width="18" height="18">Isi saldo
+                </a>
+            @endcan
             <a href="{{ route('profile.edit') }}" class="inline-flex min-h-11 max-w-44 items-center gap-2 rounded-xl px-3 text-slate-700 hover:bg-indigo-50">
                 <span class="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-indigo-700 text-xs font-bold uppercase text-white" aria-hidden="true">{{ mb_substr(Auth::user()->name, 0, 1) }}</span>
                 <span class="hidden truncate md:inline">{{ Auth::user()->name }}</span>

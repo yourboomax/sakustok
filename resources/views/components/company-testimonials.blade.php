@@ -16,7 +16,7 @@
     @guest
         <a class="mt-5 inline-block rounded-xl border border-indigo-600 px-5 py-3 font-semibold text-indigo-700 hover:bg-indigo-50" href="{{ route('login') }}">Masuk untuk menulis ulasan</a>
     @else
-        @if (auth()->user()->role === 'member')
+        @if (auth()->user()->role === 'member' && ! auth()->user()->isFrozen())
             <details class="mx-auto mt-5 max-w-lg rounded-2xl border bg-white p-5" @if ($errors->hasAny(['display_name', 'quote', 'consent'])) open @endif>
                 <summary class="cursor-pointer list-none font-bold text-indigo-700">Tulis atau perbarui ulasan</summary>
                 <form method="POST" action="{{ route('company.testimonial') }}" class="mt-5 space-y-4 text-left">

@@ -41,13 +41,16 @@ class CatalogService
 
     public function setFavorite(int $userId, string $sku, bool $save): void
     {
-        $id = Product::where('environment', $this->environment('production'))->where('sku', $sku)->firstOrFail()->id;
-        $key = ['user_id' => $userId, 'product_id' => $id];
-        if ($save) {
-            DB::table('product_favorites')->upsert([$key], array_keys($key), ['product_id']);
-        } else {
-            DB::table('product_favorites')->where($key)->delete();
-        }
+        DB::transaction(function () use ($userId, $sku, $save) {
+            ActiveAccount::lock($userId);
+            $id = Product::where('environment', $this->environment('production'))->where('sku', $sku)->firstOrFail()->id;
+            $key = ['user_id' => $userId, 'product_id' => $id];
+            if ($save) {
+                DB::table('product_favorites')->upsert([$key], array_keys($key), ['product_id']);
+            } else {
+                DB::table('product_favorites')->where($key)->delete();
+            }
+        }, 3);
     }
 
     private function query(string $mode, array $filters): Builder

@@ -119,9 +119,12 @@ class CompanyService
     public function testimonial(User $user, array $input): void
     {
         abort_unless($user->role === 'member' && ! $user->isFrozen() && $user->hasVerifiedEmail(), 403);
-        DB::table('testimonials')->upsert([[
-            'user_id' => $user->id, 'display_name' => $input['display_name'], 'quote' => $input['quote'],
-            'published' => false, 'created_at' => now(), 'updated_at' => now(),
-        ]], ['user_id'], ['display_name', 'quote', 'published', 'updated_at']);
+        DB::transaction(function () use ($user, $input) {
+            abort_unless(ActiveAccount::lock($user->id)->role === 'member', 403);
+            DB::table('testimonials')->upsert([[
+                'user_id' => $user->id, 'display_name' => $input['display_name'], 'quote' => $input['quote'],
+                'published' => false, 'created_at' => now(), 'updated_at' => now(),
+            ]], ['user_id'], ['display_name', 'quote', 'published', 'updated_at']);
+        }, 3);
     }
 }

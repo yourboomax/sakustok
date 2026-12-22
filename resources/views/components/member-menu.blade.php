@@ -1,15 +1,16 @@
 @php
+    $canOperate = auth()->user()->can('active-account');
     $groups = [
         ['Beranda', 'panel', route('dashboard'), 'dashboard'],
-        ['Beli produk', 'saldo', route('orders.create'), 'orders.create'],
+        ...($canOperate ? [['Beli produk', 'saldo', route('orders.create'), 'orders.create']] : []),
         ['Riwayat', 'panduan', [
             'Transaksi' => [route('orders.history'), 'orders.history'],
             'Deposit' => [route('deposits.history'), 'deposits.history'],
         ], null],
-        ['Deposit', 'saldo', [
+        ...($canOperate ? [['Deposit', 'saldo', [
             'Isi saldo' => [route('deposits.create'), 'deposits.create'],
             'Riwayat deposit' => [route('deposits.history'), 'deposits.history'],
-        ], null],
+        ], null]] : []),
         ['Mutasi saldo', 'simpan', route('mutations.index'), 'mutations.index'],
         ['Daftar harga', 'daftar', route('prices.index'), 'prices.index'],
         ['Laporan transaksi', 'panel', route('reports.index'), 'reports.index'],

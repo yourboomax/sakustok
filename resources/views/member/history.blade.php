@@ -2,7 +2,9 @@
     <x-member-page heading="Riwayat transaksi" description="Pesanan dari panel dan API H2H. Halaman ini memuat status terbaru setiap dibuka.">
         <x-slot:actions>
             <a href="{{ route('orders.export', request()->only('status', 'from', 'until', 'q')) }}" class="inline-flex min-h-11 items-center rounded-xl bg-white px-4 text-sm font-semibold text-indigo-800 ring-1 ring-indigo-100 hover:bg-indigo-50">Unduh CSV</a>
-            <x-portal-action :href="route('orders.create')" icon="saldo">Beli produk</x-portal-action>
+            @can('active-account')
+                <x-portal-action :href="route('orders.create')" icon="saldo">Beli produk</x-portal-action>
+            @endcan
         </x-slot:actions>
         <form method="GET" class="member-card grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_1.4fr_auto]">
             <label class="block text-sm font-semibold">Status
@@ -33,7 +35,7 @@
                         <strong class="tabular-nums md:text-right">Rp{{ number_format($order->price, 0, ',', '.') }}</strong>
                         <div>
                             <span data-status><x-member-status :value="$order->status" /></span>
-                            @if ($order->product && !$order->product->trashed() && in_array($order->status, ['pending', 'success'], true))
+                            @if (auth()->user()->can('active-account') && $order->product && !$order->product->trashed() && in_array($order->status, ['pending', 'success'], true))
                                 <div data-repeat @if ($order->status === 'pending')hidden @endif>
                                     <a class="flex min-h-11 items-center font-semibold text-indigo-700 underline" href="{{ route('orders.repeat', $order->id) }}#nominal">Beli lagi</a>
                                 </div>
