@@ -13,7 +13,9 @@
         </header>
 
         <div class="grid gap-5 md:grid-cols-2">
-            @include('profile.partials.update-profile-information-form')
+            @can('active-account')
+                @include('profile.partials.update-profile-information-form')
+            @endcan
             @include('profile.partials.update-password-form')
         </div>
 
@@ -25,6 +27,8 @@
             <a href="{{ route('two-factor.show') }}" class="inline-flex min-h-11 items-center rounded-xl bg-white px-4 text-sm font-semibold text-indigo-800 ring-1 ring-indigo-100 hover:bg-indigo-50">{{ $user->hasTwoFactor() ? 'Kelola 2FA' : 'Aktifkan 2FA' }}</a>
         </section>
 
-        @include('profile.partials.delete-user-form')
+        @can('active-account')
+            @include('profile.partials.delete-user-form')
+        @endcan
     </div>
 </x-app-layout>

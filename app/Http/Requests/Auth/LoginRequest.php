@@ -49,6 +49,9 @@ class LoginRequest extends FormRequest
 
         $credentials = $this->only('email', 'password');
         $credentials['role'] = $this->routeIs('private.store') ? 'admin' : 'member';
+        if ($credentials['role'] === 'admin') {
+            $credentials['status'] = 'active';
+        }
 
         if (! Auth::attempt($credentials, $this->boolean('remember'))) {
             RateLimiter::hit($this->throttleKey());

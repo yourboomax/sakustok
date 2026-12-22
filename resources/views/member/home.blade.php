@@ -11,38 +11,40 @@
                         <div class="px-3"><p class="text-sm font-medium text-teal-100">Status</p><p class="mt-2 inline-flex rounded-full bg-emerald-100/20 px-3 py-1 text-sm font-bold text-white">{{ auth()->user()->status === 'active' ? 'Aktif' : 'Dibatasi' }}</p></div>
                     </div>
                     <div class="mt-4 flex flex-wrap gap-2">
-                        @if ($depositsEnabled)<x-portal-action :href="route('deposits.create')" icon="saldo">Isi saldo</x-portal-action>@endif
+                        @if ($depositsEnabled && auth()->user()->can('active-account'))<x-portal-action :href="route('deposits.create')" icon="saldo">Isi saldo</x-portal-action>@endif
                         <x-portal-action :href="route('orders.history')" icon="panel" tone="putih">Riwayat pesanan</x-portal-action>
                     </div>
                 </section>
                 @if (session('verified'))<p role="status" class="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">Email Anda sudah terverifikasi.</p>@endif
-                <section aria-labelledby="member-services-heading" class="portal-shortcuts rounded-2xl p-3 sm:p-4">
-                    <div class="mb-3 flex items-baseline justify-between gap-3"><h2 id="member-services-heading" class="text-sm font-bold uppercase tracking-widest text-indigo-950">Layanan</h2><a href="{{ route('prices.index') }}" class="text-xs font-bold text-indigo-800 hover:underline">Daftar harga</a></div>
-                    <div class="grid grid-cols-3 gap-2 sm:grid-cols-4">
-                        @foreach ($serviceTiles as $type => $label)
-                            @php($count = $categoryCounts[$type] ?? 0)
-                            <a href="{{ route('orders.create', ['layanan' => $type]) }}" @class(['portal-service flex min-h-24 flex-col items-center justify-center gap-2 rounded-xl border px-1 py-3 text-center', 'border-indigo-100 bg-white hover:text-indigo-800' => $count > 0, 'cursor-not-allowed border-slate-200 bg-slate-50 opacity-60' => $count === 0]) @if ($count === 0) aria-disabled="true" title="Belum ada produk pada kategori ini" @endif>
-                                <x-category-icon :type="$type === 'ppob' ? 'listrik' : $type" :size="40" /><span class="text-xs font-semibold">{{ $label }}</span>
-                                @if ($count > 0)<span class="text-[11px] text-slate-600">{{ $count }} produk</span>@endif
-                            </a>
-                        @endforeach
-                    </div>
-                </section>
-                <section aria-labelledby="member-hot-products-heading">
-                    <div class="mb-3 flex items-baseline justify-between gap-3"><h2 id="member-hot-products-heading" class="text-lg font-bold">Produk populer</h2><a href="{{ route('prices.index') }}" class="text-xs font-bold text-indigo-800 hover:underline">Lihat daftar harga</a></div>
-                    @if ($hotProducts->isEmpty())
-                        <div class="member-card text-sm text-slate-600"><p>Katalog produk sedang disiapkan. Setelah sinkronisasi selesai, produk dan harga akan tampil di sini.</p><a href="{{ route('credentials.index') }}" class="mt-2 inline-block font-semibold text-indigo-700 hover:underline">Kelola integrasi toko</a></div>
-                    @else
-                        <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
-                            @foreach ($hotProducts as $product)
-                                <a href="{{ route('orders.create', ['sku' => $product['sku']]) }}" class="portal-service flex min-h-24 items-start justify-between gap-2 rounded-2xl border border-slate-200 bg-white p-3">
-                                    <span class="min-w-0"><strong class="block break-words text-sm">{{ $product['name'] }}</strong><span class="text-xs text-slate-600">{{ $product['brand'] }}</span><span class="mt-1 block text-sm font-bold tabular-nums text-indigo-900">Rp{{ number_format($product['price'], 0, ',', '.') }}</span></span>
-                                    <x-member-status :value="$product['status']" />
+                @can('active-account')
+                    <section aria-labelledby="member-services-heading" class="portal-shortcuts rounded-2xl p-3 sm:p-4">
+                        <div class="mb-3 flex items-baseline justify-between gap-3"><h2 id="member-services-heading" class="text-sm font-bold uppercase tracking-widest text-indigo-950">Layanan</h2><a href="{{ route('prices.index') }}" class="text-xs font-bold text-indigo-800 hover:underline">Daftar harga</a></div>
+                        <div class="grid grid-cols-3 gap-2 sm:grid-cols-4">
+                            @foreach ($serviceTiles as $type => $label)
+                                @php($count = $categoryCounts[$type] ?? 0)
+                                <a href="{{ route('orders.create', ['layanan' => $type]) }}" @class(['portal-service flex min-h-24 flex-col items-center justify-center gap-2 rounded-xl border px-1 py-3 text-center', 'border-indigo-100 bg-white hover:text-indigo-800' => $count > 0, 'cursor-not-allowed border-slate-200 bg-slate-50 opacity-60' => $count === 0]) @if ($count === 0) aria-disabled="true" title="Belum ada produk pada kategori ini" @endif>
+                                    <x-category-icon :type="$type === 'ppob' ? 'listrik' : $type" :size="40" /><span class="text-xs font-semibold">{{ $label }}</span>
+                                    @if ($count > 0)<span class="text-[11px] text-slate-600">{{ $count }} produk</span>@endif
                                 </a>
                             @endforeach
                         </div>
-                    @endif
-                </section>
+                    </section>
+                    <section aria-labelledby="member-hot-products-heading">
+                        <div class="mb-3 flex items-baseline justify-between gap-3"><h2 id="member-hot-products-heading" class="text-lg font-bold">Produk populer</h2><a href="{{ route('prices.index') }}" class="text-xs font-bold text-indigo-800 hover:underline">Lihat daftar harga</a></div>
+                        @if ($hotProducts->isEmpty())
+                            <div class="member-card text-sm text-slate-600"><p>Katalog produk sedang disiapkan. Setelah sinkronisasi selesai, produk dan harga akan tampil di sini.</p><a href="{{ route('credentials.index') }}" class="mt-2 inline-block font-semibold text-indigo-700 hover:underline">Kelola integrasi toko</a></div>
+                        @else
+                            <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
+                                @foreach ($hotProducts as $product)
+                                    <a href="{{ route('orders.create', ['sku' => $product['sku']]) }}" class="portal-service flex min-h-24 items-start justify-between gap-2 rounded-2xl border border-slate-200 bg-white p-3">
+                                        <span class="min-w-0"><strong class="block break-words text-sm">{{ $product['name'] }}</strong><span class="text-xs text-slate-600">{{ $product['brand'] }}</span><span class="mt-1 block text-sm font-bold tabular-nums text-indigo-900">Rp{{ number_format($product['price'], 0, ',', '.') }}</span></span>
+                                        <x-member-status :value="$product['status']" />
+                                    </a>
+                                @endforeach
+                            </div>
+                        @endif
+                    </section>
+                @endcan
                 <section>
                     <div class="mb-3 flex items-baseline justify-between gap-3"><h2 class="text-lg font-bold">Transaksi terakhir</h2><a href="{{ route('orders.history') }}" class="text-xs font-bold text-indigo-800 hover:underline">Lihat semua</a></div>
                     <div class="member-card">
@@ -74,10 +76,10 @@
                 <section class="member-card" aria-labelledby="member-balance-heading">
                     <div class="flex items-center justify-between gap-3"><h2 id="member-balance-heading" class="text-lg font-bold">Ringkasan saldo</h2><a href="{{ route('mutations.index') }}" class="text-xs font-bold text-indigo-800 hover:underline">Mutasi</a></div>
                     <div class="mt-3 divide-y text-sm"><div class="flex justify-between gap-3 py-3"><span>Saldo saat ini</span><strong class="tabular-nums">Rp{{ number_format($balance, 0, ',', '.') }}</strong></div><div class="flex justify-between gap-3 py-3"><span>Refund hari ini</span><strong class="tabular-nums">Rp{{ number_format($today['refund'], 0, ',', '.') }}</strong></div><div class="flex justify-between gap-3 py-3"><span>Koreksi hari ini</span><strong class="tabular-nums">Rp{{ number_format($today['adjustment'], 0, ',', '.') }}</strong></div></div>
-                    @if ($depositsEnabled)<a href="{{ route('deposits.create') }}" class="mt-2 inline-block text-sm font-bold text-indigo-800 hover:underline">Top-up saldo</a>@else<p class="mt-2 text-xs text-slate-600">Deposit belum tersedia.</p>@endif
+                    @if ($depositsEnabled && auth()->user()->can('active-account'))<a href="{{ route('deposits.create') }}" class="mt-2 inline-block text-sm font-bold text-indigo-800 hover:underline">Top-up saldo</a>@else<p class="mt-2 text-xs text-slate-600">Deposit belum tersedia.</p>@endif
                 </section>
                 <section class="member-card">
-                    <div class="flex items-center justify-between gap-3"><h2 class="text-lg font-bold">Akun reseller</h2><a href="{{ route('profile.edit') }}" class="text-xs font-bold text-indigo-800 hover:underline">Edit profil</a></div>
+                    <div class="flex items-center justify-between gap-3"><h2 class="text-lg font-bold">Akun reseller</h2><a href="{{ route('profile.edit') }}" class="text-xs font-bold text-indigo-800 hover:underline">{{ auth()->user()->isFrozen() ? 'Keamanan akun' : 'Edit profil' }}</a></div>
                     <dl class="mt-3 divide-y text-sm"><div class="flex justify-between gap-3 py-3"><dt>Email</dt><dd class="break-all text-right">{{ auth()->user()->email }}</dd></div><div class="flex justify-between gap-3 py-3"><dt>Status</dt><dd class="font-semibold">{{ auth()->user()->status === 'active' ? 'Aktif' : 'Dibatasi' }}</dd></div><div class="flex justify-between gap-3 py-3"><dt>Tanggal bergabung</dt><dd>{{ auth()->user()->created_at->timezone('Asia/Jakarta')->format('d/m/Y') }}</dd></div><div class="flex justify-between gap-3 py-3"><dt>Aktivitas saldo terakhir</dt><dd>{{ $lastActivity?->timezone('Asia/Jakarta')->format('d/m/Y H:i') }} WIB</dd></div></dl>
                 </section>
                 <section class="member-card"><div class="flex items-center justify-between gap-3"><h2 class="text-lg font-bold">Riwayat deposit</h2><a href="{{ route('deposits.history') }}" class="text-xs font-bold text-indigo-800 hover:underline">Lihat semua</a></div><x-deposit-rows :deposits="$recentDeposits" /></section>

@@ -83,6 +83,12 @@ Di **Admin → Member → Tambah member**, isi nama, email, nomor WhatsApp Indon
 
 Pilih **Edit member** pada detail akun untuk mengubah nama, WhatsApp, atau status. Konfirmasikan kata sandi admin dan sertakan alasan jika status berubah. Pembuatan dan perubahan tercatat di log audit. Email dan peran tidak bisa diubah dari panel.
 
+Member beku tetap bisa masuk dengan sesi lama maupun baru. Banner baca-saja mengarahkan member ke halaman Kontak untuk meminta peninjauan. Riwayat, mutasi, laporan dan monitor webhook tetap tersedia. Member bisa mengubah sandi, mengelola verifikasi dua langkah dan mencabut kunci sendiri dengan konfirmasi sandi. Perubahan identitas, penghapusan akun, playground dan unduhan integrasi ditutup selama pembekuan.
+
+Pembekuan menghentikan pesanan baru, pembuatan dan pembukaan ulang tagihan, akses H2H, penerbitan kunci, perubahan favorit, pengiriman testimoni dan permintaan kirim ulang webhook. Reset sandi tidak mengaktifkan kembali akun. Pesanan yang sudah didebit tetap diproses, termasuk pengembalian dana satu kali jika gagal dan pengiriman webhook otomatis. Pembayaran yang masuk saat akun beku perlu ditinjau. Mengaktifkan kembali akun tidak membukukan pembayaran tersebut secara otomatis.
+
+Admin yang dibekukan tidak bisa masuk atau melanjutkan verifikasi dua langkah. Sesi admin yang sudah terbentuk juga ditolak saat membuka panel.
+
 `/admin` membutuhkan akun dengan `role=admin`, status aktif dan email terverifikasi. Tidak ada akun admin bawaan. Pemberian akses admin hanya lewat CLI. Setelah migrasi, jalankan `/Applications/XAMPP/xamppfiles/bin/php artisan sakustok:admin:create` dari terminal interaktif lokal. Perintah ini membuat akun admin khusus dengan email baru dan tidak mempromosikan akun member yang sudah ada. Pastikan email memang Anda kuasai dan simpan kata sandi unik di pengelola rahasia. Jangan kirim ke chat, log, tiket, atau repository. Pada instalasi yang sudah berjalan, jalankan migrasi terbaru sebelum memuat halaman publik.
 
 - **Member**: status akun dan koreksi rupiah bertanda, memakai konfirmasi kata sandi, alasan dan ID koreksi unik. **Transaksi**: review, data asli setiap percobaan, pemeriksaan ulang referensi tertunda yang masih aman, pemulihan refund yang hilang hanya untuk transaksi gagal. **Deposit**: penutupan review tidak menambah saldo.

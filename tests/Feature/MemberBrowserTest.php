@@ -65,7 +65,7 @@ JS
             $process->setTimeout(90)->mustRun();
             $this->assertSame(1, preg_match('/data-report="([^"]+)"/', $process->getOutput(), $matches), $url);
             $report = json_decode(html_entity_decode($matches[1], ENT_QUOTES | ENT_HTML5), true, flags: JSON_THROW_ON_ERROR);
-            $this->assertArrayNotHasKey('error', $report);
+            $this->assertArrayNotHasKey('error', $report, $report['error'] ?? '');
 
             return $report;
         } finally {
@@ -82,28 +82,37 @@ JS
         $report = $this->inspectPage('/beli?layanan=game&brand=Mobile%20Legends', <<<'JS'
 const form = document.querySelector('#nominal');
 const modal = form.querySelector('dialog');
+const review = form.querySelector('[x-ref="review"]');
+const pay = form.querySelector('[x-ref="pay"]');
+// Alpine dan event close dialog bisa selesai pada frame berbeda. Sisakan waktu
+// dalam anggaran virtual Chrome (3 detik) untuk melaporkan langkah yang gagal.
+const deadline = performance.now() + 2400;
+const waitFor = async (ready, message) => {
+    while (!ready()) {
+        if (performance.now() >= deadline) throw new Error(message);
+        await tick();
+    }
+};
 const clicks = [];
 form.submit = () => clicks.push(Object.fromEntries(new FormData(form)));
 form.elements.destination.value = '0012345';
 form.querySelector('[value="ML86"]').click();
-await tick();
+await waitFor(() => !review.disabled && !form.elements.zone.disabled && form.elements.zone.required, 'Nominal belum siap');
 form.elements.zone.value = '1001';
-const review = form.querySelector('[x-ref="review"]');
 review.click();
 const blocked = !modal.open && !clicks.length;
 form.querySelector('[type=checkbox]').click();
 review.click();
-await tick();
+await waitFor(() => modal.open && modal.innerText.includes('1001'), 'Ringkasan zona belum tampil');
 const summary = modal.innerText;
 const opened = modal.open && modal.clientWidth > 0 && modal.scrollWidth <= modal.clientWidth;
-const closed = new Promise(resolve => modal.addEventListener('close', resolve, {once: true}));
+let closed = false;
+modal.addEventListener('close', () => { closed = true; }, {once: true});
 form.querySelector('[x-ref="cancel"]').click();
-await closed;
-await Alpine.nextTick();
+await waitFor(() => closed && !modal.open && !review.disabled, 'Dialog belum selesai ditutup');
 const cancelled = !modal.open && !clicks.length && !review.disabled;
 review.click();
-await tick();
-const pay = form.querySelector('[x-ref="pay"]');
+await waitFor(() => modal.open && !pay.disabled && pay.clientWidth > 0, 'Tombol bayar belum siap');
 pay.click();
 pay.click();
 result({blocked, opened, summary, cancelled, clicks});
