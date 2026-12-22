@@ -6,6 +6,12 @@ Urutan callback di `POST /api/callbacks/tripay`: verifikasi HMAC-SHA256 atas bod
 
 Untuk penggunaan nyata, konfirmasikan field, penandatanganan, channel, biaya, expiry, status, dan URL webhook dengan kontrak resmi di akun merchant. Data uji tidak mewakili keberhasilan pembayaran live.
 
+## Masa berlaku tagihan
+
+Atur `DEPOSIT_EXPIRY_MINUTES` di `.env` untuk menentukan masa berlaku tagihan baru. Contohnya, `DEPOSIT_EXPIRY_MINUTES=30` memberi waktu 30 menit sejak tagihan dibuat. Gunakan bilangan bulat 10–1440 menit. Jika nilai kosong, tidak valid, atau di luar rentang, aplikasi memakai 60 menit. Jika konfigurasi di-cache, bangun ulang cache dengan `php artisan config:cache` setelah perubahan.
+
+Tenggat yang dikirim ke TriPay tetap tersimpan pada setiap tagihan. Perubahan konfigurasi tidak mengubah tagihan lama. Halaman deposit dan riwayat menampilkan sisa waktu beserta batas pembayaran dalam WIB. Saat tenggat tercapai, tautan **Bayar** hilang dan tagihan berhenti memakai kuota `DEPOSIT_MAX_ACTIVE_INVOICES`. Pembayaran terlambat memerlukan tinjauan admin dan tidak menambah saldo otomatis.
+
 ## Melanjutkan pembayaran
 
 Tautan halaman bayar disimpan pada `deposits.checkout_url` saat tagihan dibuat. Di riwayat deposit, tagihan `unpaid` yang belum kedaluwarsa menampilkan tautan **Bayar** ke `GET /deposit/{deposit}/lanjutkan`. Rute ini hanya mengalihkan member pemilik tagihan ke halaman bayar yang sama; tidak ada tagihan baru, tidak ada perubahan saldo, dan penyelesaian dilakukan melalui callback atau [rekonsiliasi terjadwal opsional](rekonsiliasi-tripay.md). Tagihan yang sudah dibayar, kedaluwarsa, ditahan review, dibuat di mode lain, atau dimiliki akun lain ditolak. Hanya tautan `https://tripay.co.id/` yang pernah diterima driver yang boleh dialihkan.

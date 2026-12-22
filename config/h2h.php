@@ -17,6 +17,7 @@ return [
         'private_key' => env('TRIPAY_PRIVATE_KEY'),
         'live' => env('TRIPAY_LIVE', false),
         'minimum' => (int) env('MIN_DEPOSIT', 10000),
+        'expiry_minutes' => \App\Support\DepositExpiry::minutes(env('DEPOSIT_EXPIRY_MINUTES')),
         // Kuota tagihan deposit aktif (belum dibayar/belum kedaluwarsa) per member.
         // 0 berarti tanpa batas. Nilai negatif atau bukan angka memakai bawaan 3.
         'max_active_invoices' => max(0, (int) env('DEPOSIT_MAX_ACTIVE_INVOICES', 3)),

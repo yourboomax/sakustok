@@ -47,7 +47,10 @@ class ReconcileTripay extends Command
             $rows = Deposit::where('environment', 'live')->whereIn('status', ['unpaid', 'expired'])
                 ->where('needs_review', false)->whereNotNull('gateway_ref')->where('gateway_ref', '<>', '')
                 ->where('created_at', '<=', now()->subMinutes(5))->where('expired_at', '>=', now()->subDay())
-                ->where('check_count', '<', 15)
+                ->where('check_count', '<', DepositService::MAX_RECONCILE_CHECKS)
+                // Sisakan pemeriksaan terakhir untuk tenggat agar tagihan panjang tetap bisa dibayar.
+                ->where(fn ($q) => $q->where('check_count', '<', DepositService::MAX_RECONCILE_CHECKS - 1)
+                    ->orWhere('expired_at', '<=', now()))
                 ->where(fn ($q) => $q->whereNull('checked_at')->orWhere('checked_at', '<=', now()->subMinutes(5)))
                 ->where(fn ($q) => $q->where('status', 'unpaid')->orWhereNull('checked_at')
                     ->orWhereColumn('checked_at', '<', 'expired_at')->orWhereIn('check_result', ['network', 'unavailable']))

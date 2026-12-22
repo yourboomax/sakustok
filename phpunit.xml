@@ -26,6 +26,7 @@
         <env name="DIGIFLAZZ_API_KEY" value="" force="true"/>
         <env name="DIGIFLAZZ_TESTING" value="true" force="true"/>
         <env name="TRIPAY_LIVE" value="false" force="true"/>
+        <env name="DEPOSIT_EXPIRY_MINUTES" value="" force="true"/>
         <env name="BOT_GUARD_ENABLED" value="false" force="true"/>
         <env name="TURNSTILE_SITE_KEY" value="" force="true"/>
         <env name="TURNSTILE_SECRET_KEY" value="" force="true"/>
