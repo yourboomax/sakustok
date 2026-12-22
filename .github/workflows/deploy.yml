@@ -1,7 +1,7 @@
 name: Deploy SakuStok
 
 # Hanya commit yang sudah masuk main, dan hanya setelah CI tes serta audit saldo lulus
-# untuk commit yang sama. Merge PR yang belum lulus tidak pernah sampai ke hosting.
+# untuk commit yang sama (baik workflow_run maupun workflow_dispatch).
 on:
     workflow_run:
         workflows: ['Tes SakuStok', 'Audit saldo']
@@ -21,47 +21,99 @@ jobs:
     deploy:
         name: Rilis ke sakustok.id
         if: >-
-            github.event_name == 'workflow_dispatch' ||
-            (github.event.workflow_run.conclusion == 'success' &&
+            (github.event_name == 'workflow_dispatch' &&
+            github.ref == 'refs/heads/main') ||
+            (github.event_name == 'workflow_run' &&
+            github.event.workflow_run.conclusion == 'success' &&
             github.event.workflow_run.head_branch == 'main' &&
             github.event.workflow_run.event == 'push')
         runs-on: ubuntu-latest
         timeout-minutes: 20
         environment: production
         steps:
-            - name: Pastikan kedua workflow main sudah hijau
-              if: github.event_name == 'workflow_run'
+            - name: Tentukan SHA rilis dan pastikan sumber valid
+              id: target
               env:
-                  GH_TOKEN: ${{ github.token }}
-                  REPOSITORY: ${{ github.repository }}
-                  SHA: ${{ github.event.workflow_run.head_sha }}
+                  EVENT_NAME: ${{ github.event_name }}
+                  REF: ${{ github.ref }}
+                  WORKFLOW_RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+                  WORKFLOW_RUN_BRANCH: ${{ github.event.workflow_run.head_branch }}
+                  WORKFLOW_RUN_EVENT: ${{ github.event.workflow_run.event }}
+                  DISPATCH_SHA: ${{ github.sha }}
               run: |
                   set -eu
-                  runs=$(gh api "repos/$REPOSITORY/actions/runs?head_sha=$SHA&branch=main&event=push&per_page=100" \
-                      --jq '[.workflow_runs[] | select(.name == "Tes SakuStok" or .name == "Audit saldo") | {name, conclusion, run_attempt}]')
-                  # Dua workflow main mulai bersamaan; tunggu maksimal 10 menit agar deploy tidak
-                  # gagal hanya karena workflow kedua belum terdaftar saat yang pertama selesai.
-                  for attempt in $(seq 1 60); do
-                      ready=1
-                      for name in "Tes SakuStok" "Audit saldo"; do
-                          result=$(printf '%s' "$runs" | jq -r --arg name "$name" '[.[] | select(.name == $name)] | max_by(.run_attempt).conclusion // "missing"')
-                          case "$result" in
-                              success) ;;
-                              missing|"") ready=0 ;;
-                              *) echo "Workflow $name untuk ${SHA:0:7} berakhir $result"; exit 1 ;;
-                          esac
-                      done
-                      [ "$ready" = 1 ] && { echo "Kedua workflow hijau untuk ${SHA:0:7}"; exit 0; }
-                      [ "$attempt" -lt 60 ] || { echo "Workflow untuk ${SHA:0:7} belum lengkap setelah 10 menit"; exit 1; }
-                      sleep 10
-                      runs=$(gh api "repos/$REPOSITORY/actions/runs?head_sha=$SHA&branch=main&event=push&per_page=100" \
-                          --jq '[.workflow_runs[] | select(.name == "Tes SakuStok" or .name == "Audit saldo") | {name, conclusion, run_attempt}]')
-                  done
+                  case "$EVENT_NAME" in
+                      workflow_run)
+                          [ "$WORKFLOW_RUN_BRANCH" = "main" ] || { echo "Ditolak: head_branch bukan main"; exit 1; }
+                          [ "$WORKFLOW_RUN_EVENT" = "push" ] || { echo "Ditolak: event pemicu bukan push"; exit 1; }
+                          target_sha="$WORKFLOW_RUN_SHA"
+                          target_ref="refs/heads/main"
+                          ;;
+                      workflow_dispatch)
+                          [ "$REF" = "refs/heads/main" ] || { echo "Ditolak: workflow_dispatch hanya diizinkan dari refs/heads/main"; exit 1; }
+                          target_sha="$DISPATCH_SHA"
+                          target_ref="$REF"
+                          ;;
+                      *)
+                          echo "Ditolak: event tidak diizinkan: $EVENT_NAME"
+                          exit 1
+                          ;;
+                  esac
+                  case "$target_sha" in
+                      *[!0-9a-f]*|'') echo "Ditolak: SHA rilis tidak valid: $target_sha"; exit 1 ;;
+                  esac
+                  [ "${#target_sha}" -eq 40 ] || { echo "Ditolak: panjang SHA rilis tidak valid"; exit 1; }
+                  printf 'sha=%s\nref=%s\n' "$target_sha" "$target_ref" >> "$GITHUB_OUTPUT"
 
             - uses: actions/checkout@v4
               with:
-                  ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+                  ref: ${{ steps.target.outputs.sha }}
                   persist-credentials: false
+
+            - name: Verifikasi checkout sesuai SHA target
+              env:
+                  EXPECTED_SHA: ${{ steps.target.outputs.sha }}
+              run: |
+                  set -eu
+                  actual_sha="$(git rev-parse HEAD)"
+                  [ "$actual_sha" = "$EXPECTED_SHA" ] || { echo "Ditolak: HEAD ($actual_sha) tidak cocok dengan target ($EXPECTED_SHA)"; exit 1; }
+                  echo "Checkout terverifikasi: $actual_sha"
+
+            - name: Pastikan kedua workflow main sudah hijau
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  REPOSITORY: ${{ github.repository }}
+                  SHA: ${{ steps.target.outputs.sha }}
+                  TARGET_REF: ${{ steps.target.outputs.ref }}
+                  EVENT_NAME: ${{ github.event_name }}
+              run: |
+                  set -eu
+                  # Berlaku untuk workflow_run MAUPUN workflow_dispatch (fail-closed).
+                  # Pada workflow_run, tunggu maksimal 10 menit bila workflow kedua belum selesai.
+                  # Pada workflow_dispatch, gagal segera bila CI untuk SHA belum lengkap/hijau.
+                  max_attempts=1
+                  if [ "$EVENT_NAME" = "workflow_run" ]; then
+                      max_attempts=60
+                  fi
+                  for attempt in $(seq 1 "$max_attempts"); do
+                      gh api --paginate --slurp "repos/$REPOSITORY/actions/runs?head_sha=$SHA&branch=main&event=push&per_page=100" > "$RUNNER_TEMP/ci-runs.json"
+                      rc=0
+                      python3 deploy/check-ci-runs.py "$SHA" "$TARGET_REF" "$EVENT_NAME" < "$RUNNER_TEMP/ci-runs.json" || rc=$?
+                      case "$rc" in
+                          0) exit 0 ;;
+                          2)
+                              if [ "$attempt" -lt "$max_attempts" ]; then
+                                  sleep 10
+                                  continue
+                              fi
+                              echo "Ditolak: workflow wajib untuk ${SHA:0:7} belum lengkap setelah menunggu"
+                              exit 1
+                              ;;
+                          *)
+                              exit 1
+                              ;;
+                      esac
+                  done
 
             - uses: actions/setup-node@v4
               with:
@@ -81,6 +133,18 @@ jobs:
                   deploy/build-release.sh
                   sha256sum -- "$(git rev-parse HEAD).tar" release.tar SHA256SUMS
 
+            - name: Validasi arsip rilis (fail-closed)
+              env:
+                  EXPECTED_SHA: ${{ steps.target.outputs.sha }}
+              run: |
+                  set -eu
+                  mkdir -p "$RUNNER_TEMP/validate-release"
+                  verified_sha="$(bash deploy/validate-archive.sh release.tar "$RUNNER_TEMP/validate-release")"
+                  actual_sha="$(git rev-parse HEAD)"
+                  [ "$actual_sha" = "$EXPECTED_SHA" ] || { echo "Ditolak: HEAD berubah ($actual_sha vs $EXPECTED_SHA)"; exit 1; }
+                  [ "$verified_sha" = "$EXPECTED_SHA" ] || { echo "Ditolak: SHA terverifikasi ($verified_sha) tidak cocok dengan target ($EXPECTED_SHA)"; exit 1; }
+                  echo "Validasi arsip lulus untuk $verified_sha"
+
             - name: Siapkan kunci deploy
               env:
                   DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
@@ -94,7 +158,7 @@ jobs:
                   printf '%s\n' "$DEPLOY_SSH_KEY" > "$RUNNER_TEMP/deploy_key"
                   # Kunci host hostinger sudah diverifikasi dari known_hosts lokal; jangan percaya keyscan mentah.
                   printf '%s\n' "$DEPLOY_HOST_KEY" > "$RUNNER_TEMP/known_hosts"
-                  ssh-keygen -lf "$RUNNER_TEMP/known_hosts" | grep -Fq "$DEPLOY_HOST_FINGERPRINT" || { echo "Fingerprint kunci host tidak cocok"; exit 1; }
+                  bash deploy/verify-host-fingerprint.sh "$RUNNER_TEMP/known_hosts" "$DEPLOY_HOST_FINGERPRINT"
 
             - name: Unggah dan pasang rilis
               env:
@@ -103,8 +167,7 @@ jobs:
                   DEPLOY_USER: ${{ vars.DEPLOY_USER }}
               run: |
                   set -eu
-                  # Tes SakuStok dan Audit saldo selesai untuk SHA yang sama. Deploy berjalan
-                  # sekali saja melalui workflow_run; forced command server membatasi satu paket.
-                  sha=$(git rev-parse HEAD)
+                  # Tes SakuStok dan Audit saldo selesai untuk SHA yang sama (workflow_run maupun workflow_dispatch).
+                  # Forced command server membatasi satu paket rilis tervalidasi.
                   ssh_opts=(-i "$RUNNER_TEMP/deploy_key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" -o BatchMode=yes -T -p "${DEPLOY_PORT:-22}" "$DEPLOY_USER@$DEPLOY_HOST")
                   base64 < release.tar | ssh "${ssh_opts[@]}"

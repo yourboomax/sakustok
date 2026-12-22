@@ -13,14 +13,8 @@ npm run build
 bash deploy/test-release.sh
 ```
 
-Skrip itu membangun paket dua kali untuk commit yang sama (dengan timestamp
-`public/build` yang sengaja diubah) dan membandingkan sha256. Uji ekstraksi
-membuka paket luar dan arsip aplikasi dengan tar standar di direktori kosong,
-memeriksa checksum, berkas aplikasi, tepat satu `public/build/manifest.json`
-dan isi seluruh aset Vite termasuk CSS dan JS. Gunakan Python 3.9 atau lebih
-baru. Jangan merangkai dua tar dengan menempelkan byte mentah karena pembaca
-standar berhenti pada blok akhir arsip pertama. Selanjutnya skrip menjalankan
-`release-command.sh` terhadap paket sah, path traversal, symlink, checksum
-rusak, `.env`, paket tiga berkas, rerun identik, dan arsip berbeda untuk SHA
-yang sama. Di Windows, bagian keamanan dilewati karena `install -m` tidak bisa
-mengatur izin; jalankan di Linux/CI untuk pemeriksaan penuh.
+Uji lokal memakai GNU tar dan Python 3.9 atau lebih baru. Skrip membandingkan
+dua build, memeriksa checksum dan ekstraksi biasa, lalu memastikan satu manifest
+serta seluruh aset Vite cocok. Uji validator, gerbang CI, dan fingerprint juga
+berjalan di Git Bash. Di Ubuntu CI, Bagian 2C menguji rotasi kunci dan Bagian 3
+menguji penerima rilis di HOME sementara dengan izin POSIX dan flock.
