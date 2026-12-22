@@ -2,15 +2,18 @@
 
 namespace Tests\Feature;
 
+use App\Models\User;
 use App\Services\CatalogSyncService;
 use App\Services\FraudMonitor;
 use App\Services\Suppliers\SupplierDriver;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
 /**
- * Penjaga regresi performa untuk backlog A8: sinkronisasi katalog dan FraudMonitor
+ * Sinkronisasi katalog, FraudMonitor, dan halaman operasional admin
  * harus tetap menghasilkan data yang sama tanpa jumlah query yang tumbuh per baris.
  */
 class PerformanceRegressionTest extends TestCase
@@ -21,6 +24,129 @@ class PerformanceRegressionTest extends TestCase
     {
         parent::setUp();
         $this->seed();
+    }
+
+    public function test_admin_pages_keep_query_counts_constant_at_one_hundred_thousand_transactions(): void
+    {
+        Http::preventStrayRequests();
+        $this->travelTo(now('UTC')->setDate(2026, 12, 15)->setTime(5, 0));
+        $admin = User::factory()->create(['role' => 'admin']);
+        $members = User::factory()->count(23)->create();
+        $product = DB::table('products')->value('id');
+        $this->get('/admin')->assertNotFound();
+        $this->get('/admin/transaksi')->assertNotFound();
+        $this->actingAs($admin);
+
+        // Kompilasi Blade sebelum pengukuran sekaligus periksa hasil SUM tanpa transaksi.
+        $empty = $this->get('/admin')->assertOk();
+        $this->assertSame(['today' => 0, 'month' => 0], $empty->viewData('revenue'));
+        $this->assertSame(['today' => 0, 'month' => 0], $empty->viewData('cost'));
+        $this->assertSame(0, $this->get('/admin/transaksi')->assertOk()->viewData('orders')->total());
+
+        $counts = [];
+        $inserted = 0;
+
+        foreach ([1_000, 100_000] as $total) {
+            $seedStart = hrtime(true);
+            $this->insertOrders($inserted, $total, $members->modelKeys(), $product);
+            $seedMs = intdiv(hrtime(true) - $seedStart, 1_000_000);
+            fwrite(STDERR, sprintf("\nPembuatan %d transaksi tambahan | %d ms\n", $total - $inserted, $seedMs));
+            $inserted = $total;
+            $this->assertDatabaseCount('transactions', $total);
+            $groups = intdiv($total, 10);
+
+            [$dashboard, $counts[$total]['/admin']] = $this->measureAdminPage('/admin', $total);
+            $this->assertSame(['today' => 3 * $groups * 12000, 'month' => 4 * $groups * 12000], $dashboard->viewData('revenue'));
+            $this->assertSame(['today' => 3 * $groups * 10000, 'month' => 4 * $groups * 10000], $dashboard->viewData('cost'));
+            $this->assertSame($groups, $dashboard->viewData('stale'));
+            $this->assertSame(3 * $groups, (int) $dashboard->viewData('counts')['success']);
+            $this->assertSame(2 * $groups, (int) $dashboard->viewData('counts')['pending']);
+            $this->assertSame($groups, (int) $dashboard->viewData('counts')['failed']);
+            $review = $dashboard->viewData('orders');
+            $this->assertCount(10, $review);
+            $this->assertSame('PERF-7', $review->first()->ref_id);
+
+            [$page, $counts[$total]['/admin/transaksi']] = $this->measureAdminPage('/admin/transaksi', $total);
+            $orders = $page->viewData('orders');
+            $this->assertSame($total, $orders->total());
+            $this->assertCount(20, $orders);
+            $this->assertSame('PERF-'.$total, $orders->first()->ref_id);
+        }
+
+        $this->assertSame($counts[1_000], $counts[100_000], 'Jumlah kueri harus tetap saat volume naik 100 kali.');
+        $this->assertLessThanOrEqual(10, $counts[100_000]['/admin']);
+        $this->assertLessThanOrEqual(3, $counts[100_000]['/admin/transaksi']);
+
+        $this->actingAs($members->first())->get('/admin')->assertForbidden();
+        $this->get('/admin/transaksi')->assertForbidden();
+        $history = $this->get('/riwayat')->assertOk()->viewData('orders');
+        $this->assertCount(20, $history);
+        $owned = DB::table('transactions')->where('user_id', $members->first()->id)->where('mode', 'production');
+        $this->assertSame($owned->count(), $history->total());
+        $this->assertSame([$members->first()->id], $history->pluck('user_id')->unique()->all());
+        $this->assertSame(['production'], $history->pluck('mode')->unique()->all());
+        $other = $this->get('/riwayat?q=PERF-100000')->assertOk()->assertDontSee('TEST-100000');
+        $this->assertSame(0, $other->viewData('orders')->total());
+        Http::assertNothingSent();
+    }
+
+    /** @return array{TestResponse, int} */
+    private function measureAdminPage(string $url, int $total): array
+    {
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        try {
+            $start = hrtime(true);
+            $response = $this->get($url);
+            $ms = intdiv(hrtime(true) - $start, 1_000_000);
+            $queries = count(DB::getQueryLog());
+        } finally {
+            DB::disableQueryLog();
+            DB::flushQueryLog();
+        }
+
+        fwrite(STDERR, sprintf("\n%s %s | %d transaksi | %d kueri | %d ms\n", DB::getDriverName(), $url, $total, $queries, $ms));
+        $response->assertOk();
+        $this->assertGreaterThan(0, $queries, "Kueri $url tidak terekam.");
+
+        return [$response, $queries];
+    }
+
+    private function insertOrders(int $inserted, int $total, array $members, int $product): void
+    {
+        $now = now()->utc();
+        $today = $now->toDateTimeString();
+        $midnight = now('Asia/Jakarta')->startOfDay()->utc();
+        $yesterday = $midnight->copy()->subSecond()->toDateTimeString();
+        $startOfDay = $midnight->toDateTimeString();
+        $lastMonth = now('Asia/Jakarta')->startOfMonth()->utc()->subSecond()->toDateTimeString();
+        $cutoff = $now->copy()->subMinutes(15);
+        $atCutoff = $cutoff->toDateTimeString();
+        $stale = $cutoff->copy()->subSecond()->toDateTimeString();
+        // Tiap sepuluh transaksi mencakup tiga sukses hari ini dan satu sukses kemarin yang masuk KPI bulan ini.
+        while ($inserted < $total) {
+            $rows = [];
+            $end = min($inserted + 500, $total);
+            while ($inserted < $end) {
+                $id = ++$inserted;
+                $case = $id % 10;
+                $rows[] = [
+                    'trx_id' => 'T-'.$id, 'ref_id' => 'PERF-'.$id,
+                    'user_id' => $members[$id % count($members)], 'product_id' => $product,
+                    'sku' => 'PERF', 'destination' => 'TEST-'.$id,
+                    'price' => 12000, 'cost' => 10000, 'max_cost' => 11000,
+                    'mode' => $case === 5 ? 'sandbox' : 'production',
+                    'environment' => $case === 6 ? 'testing' : 'mock',
+                    'status' => match ($case) { 7, 9 => 'pending', 8 => 'failed', default => 'success' },
+                    'created_at' => match ($case) {
+                        1 => $startOfDay, 3 => $yesterday, 4 => $lastMonth,
+                        7 => $stale, 9 => $atCutoff, default => $today,
+                    },
+                    'updated_at' => $today,
+                ];
+            }
+            DB::table('transactions')->insert($rows);
+        }
     }
 
     /** @return array<int, array<string, mixed>> */

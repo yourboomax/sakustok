@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Announcement;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class AdminAnnouncementsAndFinanceTest extends TestCase
@@ -84,8 +85,33 @@ class AdminAnnouncementsAndFinanceTest extends TestCase
 
     public function test_admin_dashboard_shows_finance_kpi_only_for_successful_orders(): void
     {
-        $this->actingAs($this->admin)->get('/admin')->assertOk()
+        // Di Jakarta sudah 2 Januari. Di UTC masih 1 Januari.
+        $this->travelTo(now('UTC')->setDate(2027, 1, 1)->setTime(17, 5));
+        $member = User::factory()->create();
+        $product = DB::table('products')->value('id');
+        $rows = [
+            ['2026-12-31 16:59:59', 'success', 50000, 49000], // Desember WIB
+            ['2026-12-31 17:00:00', 'success', 15001, 12000], // Awal Januari WIB
+            ['2027-01-01 16:59:59', 'success', 20000, 19000],
+            ['2027-01-01 17:00:00', 'success', 30500, 28003], // Awal hari ini WIB
+            ['2027-01-01 17:01:00', 'pending', 11000, 10000],
+            ['2027-01-01 17:02:00', 'failed', 18000, 16000],
+        ];
+        foreach ($rows as $id => [$created, $status, $price, $cost]) {
+            DB::table('transactions')->insert([
+                'user_id' => $member->id, 'product_id' => $product, 'sku' => 'KPI',
+                'trx_id' => 'KPI-'.$id, 'ref_id' => 'KPI-'.$id, 'destination' => 'TEST',
+                'environment' => 'mock', 'mode' => 'production', 'status' => $status,
+                'price' => $price, 'cost' => $cost, 'max_cost' => $price, 'created_at' => $created,
+            ]);
+        }
+
+        $page = $this->actingAs($this->admin)->get('/admin')->assertOk()
             ->assertSeeText('Omzet Hari ini')->assertSeeText('Omzet Bulan ini')->assertSeeText('Laba');
+        $this->assertSame(['today' => 30500, 'month' => 65501], $page->viewData('revenue'));
+        $this->assertSame(['today' => 28003, 'month' => 59003], $page->viewData('cost'));
+        $page->assertSeeTextInOrder(['Omzet Hari ini', 'Rp30.500', 'Rp28.003', 'Rp2.497',
+            'Omzet Bulan ini', 'Rp65.501', 'Rp59.003', 'Rp6.498']);
     }
 
     public function test_admin_transaction_filters_accept_dates_and_sandbox_and_export_csv(): void
