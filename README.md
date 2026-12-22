@@ -23,6 +23,8 @@ Khusus instalasi baru, buat `APP_KEY` dengan `"$PHP" artisan key:generate`. `.en
 "$PHP" artisan test
 ```
 
+Untuk menguji konfirmasi pembelian, jalankan `"$PHP" artisan test --filter=MemberBrowserTest --fail-on-skipped` setelah `npm ci` dan `npm run build`. Pastikan Node.js (CI memakai versi 22) serta Chrome lokal (`google-chrome` atau `chrome.exe` di Windows) tersedia di `PATH`. Tes memakai `playwright-core` dari dependensi pengembangan untuk mengendalikan Chrome tanpa mengunduh browser. Jika Chrome atau hasil build tidak ditemukan, suite biasa melewati tes browser. Opsi `--fail-on-skipped` membuat kondisi ini terlihat sebagai kegagalan.
+
 Nyalakan Apache XAMPP atau jalankan `/Applications/XAMPP/xamppfiles/bin/php artisan serve --host=127.0.0.1`. Jalankan worker dan scheduler pada terminal terpisah:
 
 ```sh
