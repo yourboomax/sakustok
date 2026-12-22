@@ -176,6 +176,32 @@ class DepositMethodsTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_restoring_a_method_never_reopens_payment_for_a_frozen_member(): void
+    {
+        $this->activateDeposits();
+        $invoice = $this->makeDeposit([
+            'user_id' => $this->member->id, 'merchant_ref' => 'BEKU', 'gateway_ref' => 'BEKU-1',
+            'checkout_url' => 'https://tripay.co.id/checkout/BEKU-1',
+        ]);
+        $deadline = $invoice->expired_at;
+        $this->member->forceFill(['status' => 'frozen'])->save();
+        $this->actingAs($this->member);
+        $disabled = array_fill_keys(array_keys(self::ALL), 'off');
+        foreach ([$disabled, ['QRIS' => 'on'] + $disabled] as $methods) {
+            app(DepositMethods::class)->update($this->admin, $methods);
+            $url = route('deposits.continue', $invoice);
+            $this->get('/deposit/riwayat')->assertOk()->assertSee('BEKU')->assertDontSee($url);
+            $this->from('/deposit/riwayat')->get($url)->assertRedirect('/deposit/riwayat')->assertSessionHasErrors('h2h');
+        }
+        $this->assertTrue(TradingMode::depositsEnabled());
+        $this->post('/deposit', ['method' => 'QRIS', 'amount' => 50000])->assertSessionHasErrors('h2h');
+        $this->assertSame('unpaid', $invoice->refresh()->status);
+        $this->assertTrue($invoice->expired_at->equalTo($deadline));
+        $this->assertDatabaseCount('deposits', 1);
+        $this->assertDatabaseCount('balance_mutations', 0);
+        Http::assertNothingSent();
+    }
+
     public function test_settings_cannot_invent_or_relabel_methods_and_unknown_states_fail_closed(): void
     {
         config(['h2h.tripay.methods' => ['BRIVA' => 'Virtual Account BRI']]);
