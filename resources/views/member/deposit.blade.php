@@ -1,4 +1,15 @@
-@php($first = array_key_first($methodGroups))
+@php
+    $first = array_key_first($methodGroups);
+    $previous = old('method');
+    $method = '';
+    foreach ($methodGroups as $group => $options) {
+        if (is_string($previous) && isset($options[$previous])) {
+            $first = $group;
+            $method = $previous;
+            break;
+        }
+    }
+@endphp
 <x-app-layout title="Isi saldo">
     <x-member-page heading="Isi saldo" description="Saldo bertambah otomatis setelah pembayaran terverifikasi.">
         <x-slot:actions>
@@ -6,7 +17,7 @@
         </x-slot:actions>
         <x-service-status service="Deposit" />
         <section class="rounded-2xl border border-indigo-200 bg-indigo-50 p-4 text-sm leading-6 text-indigo-950">
-            <p>Pembayaran QRIS dan Virtual Account diproses otomatis. Biaya layanan ditampilkan di halaman pembayaran dan saldo diterima sesuai nominal deposit.</p>
+            <p>Biaya layanan ditampilkan di halaman pembayaran. Saldo yang diterima sesuai nominal deposit.</p>
         </section>
         <div class="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
             <section id="deposit" class="member-card">
@@ -19,7 +30,7 @@
                         <p class="mt-3 text-xs text-slate-600" role="note">Tagihan aktif: {{ $activeInvoices }} dari {{ $invoiceQuota }}. Tagihan yang belum dibayar memakai kuota sampai kedaluwarsa.</p>
                     @endif
                     <form method="POST" action="{{ route('deposits.store') }}" class="mt-4 space-y-4"
-                          x-data="{ group: @js($first), method: @js(old('method', '')), amount: @js((int) old('amount', $minimum)), sent: false, groups: @js($methodGroups) }" @submit="sent = true">
+                          x-data="{ group: @js($first), method: @js($method), amount: @js((int) old('amount', $minimum)), sent: false, groups: @js($methodGroups) }" @submit="sent = true">
                         @csrf
                         <fieldset>
                             <legend class="mb-2 text-sm font-semibold">Pembayaran</legend>
@@ -54,19 +65,23 @@
                             </x-portal-action>
                         </div>
                     </form>
+                @elseif (! $methodGroups)
+                    <p class="mt-3 text-sm text-slate-700">Belum ada metode pembayaran yang tersedia untuk tagihan baru. Anda tetap dapat memeriksa tagihan sebelumnya di riwayat deposit.</p>
                 @endif
             </section>
             <aside class="member-card space-y-4 text-sm leading-6">
                 <h2 class="text-lg font-bold">Informasi</h2>
-                <div>
-                    <p class="font-semibold">Langkah-langkah deposit:</p>
-                    <ul class="mt-1 list-disc space-y-1 pl-5 text-slate-700">
-                        <li>Pilih jenis pembayaran: <strong>QRIS</strong> atau <strong>Virtual Account</strong>.</li>
-                        <li>Pilih metode pembayaran yang Anda inginkan.</li>
-                        <li>Masukkan jumlah deposit.</li>
-                        <li>Klik Topup, lalu selesaikan pembayaran di halaman yang muncul.</li>
-                    </ul>
-                </div>
+                @if ($methodGroups)
+                    <div>
+                        <p class="font-semibold">Langkah-langkah deposit</p>
+                        <ul class="mt-1 list-disc space-y-1 pl-5 text-slate-700">
+                            <li>Pilih jenis pembayaran <strong>{{ implode(' atau ', array_keys($methodGroups)) }}</strong>.</li>
+                            <li>Pilih metode pembayaran yang Anda inginkan.</li>
+                            <li>Masukkan jumlah deposit.</li>
+                            <li>Klik Topup, lalu selesaikan pembayaran di halaman yang muncul.</li>
+                        </ul>
+                    </div>
+                @endif
                 <div class="border-t pt-4">
                     <p class="font-semibold">Penting:</p>
                     <ul class="mt-1 list-disc space-y-1 pl-5 text-slate-700">

@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Services\Deposits\DepositMethods;
 use Illuminate\Support\Facades\DB;
 
 class TradingMode
@@ -25,11 +26,14 @@ class TradingMode
             && filled(config('h2h.callback_secret'));
     }
 
-    /**
-     * Kesiapan teknis pembayaran deposit (mode, kunci, dan saklar aktivasi admin).
-     * Tidak lagi bergantung pada kesiapan pembelian produk: deposit punya saklar sendiri.
-     */
+    /** Pembuatan tagihan baru memerlukan setidaknya satu metode aktif. */
     public static function depositsEnabled(): bool
+    {
+        return self::depositProcessingEnabled() && DepositMethods::active() !== [];
+    }
+
+    /** Rekonsiliasi tagihan lama tetap berjalan saat semua metode baru dinonaktifkan. */
+    public static function depositProcessingEnabled(): bool
     {
         return self::depositGatewayReady() && self::depositActivated();
     }

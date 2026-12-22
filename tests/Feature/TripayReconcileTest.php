@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Deposit;
 use App\Models\User;
+use App\Services\Deposits\DepositMethods;
 use App\Services\TradingMode;
 use App\Services\WalletService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -59,6 +60,31 @@ class TripayReconcileTest extends TestCase
         $this->assertSame($review, $this->row->needs_review);
         $this->assertDatabaseCount('balance_mutations', $status === 'paid' ? 1 : 0);
         $this->assertSame($status === 'paid' ? 50000 : 0, app(WalletService::class)->amount($this->row->user_id));
+    }
+
+    public function test_disabled_method_keeps_signed_callbacks_for_existing_invoices_idempotent(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        app(DepositMethods::class)->update($admin, ['QRIS' => 'off', 'BRIVA' => 'on', 'BNIVA' => 'on']);
+        $this->sendCallback(key: 'wrong-secret', expected: 403);
+        $this->outcome('unpaid');
+        $this->sendCallback();
+        $this->sendCallback();
+        $this->outcome('paid');
+        Http::assertNothingSent();
+    }
+
+    public function test_disabling_every_method_keeps_reconciliation_for_existing_invoices(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        app(DepositMethods::class)->update($admin, array_fill_keys(array_keys(DepositMethods::configured()), 'off'));
+        $this->assertFalse(TradingMode::depositsEnabled());
+        $this->get('/status')->assertOk()->assertViewHas('services', fn ($services) => $services['Deposit'] === 'Belum tersedia');
+        Http::fake(['*' => Http::response(['success' => true, 'data' => $this->detail])]);
+        $this->artisan('tripay:reconcile')->assertSuccessful();
+        $this->sendCallback();
+        $this->outcome('paid');
+        Http::assertSentCount(1);
     }
 
     public function test_preview_then_missing_callback_then_duplicates(): void

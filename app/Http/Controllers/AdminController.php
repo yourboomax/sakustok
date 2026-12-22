@@ -8,6 +8,7 @@ use App\Http\Requests\Admin\BulkProductRequest;
 use App\Http\Requests\Admin\CatalogRequest;
 use App\Http\Requests\Admin\CompanySettingsRequest;
 use App\Http\Requests\Admin\DepositActivationRequest;
+use App\Http\Requests\Admin\DepositMethodsRequest;
 use App\Http\Requests\Admin\LogRetentionRequest;
 use App\Http\Requests\Admin\MemberActionRequest;
 use App\Http\Requests\Admin\MemberIndexRequest;
@@ -30,6 +31,7 @@ use App\Services\AdminOperations;
 use App\Services\AdminReconciliationService;
 use App\Services\AdminTransactionService;
 use App\Services\Deposits\DepositActivationService;
+use App\Services\Deposits\DepositMethods;
 use App\Services\LogRetention;
 use App\Services\Suppliers\SupplierDriver;
 use Illuminate\Http\RedirectResponse;
@@ -298,7 +300,18 @@ class AdminController
 
     public function settings(): View
     {
-        return view('admin.settings', $this->operations->settings());
+        return view('admin.settings', [
+            ...$this->operations->settings(),
+            'depositMethods' => DepositMethods::configured(),
+            'activeMethods' => DepositMethods::active(),
+        ]);
+    }
+
+    public function updateDepositMethods(DepositMethodsRequest $request, DepositMethods $methods): RedirectResponse
+    {
+        $methods->update($request->user(), $request->validated('methods'));
+
+        return back()->with('notice', 'Metode deposit disimpan dan tercatat di log audit.');
     }
 
     public function configure(SettingRequest $request): RedirectResponse
