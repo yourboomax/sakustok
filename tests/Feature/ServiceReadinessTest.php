@@ -5,7 +5,9 @@ namespace Tests\Feature;
 use App\Models\Deposit;
 use App\Models\User;
 use App\Services\AdminReconciliationService;
+use App\Services\Deposits\DepositMethods;
 use App\Services\Deposits\DepositService;
+use App\Services\Deposits\TripayDriver;
 use App\Services\FraudMonitor;
 use App\Services\ServiceReadiness;
 use App\Services\TransactionProcessor;
@@ -111,6 +113,29 @@ class ServiceReadinessTest extends TestCase
         Queue::assertNothingPushed();
     }
 
+    public function test_warm_public_cache_follows_disabling_all_and_restoring_one_deposit_method(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $methods = app(DepositMethods::class);
+        $disabled = array_fill_keys(array_keys(DepositMethods::configured()), 'off');
+        $available = ['Pembelian' => 'Terhambat', 'Deposit' => 'Belum terverifikasi'];
+        $closed = ['Pembelian' => 'Terhambat', 'Deposit' => 'Belum tersedia'];
+
+        $asOf = $this->get('/status')->assertOk()->assertViewHas('services', $available)->viewData('asOf');
+        $this->assertSame($available, cache('status.public.v1.1.1')['services']);
+        $this->travel(5)->seconds();
+        $methods->update($admin, $disabled);
+        $this->get('/status')->assertOk()->assertViewHas('services', $closed)->assertDontSee($asOf);
+        $this->assertSame($closed, cache('status.public.v1.1.0')['services']);
+        $this->travel(5)->seconds();
+        $methods->update($admin, ['BRIVA' => 'on'] + $disabled);
+        $this->get('/status')->assertOk()->assertViewHas('services', $available)->assertViewHas('asOf', $asOf);
+        $this->travel(21)->seconds();
+        $this->get('/status')->assertOk()->assertViewHas('services', $available)->assertDontSee($asOf);
+        Http::assertNothingSent();
+        Queue::assertNothingPushed();
+    }
+
     public function test_inspection_shows_cases_without_financial_writes_or_secrets(): void
     {
         $admin = User::factory()->create(['role' => 'admin']);
@@ -184,7 +209,7 @@ class ServiceReadinessTest extends TestCase
         $this->assertDatabaseHas('reconciliations', ['day' => $day, 'reported' => 0, 'expected' => 0]);
         $this->assertSame('Belum terverifikasi', $service->report()['Deposit']['state']);
         $deposit = $this->invoice($user);
-        $deposit->update(['invoice_mac' => app(\App\Services\Deposits\TripayDriver::class)->invoiceMac($deposit)]);
+        $deposit->update(['invoice_mac' => app(TripayDriver::class)->invoiceMac($deposit)]);
         app(DepositService::class)->callback([
             'fee_merchant' => 0, 'total_fee' => 0, 'is_closed_payment' => 1,
             'merchant_ref' => $deposit->merchant_ref, 'reference' => $deposit->gateway_ref,

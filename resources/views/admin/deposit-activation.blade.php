@@ -7,7 +7,7 @@
             <div><dt class="text-slate-600">Mode</dt><dd class="font-bold">{{ $mode }}</dd></div>
             <div><dt class="text-slate-600">Kuota tagihan aktif per member</dt><dd class="font-bold">{{ $quota === 0 ? 'Tanpa batas' : $quota }}</dd></div>
         </dl>
-        <p class="mt-3 text-sm text-slate-600">Deposit hanya terbuka bila saklar menyala dan mode serta kredensial pembayaran siap. Aktivasi terpisah dari pembelian produk dan hanya terlihat oleh admin. Setiap perubahan dicatat di log audit tanpa menampilkan rahasia.</p>
+        <p class="mt-3 text-sm text-slate-600">Deposit hanya terbuka bila saklar menyala, mode dan kredensial pembayaran siap, serta ada <a class="font-semibold text-indigo-700 underline" href="{{ route('admin.settings') }}#metode-deposit">metode deposit aktif</a>. Aktivasi terpisah dari pembelian produk dan hanya terlihat oleh admin. Setiap perubahan dicatat di log audit tanpa menampilkan rahasia.</p>
     </x-admin.card>
     <x-admin.card title="{{ $activated ? 'Matikan deposit' : 'Nyalakan deposit' }}">
         @if (! $activated && ! $gateway_ready)

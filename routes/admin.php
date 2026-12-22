@@ -67,6 +67,7 @@ Route::prefix('admin')->name('admin.')->controller(AdminController::class)
             Route::post('/kategori/{category?}', 'saveCategory')->name('categories.save');
             Route::post('/rekonsiliasi', 'report')->name('report');
             Route::post('/pengaturan', 'configure')->middleware('throttle:5,1,admin-sensitive')->name('configure');
+            Route::post('/pengaturan/metode-deposit', 'updateDepositMethods')->middleware('throttle:5,1,admin-sensitive')->name('deposit-methods.update');
             Route::post('/pengaturan/retensi-log', 'updateLogRetention')->middleware('throttle:5,1,admin-sensitive')->name('retention.update');
             Route::post('/company', 'company')->name('company');
             Route::post('/company/{action}/{id}', 'moderate')->whereNumber('id')

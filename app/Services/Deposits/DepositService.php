@@ -34,7 +34,7 @@ class DepositService
         if (! $user->hasVerifiedEmail() || $user->isFrozen() || ($user->role ?? 'member') !== 'member') {
             throw new H2hException('13', 'Akun belum dapat mengisi saldo.', 403);
         }
-        if (! TradingMode::depositsEnabled() || (TradingMode::current() === 'live' && ! $this->tripay->configured())) {
+        if (! TradingMode::depositProcessingEnabled() || (TradingMode::current() === 'live' && ! $this->tripay->configured())) {
             throw new H2hException('99', 'Deposit belum tersedia.', 503);
         }
         $environment = $this->environment();
@@ -47,6 +47,10 @@ class DepositService
         // untuk ditinjau, bukan mengembalikan kuota, karena tagihan di gateway mungkin sudah ada.
         $deposit = DB::transaction(function () use ($user, $input, $environment, $testPayment) {
             $this->reserveQuota($user);
+            // Admin bisa menonaktifkan metode setelah formulir member divalidasi.
+            if (! is_string($input['method'] ?? null) || ! isset(DepositMethods::active(lock: true)[$input['method']])) {
+                throw new H2hException('23', 'Pilih metode pembayaran yang tersedia.');
+            }
             $createdAt = now();
             $minutes = DepositExpiry::minutes(config('h2h.tripay.expiry_minutes'));
 

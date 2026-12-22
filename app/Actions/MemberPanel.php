@@ -9,6 +9,7 @@ use App\Models\Transaction;
 use App\Models\User;
 use App\Services\AdminOperations;
 use App\Services\CatalogService;
+use App\Services\Deposits\DepositMethods;
 use App\Services\TradingMode;
 use App\Services\WalletService;
 use App\Support\ProductInputProfile;
@@ -186,13 +187,13 @@ class MemberPanel
     public function deposit(User $user): array
     {
         $groups = [];
-        foreach (config('h2h.tripay.methods') as $code => $label) {
+        foreach (DepositMethods::active() as $code => $label) {
             $groups[$code === 'QRIS' ? 'QRIS' : (str_ends_with($code, 'VA') ? 'Virtual Account' : 'Lainnya')][$code] = $label;
         }
 
         return [
             'balance' => $this->wallet->amount($user->id),
-            'depositsEnabled' => TradingMode::depositsEnabled(),
+            'depositsEnabled' => $groups !== [] && TradingMode::depositProcessingEnabled(),
             'minimum' => app(AdminOperations::class)->settings()['min_deposit'],
             'methodGroups' => $groups,
             'recent' => Deposit::where('user_id', $user->id)->latest('id')->limit(5)->get(),

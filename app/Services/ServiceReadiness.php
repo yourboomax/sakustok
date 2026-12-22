@@ -178,9 +178,11 @@ class ServiceReadiness
                     config('h2h.tripay.live') !== true => 'Mode pembayaran produksi belum aktif.',
                     blank(config('h2h.tripay.merchant')) => 'Identitas merchant belum diatur.',
                     blank(config('h2h.tripay.key')) => 'Kunci API belum diatur.',
-                    ! $gateway => 'Kunci privat belum diatur.',
+                    blank(config('h2h.tripay.private_key')) => 'Kunci privat belum diatur.',
+                    ! TradingMode::depositActivated() => 'Saklar aktivasi deposit belum menyala.',
+                    ! $gateway => 'Tidak ada metode deposit aktif.',
                     default => 'Parameter produksi lengkap.',
-                }, 'Verifikasi pengaman pembelian, mode dan kunci pembayaran.'),
+                }, 'Periksa pengaman pembelian, mode, kunci pembayaran, aktivasi dan metode deposit.'),
                 $this->recent('TriPay · pembayaran terverifikasi', $deposits->where('status', 'paid')->where('needs_review', false)->max('paid_at'), 1440, 'Periksa callback pembayaran dan riwayat deposit.'),
                 $this->recent('Jadwal kedaluwarsa', cache('operations.expire'), 10, 'Periksa cron dan tugas h2h:expire.'),
                 $this->check('Status tagihan', ! $review && ! $expired, match (true) {
