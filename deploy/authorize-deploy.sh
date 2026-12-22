@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Jalankan SEKALI di server sebagai omnisaku untuk mengizinkan kunci deploy SakuStok.
+# Jalankan saat pemasangan atau rotasi di server sebagai omnisaku untuk mengizinkan kunci deploy SakuStok.
 # Kunci hanya bisa memasang rilis SakuStok (forced command), tanpa shell atau port forwarding.
 set -Eeuo pipefail
 
@@ -30,8 +30,8 @@ case "$PUBKEY_B64" in
 esac
 
 # Decode ke berkas sementara agar byte NUL/CR/LF tidak hilang oleh command substitution.
-RAW_KEY="$(mktemp)"
-CLEAN_KEY="$(mktemp)"
+RAW_KEY=""
+CLEAN_KEY=""
 TEMP=""
 cleanup() {
     rm -f "$RAW_KEY" "$CLEAN_KEY"
@@ -40,6 +40,8 @@ cleanup() {
     fi
 }
 trap cleanup EXIT
+RAW_KEY="$(mktemp)"
+CLEAN_KEY="$(mktemp)"
 
 printf '%s' "$PUBKEY_B64" | /usr/bin/base64 -d > "$RAW_KEY" || fail "Input base64 tidak valid"
 [ -s "$RAW_KEY" ] || fail "Kunci publik hasil decode kosong"
@@ -66,37 +68,41 @@ if ! LC_ALL=C /usr/bin/grep -Eq '^ssh-ed25519 [A-Za-z0-9+/]{60,128}={0,2}( [A-Za
     fail "Kunci publik harus tepat satu ssh-ed25519 valid tanpa opsi authorized_keys"
 fi
 
-# 3. Siapkan direktori ~/.ssh dan validasi authorized_keys sebelum perubahan apa pun.
-mkdir -p "$HOME_DIR/.ssh" || fail "Gagal membuat direktori $HOME_DIR/.ssh"
-chmod 700 "$HOME_DIR/.ssh" || fail "Gagal mengatur izin direktori $HOME_DIR/.ssh"
+# 3. Jangan ikuti symlink atau membuat authorized_keys kosong jika rotasi gagal.
+ssh_dir="$HOME_DIR/.ssh"
+[ ! -L "$ssh_dir" ] || fail "$ssh_dir berupa symlink"
+mkdir -p "$ssh_dir" || fail "Gagal membuat direktori $ssh_dir"
+chmod 700 "$ssh_dir" || fail "Gagal mengatur izin direktori $ssh_dir"
+# Serialkan rotasi pada direktori yang tetap sama saat inode authorized_keys berganti.
+exec {lock_fd}<"$ssh_dir"
+/usr/bin/flock -w 10 "$lock_fd" || fail "Gagal mengunci $ssh_dir"
 if [ -e "$KEYS" ] || [ -L "$KEYS" ]; then
     [ -f "$KEYS" ] && [ ! -L "$KEYS" ] || fail "$KEYS bukan berkas biasa atau berupa symlink"
     [ -r "$KEYS" ] || fail "$KEYS tidak dapat dibaca"
-else
-    touch "$KEYS" || fail "Gagal membuat $KEYS"
-    chmod 600 "$KEYS" || fail "Gagal mengatur izin $KEYS"
 fi
 
-# 4. Buat berkas sementara pada direktori/filesystem yang sama agar penggantian atomik.
-BASE="no-pty,no-agent-forwarding,no-port-forwarding,no-X11-forwarding,command=\"/usr/bin/bash $APP/deploy/release-command.sh\""
-TEMP="$(mktemp "$HOME_DIR/.ssh/authorized_keys.XXXXXX")" || fail "Gagal membuat berkas sementara di $HOME_DIR/.ssh"
+# 4. Kenali hanya entri dengan opsi, interpreter dan jalur persis buatan skrip ini.
+options="no-pty,no-agent-forwarding,no-port-forwarding,no-X11-forwarding"
+command_path="$APP/deploy/release-command.sh"
+legacy="$options,command=\"bash $command_path\""
+current="$options,command=\"/usr/bin/bash $command_path\""
+TEMP="$(mktemp "$KEYS.XXXXXX")" || fail "Gagal membuat berkas sementara di $ssh_dir"
 chmod 600 "$TEMP" || fail "Gagal mengatur izin berkas sementara"
 
-# Bedakan exit code grep: 0 = ada baris dipertahankan, 1 = tidak ada baris tersisa, >=2 = error I/O.
-grep_rc=0
-/usr/bin/grep -v "$MARKER" "$KEYS" > "$TEMP" || grep_rc=$?
-if [ "$grep_rc" -ne 0 ] && [ "$grep_rc" -ne 1 ]; then
-    fail "Gagal membaca $KEYS (grep exit $grep_rc)"
+if [ -f "$KEYS" ]; then
+    LC_ALL=C awk -v old="$legacy" -v new="$current" '
+        index($0, old " ssh-ed25519 ") == 1 { next }
+        index($0, new " ssh-ed25519 ") == 1 { next }
+        { print }
+    ' < "$KEYS" > "$TEMP" || fail "Gagal menyalin kunci lain dari $KEYS"
 fi
 
-{
-    printf '%s ' "$BASE"
-    cat "$CLEAN_KEY"
-    printf '\n'
-} >> "$TEMP" || fail "Gagal menulis entri kunci baru ke berkas sementara"
-
-# Ganti authorized_keys secara atomik (hanya bila seluruh langkah sebelumnya berhasil).
-mv -f "$TEMP" "$KEYS" || fail "Gagal mengganti $KEYS secara atomik"
+# Ganti komentar masukan dengan marker tetap, termasuk bila masukan tanpa komentar.
+key="$(cat "$CLEAN_KEY")" || fail "Gagal membaca kunci baru"
+IFS=' ' read -r kind body comment <<< "$key"
+[ "$kind" = ssh-ed25519 ] && [ -n "$body" ] || fail "Gagal membaca kunci baru"
+printf '%s %s %s %s\n' "$current" "$kind" "$body" "$MARKER" >> "$TEMP" \
+    || fail "Gagal menulis entri kunci baru ke berkas sementara"
+mv -fT "$TEMP" "$KEYS" || fail "Gagal mengganti $KEYS secara atomik"
 TEMP=""
-chmod 600 "$KEYS" || fail "Gagal mengatur izin akhir $KEYS"
 echo "Kunci deploy SakuStok terpasang dengan forced command."

@@ -21,7 +21,7 @@ Gunakan panduan ini untuk satu SHA penuh di `main`. Catat penanggung jawab, wakt
 
 - [Pemeriksa CI](../deploy/check-ci-runs.py) memeriksa hasil push main untuk SHA checkout yang sama di seluruh halaman API. Pemicu manual hanya berlaku di main dan langsung gagal bila salah satu hasil belum hijau.
 - Paket memakai urutan nama tetap, UID/GID 0, mtime commit atau SOURCE_DATE_EPOCH dan mode 0755 untuk artisan. Periksa hasil ekstraksi tanpa opsi tar -i. Validator di runner dan penerima menolak checksum salah, jalur tidak aman, tautan, izin berlebihan, rahasia dan data setelah akhir TAR.
-- Pastikan pengelola telah memasang validator bersama penerima, pemasang dan skrip backup sebelum aktivasi. [Pemasang kunci](../deploy/authorize-deploy.sh) membatasi kunci Ed25519 ke forced command /usr/bin/bash untuk release-command.sh. Verifikasi akses terpisah sebelum rotasi.
+- Pastikan pengelola telah memasang validator bersama penerima, pemasang dan skrip backup sebelum aktivasi. [Pemasang kunci](../deploy/authorize-deploy.sh) membatasi kunci Ed25519 ke forced command /usr/bin/bash untuk release-command.sh. Verifikasi akses terpisah sebelum rotasi. Skrip mengganti komentar dengan sakustok-deploy dan mengenali opsi serta jalur persis dari versi bash maupun /usr/bin/bash. Periksa kunci lain sesudah rotasi. Jika penulisan gagal, pertahankan sesi pemulihan dan periksa izin serta symlink sebelum mencoba lagi.
 - Penerima memegang flock hingga backup dan instalasi selesai. Proses anak tidak mewarisi deskriptor kunci ini. Kunci scheduler tetap terpisah. Verifikasi backup pra-rilis di ~/sakustok-backups/ dan kelola retensi secara manual.
 
 ## 3. Rerun SHA yang sama

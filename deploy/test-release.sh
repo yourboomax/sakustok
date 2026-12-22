@@ -8,7 +8,7 @@
 #    memastikan tidak ada blok EOF nol di tengah arsip, public/build/manifest.json dan
 #    seluruh aset terekstrak tanpa `tar -i`, owner/group 0/0, mtime commit/SOURCE_DATE_EPOCH,
 #    serta izin artisan 0755.
-# 2. Keamanan validator fail-closed (Bagian 2): seluruh 102 kasus negatif + kasus positif valid.
+# 2. Keamanan validator fail-closed (Bagian 2): kasus negatif + kasus positif valid.
 # 3. CI gate & fingerprint (Bagian 2B): unit test check-ci-runs.py (termasuk pagination >100 run)
 #    dan verify-host-fingerprint.sh (sumber validasi tunggal).
 # 4. Keamanan authorize-deploy.sh (Bagian 2C, Linux/CI): SR-2 I/O/key preservation & SR-3 NUL/LF/CR.
@@ -19,6 +19,14 @@
 # Memerlukan: bash, git, GNU tar, sha256sum, base64, awk, grep, python3/python, dan php
 # (opsional untuk integrasi paket sah/rerun).
 set -Eeuo pipefail
+
+# Di runner Ubuntu kedua bagian POSIX harus berjalan lengkap tanpa skip.
+if [ "${GITHUB_ACTIONS:-}" = true ]; then
+    [ "$(uname -s)" = Linux ] && [ "$(id -u)" -ne 0 ] && [ -x /usr/bin/flock ] \
+        || { echo "GAGAL: Bagian 2C dan 3 memerlukan Linux non-root dengan flock" >&2; exit 1; }
+    command -v php >/dev/null
+    command -v ssh-keygen >/dev/null
+fi
 
 export LC_ALL=C
 export TZ=UTC
@@ -118,6 +126,7 @@ printf 'ok\n' > "$work/order-repo/public/index.php"
 printf '#!/usr/bin/env php\n<?php\n' > "$work/order-repo/artisan"
 chmod 755 "$work/order-repo/artisan"
 git -C "$work/order-repo" init -q
+git -C "$work/order-repo" config core.autocrlf false
 git -C "$work/order-repo" config user.name "Test"
 git -C "$work/order-repo" config user.email "test@example.test"
 git -C "$work/order-repo" add deploy/build-release.sh public/index.php artisan
@@ -370,7 +379,11 @@ def make_inner(path, entries, trailing_data=None):
         with open(path, "ab") as f:
             f.write(trailing_data)
 
+total_neg = 0
+
 def expect_reject(label, pkg, work_dir, expected_substr=None):
+    global total_neg
+    total_neg += 1
     res = subprocess.run([bash_bin, validator, os.path.basename(pkg), os.path.basename(work_dir)], cwd=tmp, capture_output=True, text=True)
     if res.returncode == 0:
         raise AssertionError(f"SEHARUSNYA DITOLAK tetapi lolos: {label}")
@@ -410,7 +423,7 @@ make_inner(good_inner, [
 make_envelope(good_inner, good_pkg)
 expect_accept("valid_repo_files", good_pkg, os.path.join(tmp, "w_good"))
 
-# Kasus isi arsip berbahaya (63 kasus awal + remediasi M-2, M-4, L-1, L-2).
+# Kasus isi arsip berbahaya (termasuk remediasi M-2, M-4, L-1, L-2).
 bad_cases = [
     ("abs_etc_passwd", [("file", "/etc/passwd")]),
     ("abs_app_file", [("file", "/app/index.php")]),
@@ -605,7 +618,6 @@ trunc_pkg = os.path.join(tmp, "trunc_pkg.tar")
 make_envelope(trunc_inner, trunc_pkg)
 expect_reject("truncated_eof_marker", trunc_pkg, os.path.join(tmp, "w_trunc"), "EOF")
 
-total_neg = len(bad_cases) + 18
 print(f"  ok   seluruh {total_neg} kasus negatif & envelope/EOF/izin rusak ditolak")
 PY
 then
@@ -623,7 +635,11 @@ script = sys.argv[1]
 sha = "a" * 40
 other_sha = "b" * 40
 
+ci_count = 0
+
 def run(name, payload, exp_sha, exp_ref, event, want_rc, want_substr=None):
+    global ci_count
+    ci_count += 1
     res = subprocess.run([sys.executable, script, exp_sha, exp_ref, event], input=json.dumps(payload), text=True, capture_output=True)
     if res.returncode != want_rc:
         raise AssertionError(f"{name}: rc={res.returncode} != {want_rc} | out={res.stdout!r} err={res.stderr!r}")
@@ -669,7 +685,7 @@ run("sr1_total_count_shift_across_pages", [page1_ok, page2_shift], sha, "refs/he
 page1_dup = {"total_count": 3, "workflow_runs": [mk("Tes SakuStok", 50, 1, conclusion="success"), mk("Audit saldo", 51)]}
 page2_dup = {"total_count": 3, "workflow_runs": [mk("Tes SakuStok", 50, 1, conclusion="failure")]}
 run("sr1_ambiguous_across_pages", [page1_dup, page2_dup], sha, "refs/heads/main", "workflow_dispatch", 1, "ambigu")
-print("  ok   seluruh 24 kasus CI gate H-1/M-6/SR-1 lulus")
+print(f"  ok   seluruh {ci_count} kasus CI gate H-1/M-6/SR-1 lulus")
 PY
 then
     :
@@ -703,7 +719,8 @@ if command -v ssh-keygen >/dev/null 2>&1; then
     expect_fp_reject "fingerprint salah" "$work/fp/known1" "$fp2" "tidak cocok"
     expect_fp_reject "known_hosts multi-baris tidak dipin (SR-9)" "$work/fp/known_multi" "$fp1" "kunci lain"
 else
-    printf '  lewati uji verify-host-fingerprint.sh: ssh-keygen tidak tersedia di PATH\n'
+    echo "GAGAL: ssh-keygen diperlukan untuk kunci sementara" >&2
+    exit 1
 fi
 
 # --- 2C. Uji authorize-deploy.sh (M-5/L-5/SR-2/SR-3) di HOME sementara --------
@@ -732,32 +749,68 @@ expect_auth_reject() {
 }
 
 valid_b64="$(printf 'ssh-ed25519 %s deploy@ci' "$valid_ed_body" | base64 -w0)"
-other_key_line="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAnotherAdminKeyNotManagedByScript1234567890 admin@host"
+keys="$auth_home/.ssh/authorized_keys"
+options="no-pty,no-agent-forwarding,no-port-forwarding,no-X11-forwarding"
+path="$auth_home/sakustok/deploy/release-command.sh"
+legacy="$options,command=\"bash $path\""
+current="$options,command=\"/usr/bin/bash $path\""
+managed="$current ssh-ed25519 $valid_ed_body sakustok-deploy"
+other_key_line="$(cat "$work/fp/k2.pub")"
+other_body="$(awk '{print $2}' "$work/fp/k2.pub")"
+old_body="$(awk '{print $2}' "$work/fp/k1.pub")"
+expected="$work/expected-keys"
 
-# SR-2: file tanpa marker (grep exit 1) & pelestarian kunci lain (grep exit 0).
-if out="$(HOME="$auth_home" bash "$auth_script" "$valid_b64" 2>&1)"; then
-    if [ "$(wc -l < "$auth_home/.ssh/authorized_keys" | tr -d ' ')" -eq 1 ] \
-        && grep -q 'command="/usr/bin/bash .*deploy/release-command.sh"' "$auth_home/.ssh/authorized_keys"; then
-        pass "authorize-deploy menerima satu ssh-ed25519 valid (tanpa marker awal / grep rc=1)"
-    else
-        bad "authorize-deploy menulis isi authorized_keys tak terduga"
-    fi
-else
-    bad "authorize-deploy menolak kunci valid: $out"
-fi
+# C-1. Tanpa berkas awal, komentar masukan diganti penanda tetap.
+HOME="$auth_home" bash "$auth_script" "$valid_b64" >/dev/null
+printf '%s\n' "$managed" > "$expected"
+cmp -s "$expected" "$keys" && pass "satu kunci baru dengan marker" || bad "marker kunci baru"
+[ "$(stat -c %a "$keys")" = 600 ] && [ "$(stat -c %a "$auth_home/.ssh")" = 700 ] \
+    && pass "izin authorized_keys 600 dan .ssh 700" || bad "izin rotasi"
 
-printf '%s\n' "$other_key_line" >> "$auth_home/.ssh/authorized_keys"
-if out="$(HOME="$auth_home" bash "$auth_script" "$valid_b64" 2>&1)"; then
-    if [ "$(wc -l < "$auth_home/.ssh/authorized_keys" | tr -d ' ')" -eq 2 ] \
-        && grep -Fxq "$other_key_line" "$auth_home/.ssh/authorized_keys" \
-        && [ "$(grep -c 'sakustok-deploy' "$auth_home/.ssh/authorized_keys" || true)" -eq 0 -o "$(grep -c 'release-command.sh' "$auth_home/.ssh/authorized_keys")" -eq 1 ]; then
-        pass "authorize-deploy mempertahankan kunci SSH lain yang tidak dikelola (SR-2)"
-    else
-        bad "authorize-deploy gagal mempertahankan kunci SSH lain: $(cat "$auth_home/.ssh/authorized_keys")"
-    fi
-else
-    bad "authorize-deploy gagal saat mengganti kunci: $out"
+# Entri lain mencakup komentar marker, forced command mirip, dan komentar biasa.
+printf '%s\n' "$other_key_line" "# sakustok-deploy" \
+    "ssh-ed25519 $other_body sakustok-deploy" \
+    "$options,command=\"bash $path.other\" ssh-ed25519 $other_body admin" > "$expected"
+{
+    printf '%s\n' "$legacy ssh-ed25519 $old_body deploy@ci"
+    cat "$expected"
+    printf '%s\n' "$current ssh-ed25519 $old_body" "$current ssh-ed25519 $old_body sakustok-deploy"
+} >> "$keys"
+printf '%s\n' "$managed" >> "$expected"
+no_comment="$(printf 'ssh-ed25519 %s\n' "$valid_ed_body" | base64 -w0)"
+for input in "$no_comment" "$valid_b64"; do
+    HOME="$auth_home" bash "$auth_script" "$input" >/dev/null
+    cmp -s "$expected" "$keys" && pass "rotasi mempertahankan semua entri lain dan tepat satu kunci deploy" \
+        || bad "rotasi kehilangan kunci lain atau menyisakan duplikat"
+done
+
+# C-2. Injeksi hanya di HOME uji. Dua mktemp untuk decode harus tetap berhasil.
+fault_bin="$work/fault-bin"
+mkdir "$fault_bin"
+cat > "$fault_bin/mktemp" <<'SH'
+#!/usr/bin/env bash
+if [ "$1" = "$HOME/.ssh/authorized_keys.XXXXXX" ]; then
+    printf '%s\n' "$1" > "$HOME/mktemp.called"
+    exit 73
 fi
+exec /usr/bin/mktemp "$@"
+SH
+chmod +x "$fault_bin/mktemp"
+PATH="$fault_bin:$PATH" expect_auth_reject "mktemp authorized_keys" "$valid_b64" "Gagal membuat berkas sementara di"
+grep -Fxq "$keys.XXXXXX" "$auth_home/mktemp.called" && cmp -s "$expected" "$keys" \
+    && pass "mktemp target gagal dan kunci lama utuh" || bad "injeksi mktemp atau preservasi gagal"
+
+# Gagal setelah menulis sebagian atau tepat saat rename. Jangan pernah pasang hasil parsial.
+for fault in awk mv; do
+    mkdir "$work/fail-$fault"
+    printf '%s\n' '#!/usr/bin/env bash' 'printf "parsial\n"' 'exit 74' > "$work/fail-$fault/$fault"
+    chmod +x "$work/fail-$fault/$fault"
+    pattern="Gagal menyalin kunci"
+    if [ "$fault" = mv ]; then pattern="Gagal mengganti"; fi
+    PATH="$work/fail-$fault:$PATH" expect_auth_reject "$fault gagal" "$valid_b64" "$pattern"
+    cmp -s "$expected" "$keys" && ! compgen -G "$keys.*" >/dev/null \
+        && pass "kunci lama utuh dan temp bersih setelah $fault gagal" || bad "preservasi setelah $fault"
+done
 
 b64_nul="$(printf 'ssh-ed25519 %s ok\x00evil' "$valid_ed_body" | base64 -w0)"
 b64_newline="$(printf 'ssh-ed25519 %s ok\ncommand="/bin/sh" ssh-ed25519 %s evil' "$valid_ed_body" "$valid_ed_body" | base64 -w0)"
@@ -776,14 +829,13 @@ expect_auth_reject "base64 newline mentah" "${valid_b64}"$'\n'"AAAA" "baris baru
 expect_auth_reject "base64 rusak" "not-valid-base64!!!" "tidak diizinkan"
 
 # Pastikan authorized_keys tetap tidak berubah setelah seluruh penolakan.
-if [ "$(wc -l < "$auth_home/.ssh/authorized_keys" | tr -d ' ')" -eq 2 ] \
-    && grep -Fxq "$other_key_line" "$auth_home/.ssh/authorized_keys"; then
+if cmp -s "$expected" "$keys"; then
     pass "authorized_keys tetap utuh setelah seluruh penolakan validasi (SR-3)"
 else
     bad "authorized_keys berubah setelah penolakan validasi"
 fi
 
-# SR-2: authorized_keys berupa direktori (meniru non-regular / gagal replacement) & chmod 000 / read-only dir.
+# SR-2: authorized_keys berupa direktori (meniru non-regular / gagal replacement) & chmod 000.
 dir_home="$work/auth-dir-home"
 mkdir -p "$dir_home/sakustok/deploy" "$dir_home/.ssh/authorized_keys"
 touch "$dir_home/sakustok/deploy/remote-release.sh" "$dir_home/sakustok/deploy/release-command.sh" \
@@ -803,31 +855,32 @@ if [ "$(id -u)" -ne 0 ]; then
         && pass "authorized_keys tidak hilang saat unreadable (SR-2)" \
         || bad "authorized_keys rusak saat unreadable"
 
-    rodir_home="$work/auth-rodir-home"
-    mkdir -p "$rodir_home/sakustok/deploy" "$rodir_home/.ssh"
-    touch "$rodir_home/sakustok/deploy/remote-release.sh" "$rodir_home/sakustok/deploy/release-command.sh" \
-          "$rodir_home/sakustok/deploy/validate-archive.sh" "$rodir_home/sakustok/deploy/backup-database.php"
-    printf '%s\n' "$other_key_line" > "$rodir_home/.ssh/authorized_keys"
-    chmod 500 "$rodir_home/.ssh"
-    expect_auth_reject "gagal buat temp file di .ssh read-only (SR-2)" "$valid_b64" "Gagal" "$rodir_home"
-    chmod 700 "$rodir_home/.ssh"
-    grep -Fxq "$other_key_line" "$rodir_home/.ssh/authorized_keys" \
-        && pass "authorized_keys tetap utuh saat gagal membuat temp file (SR-2)" \
-        || bad "authorized_keys rusak saat gagal membuat temp file"
 else
-    printf '  lewati uji chmod 000/500: berjalan sebagai root\n'
+    printf '  lewati uji chmod 000: berjalan sebagai root\n'
 fi
+
+# Tolak symlink sebelum chmod atau penggantian. Target harus tetap utuh.
+link_home="$work/auth-link-home"
+mkdir -p "$link_home/.ssh" "$work/link-target"
+cp -R "$auth_home/sakustok" "$link_home/"
+cp "$expected" "$work/link-target/authorized_keys"
+ln -s "$work/link-target/authorized_keys" "$link_home/.ssh/authorized_keys"
+expect_auth_reject "symlink authorized_keys" "$valid_b64" "symlink" "$link_home"
+[ -L "$link_home/.ssh/authorized_keys" ] || bad "symlink authorized_keys tertimpa"
+mv "$link_home/.ssh" "$link_home/previous"
+chmod 755 "$work/link-target"
+ln -s "$work/link-target" "$link_home/.ssh"
+expect_auth_reject "symlink .ssh" "$valid_b64" "symlink" "$link_home"
+[ "$(stat -c %a "$work/link-target")" = 755 ] && cmp -s "$expected" "$work/link-target/authorized_keys" \
+    && pass "target symlink tidak berubah" || bad "target symlink berubah"
 
 # L-5: tolak file wajib berupa symlink.
 sym_home="$work/auth-sym-home"
 mkdir -p "$sym_home/sakustok/deploy" "$sym_home/.ssh"
 touch "$sym_home/sakustok/deploy/remote-release.sh" "$sym_home/sakustok/deploy/release-command.sh" \
       "$sym_home/sakustok/deploy/backup-database.php"
-if ln -s "$auth_home/sakustok/deploy/validate-archive.sh" "$sym_home/sakustok/deploy/validate-archive.sh" 2>/dev/null; then
-    expect_auth_reject "validator symlink (L-5)" "$valid_b64" "symlink" "$sym_home"
-else
-    printf '  lewati uji symlink authorize-deploy: sistem ini tidak mengizinkan pembuatan symlink\n'
-fi
+ln -s "$auth_home/sakustok/deploy/validate-archive.sh" "$sym_home/sakustok/deploy/validate-archive.sh"
+expect_auth_reject "validator symlink (L-5)" "$valid_b64" "symlink" "$sym_home"
 fi
 
 # --- 3. Integrasi release-command.sh (forced command end-to-end) ---------------
