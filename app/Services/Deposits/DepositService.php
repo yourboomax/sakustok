@@ -8,12 +8,15 @@ use App\Services\ActiveAccount;
 use App\Services\H2hException;
 use App\Services\TradingMode;
 use App\Services\WalletService;
+use App\Support\DepositExpiry;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 class DepositService
 {
+    public const MAX_RECONCILE_CHECKS = 15;
+
     public function __construct(private WalletService $wallet, private TripayDriver $tripay) {}
 
     private function environment(): string
@@ -44,10 +47,13 @@ class DepositService
         // untuk ditinjau, bukan mengembalikan kuota, karena tagihan di gateway mungkin sudah ada.
         $deposit = DB::transaction(function () use ($user, $input, $environment, $testPayment) {
             $this->reserveQuota($user);
+            $createdAt = now();
+            $minutes = DepositExpiry::minutes(config('h2h.tripay.expiry_minutes'));
 
             return Deposit::create([
                 'merchant_ref' => 'DEP'.Str::ulid(), 'user_id' => $user->id, 'environment' => $environment,
-                'method' => $input['method'], 'amount' => (int) $input['amount'], 'expired_at' => now()->addHour(),
+                'method' => $input['method'], 'amount' => (int) $input['amount'],
+                'created_at' => $createdAt, 'expired_at' => $createdAt->copy()->addMinutes($minutes),
                 'gateway_ref' => $testPayment ? 'MOCK'.Str::ulid() : null, 'status' => 'unpaid', 'fee' => 0,
             ]);
         }, 3);
@@ -173,7 +179,7 @@ class DepositService
             } elseif ($row->status !== 'unpaid' && $row->status !== 'expired') {
                 $row->needs_review = true;
             }
-            if ($row->check_count >= 14 && $row->status === 'unpaid') {
+            if ($row->check_count >= self::MAX_RECONCILE_CHECKS - 1 && $row->status === 'unpaid') {
                 $row->needs_review = true;
             }
             $result = ($row->needs_review ? 'review-' : '').$result;
