@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 """Evaluasi deterministik status workflow CI wajib sebelum deploy SakuStok.
 
-Dipakai oleh .github/workflows/deploy.yml untuk BOTH `workflow_run` dan
+Dipakai oleh .github/workflows/deploy.yml untuk `workflow_run` dan
 `workflow_dispatch` (fail-closed).
 
-Mendukung:
   - satu objek respons GitHub API: {"total_count": N, "workflow_runs": [...]}
   - output `gh api --paginate --slurp`: [{"total_count": N, "workflow_runs": [...]}, ...]
 
@@ -13,6 +12,7 @@ Exit code:
   2  Belum selesai / belum terdaftar (hanya boleh di-retry pada mode workflow_run).
   1  Ditolak (gagal, dibatalkan, terpotong, pagination tidak lengkap, event/branch/SHA salah, ambigu, atau JSON tidak valid).
 """
+from __future__ import annotations
 
 import json
 import re
