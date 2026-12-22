@@ -116,7 +116,8 @@ Buka `/admin/monitoring` untuk status antrean database, galat API, webhook, kasu
 
 - `/admin/monitoring/log` menampilkan metadata dari 11 sumber. Filter menurut tanggal WIB, ID, IP atau HTTP sesuai sumber. Log keamanan baru dikumpulkan setelah migrasi dan listener aktif. Tidak membaca file log server mentah atau menampilkan payload job, token dan stack trace.
 - `/admin/monitoring/anti-fraud` menjelaskan 11 aturan (termasuk bot formulir) beserta ambang dan jendela waktu. Periksa bukti dan catat keputusan. Pemindaian tidak memblokir akun, mengirim transaksi, atau mentransfer dana. Sinyal dari IP bersama atau pelanggan yang memesan berkali-kali dapat merupakan aktivitas sah. Kasus yang ditutup dapat dibuka kembali jika ada bukti baru.
-- Aturan selisih saldo menjumlahkan ledger per akun dan pemeriksaan refund mencocokkan pembelian gagal dengan mutasi refund. Pantau durasi pemindaian pada ukuran data produksi. Tetapkan kebijakan retensi dan akses log sebelum rilis. Belum ada notifikasi eksternal otomatis.
+- Aturan selisih saldo menjumlahkan ledger per akun dan pemeriksaan refund mencocokkan pembelian gagal dengan mutasi refund. Pantau durasi pemindaian pada ukuran data produksi. Tetapkan kebijakan retensi dan akses log sebelum rilis.
+- Jika diaktifkan, [notifikasi Telegram](docs/TELEGRAM_OPS.md) merangkum peringatan dan pemulihan per kategori. Notifikasi terpisah untuk setiap kasus anti-fraud belum tersedia.
 
 ## Retensi log operasional
 
