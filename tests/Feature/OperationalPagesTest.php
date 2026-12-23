@@ -73,8 +73,20 @@ class OperationalPagesTest extends TestCase
         $id = \Illuminate\Support\Facades\DB::table('catalog_offers')->where('buyer_sku_code', 'DEMO-TSEL20')->value('id');
         \Illuminate\Support\Facades\DB::table('catalog_offers')->where('id', $id)->update(['category' => 'eSIM']);
         array_push($pages, '/admin/katalog', '/admin/katalog/'.$id, '/admin/produk');
+        $pages[] = '/admin/katalog/kurasi';
         foreach ($pages as $url) {
+            if ($url === '/admin/katalog/kurasi') {
+                // Petakan setelah halaman penawaran baru diperiksa.
+                $category = \App\Models\Category::create(['type' => 'ppob', 'name' => 'eSIM', 'slug' => 'esim']);
+                app(\App\Services\ImportAllCatalogOffers::class)->import(null, 500);
+                \App\Models\Product::where('sku', 'DEMO-TSEL20')->update([
+                    'category_id' => $category->id, 'locked' => false, 'input_profile' => 'numeric',
+                ]);
+            }
             $html = $this->actingAs($this->admin)->get($url)->assertOk()->getContent();
+            if ($url === '/admin/katalog/kurasi') {
+                $this->assertStringContainsString('Tahan satu SKU', $html);
+            }
             $html = preg_replace('/<link\b[^>]*>/i', '', $html);
             $document = str_replace('</head>', '<style>'.$css.'</style></head>', $html).<<<'HTML'
 <script>

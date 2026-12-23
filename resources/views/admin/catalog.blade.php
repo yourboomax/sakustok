@@ -13,6 +13,7 @@
             </button>
         </form>
     </section>
+    <a href="{{ route('admin.catalog.review') }}" class="inline-block py-3 font-semibold text-indigo-800 underline">Periksa kategori PPOB lama</a>
     @if (!$ready)
         <p class="rounded-xl bg-amber-50 p-4 text-sm text-amber-950">Username dan API key belum lengkap di konfigurasi server. Jangan masukkan kunci melalui halaman ini.</p>
     @else
