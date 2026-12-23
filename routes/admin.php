@@ -30,6 +30,8 @@ Route::prefix('admin')->name('admin.')->controller(AdminController::class)
         Route::get('/deposit/aktivasi', 'depositActivation')->name('deposits.activation');
         Route::prefix('katalog')->name('catalog.')->controller(SupplierCatalogController::class)->group(function () {
             Route::get('/', 'index')->name('index');
+            Route::get('/kurasi', 'review')->name('review');
+            Route::post('/kurasi/{product}', 'hold')->whereNumber('product')->middleware('throttle:5,1,admin-sensitive')->name('hold');
             Route::post('/sinkronisasi', 'sync')->middleware('throttle:5,1,catalog-sync')->name('sync');
             Route::post('/impor-semua', 'importAll')->middleware('throttle:5,1,admin-sensitive')->name('import_all');
             Route::get('/{offer}', 'show')->whereNumber('offer')->name('show');
