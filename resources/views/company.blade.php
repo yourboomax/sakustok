@@ -77,6 +77,9 @@
             @case('privasi')
                 <article class="mx-auto max-w-3xl space-y-5 leading-7">
                     <h2 class="text-xl font-bold">Data yang digunakan</h2><p>Nama dan email digunakan untuk akun serta komunikasi. Tujuan pesanan, referensi, riwayat saldo, serta log akses digunakan untuk memproses transaksi dan memeriksa masalah. Data yang diperlukan untuk pemenuhan pesanan dan pembayaran diteruskan kepada penyedia terkait.</p>
+                    <h2 class="text-xl font-bold">Nomor WhatsApp</h2>
+                    <p>Nomor WhatsApp Indonesia wajib saat mendaftar. Kami menyimpannya di profil sebagai kontak akun. Kami menyeragamkan penulisan nomor ke format 628… untuk mencegah penggunaan nomor yang sama pada beberapa akun.</p>
+                    <p>Anda dapat memperbarui nomor di profil saat akun aktif. Admin dapat melihat dan memperbaruinya untuk mengelola akun. Saat admin membuat atau memperbarui profil member, nomor turut tercatat dalam riwayat audit. Tautan verifikasi akun dan pengaturan ulang kata sandi dikirim melalui email. Kami tidak menggunakan OTP WhatsApp untuk verifikasi akun.</p>
                     <h2 class="text-xl font-bold">Pesan dan publikasi</h2><p>Pesan kontak disimpan untuk ditinjau admin. Alamat newsletter disimpan saat Anda mendaftar. Testimoni hanya ditampilkan setelah persetujuan Anda dan peninjauan admin.</p>
                     <p>Untuk berhenti berlangganan, meminta koreksi data, atau menarik testimoni, kirim permintaan melalui <a class="font-bold text-indigo-700 underline" href="{{ route('company.page', 'kontak') }}">Kontak Admin</a>.</p>
                 </article>

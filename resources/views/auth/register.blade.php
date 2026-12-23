@@ -1,6 +1,6 @@
 <x-guest-layout title="Daftar reseller">
     <h1 class="text-2xl font-bold tracking-tight">Buat akun reseller</h1>
-    <p class="mb-5 mt-2 text-sm text-slate-600">Gunakan email dan nomor WhatsApp aktif. Tautan verifikasi dikirim ke email Anda.</p>
+    <p class="mb-5 mt-2 text-sm text-slate-600">Gunakan alamat email yang bisa Anda buka untuk memverifikasi akun.</p>
     <form method="POST" action="{{ route('register') }}" class="space-y-4">
         @csrf
         <x-bot-guard form="register" />
@@ -13,8 +13,11 @@
         ] as $name => [$label, $type, $autocomplete, $placeholder])
             <div>
                 <label class="block text-sm font-semibold">{{ $label }}
-                    <x-text-input :name="$name" :type="$type" :autocomplete="$autocomplete" :value="$type === 'password' ? null : old($name)" :placeholder="$placeholder" class="mt-2 min-h-11 w-full" required :inputmode="$type === 'tel' ? 'tel' : null" />
+                    <x-text-input :name="$name" :type="$type" :autocomplete="$autocomplete" :value="$type === 'password' ? null : old($name)" :placeholder="$placeholder" class="mt-2 min-h-11 w-full" required :inputmode="$type === 'tel' ? 'tel' : null" :aria-describedby="$name === 'whatsapp' ? 'whatsapp-help' : null" />
                 </label>
+                @if ($name === 'whatsapp')
+                    <p id="whatsapp-help" class="mt-1 text-sm leading-5 text-slate-600">Nomor WhatsApp wajib dan hanya bisa dipakai untuk satu akun. Nomor disimpan di profil dan dapat dilihat admin sebagai kontak akun. Kami mengirim tautan verifikasi melalui email.</p>
+                @endif
                 <x-input-error :messages="$errors->get($name)" class="mt-1" />
             </div>
         @endforeach

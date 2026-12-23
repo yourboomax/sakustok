@@ -51,6 +51,23 @@ class MemberBrowserTest extends TestCase
             .str_ireplace('</script', '<\/script', $js)."\n".$script."\n</script>";
     }
 
+    public function test_guest_can_read_whatsapp_notice_and_privacy_on_mobile_and_desktop(): void
+    {
+        auth()->logout();
+        foreach ([390, 1440] as $width) {
+            foreach (['/register', '/privasi'] as $url) {
+                $report = $this->inspectPage($url, <<<'JS'
+const field = document.querySelector('input[name="whatsapp"]');
+const notice = field ? document.getElementById(field.getAttribute('aria-describedby')) : document.body;
+result({ fits: document.documentElement.scrollWidth <= innerWidth,
+    notice: !!notice?.offsetHeight && notice.innerText.includes('Nomor WhatsApp') && notice.innerText.includes('email'),
+    link: field ? !!document.querySelector('a[href$="/privasi"]') : document.body.innerText.includes('riwayat audit') });
+JS, $width);
+                $this->assertSame(['fits' => true, 'notice' => true, 'link' => true], $report);
+            }
+        }
+    }
+
     public function test_invoice_review_quota_is_visible_without_a_second_payment_form(): void
     {
         $this->activateDeposits();
