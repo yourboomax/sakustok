@@ -51,6 +51,33 @@ class MemberBrowserTest extends TestCase
             .str_ireplace('</script', '<\/script', $js)."\n".$script."\n</script>";
     }
 
+    public function test_invoice_review_quota_is_visible_without_a_second_payment_form(): void
+    {
+        $this->activateDeposits();
+        config(['h2h.tripay.max_active_invoices' => 1]);
+        $this->makeDeposit(['user_id' => $this->member->id, 'merchant_ref' => 'CASE-REVIEW', 'needs_review' => true]);
+        foreach ([390, 1440] as $width) {
+            $report = $this->inspectPage('/deposit', <<<'JS'
+result({ full: document.body.innerText.includes('Kuota tagihan penuh'),
+    form: !!document.querySelector('select[name="method"]'), fits: document.documentElement.scrollWidth <= innerWidth });
+JS, $width);
+            $this->assertSame(['full' => true, 'form' => false, 'fits' => true], $report);
+        }
+    }
+
+    public function test_deposit_form_blocks_a_second_submit_in_the_same_tick(): void
+    {
+        $this->activateDeposits();
+        config(['h2h.tripay.max_active_invoices' => 0]);
+        $report = $this->inspectPage('/deposit', <<<'JS'
+const form = document.querySelector('select[name="method"]').form;
+const attempt = () => form.dispatchEvent(new Event('submit', { cancelable: true }));
+result({ first: attempt(), second: attempt(), quota: document.body.innerText.includes('Tagihan aktif:') });
+JS);
+        $this->assertSame(['first' => true, 'second' => false, 'quota' => false], $report);
+        $this->assertDatabaseCount('deposits', 0);
+    }
+
     private function inspectPage(string $url, string $script, int $width = 390): array
     {
         $html = $this->pageHtml($url, <<<'JS'
