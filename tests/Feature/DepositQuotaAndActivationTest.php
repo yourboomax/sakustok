@@ -10,6 +10,7 @@ use App\Services\H2hException;
 use App\Services\TradingMode;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 class DepositQuotaAndActivationTest extends TestCase
@@ -63,6 +64,57 @@ class DepositQuotaAndActivationTest extends TestCase
         app(DepositService::class)->create($this->member, ['method' => 'QRIS', 'amount' => 50000]);
         $this->assertSame(5, Deposit::where('user_id', $this->member->id)->count());
         $this->assertSame(0, app(DepositService::class)->quota());
+    }
+
+    public function test_invalid_quota_never_silently_disables_the_limit_for_invoices_in_review(): void
+    {
+        Http::preventStrayRequests();
+        config(['h2h.tripay.max_active_invoices' => -1]);
+        foreach (range(1, 3) as $i) {
+            $this->makeDeposit(['user_id' => $this->member->id, 'merchant_ref' => 'REVIEW-'.$i, 'needs_review' => true]);
+        }
+        $this->actingAs($this->member)->post('/deposit', ['amount' => 50000, 'method' => 'QRIS'])
+            ->assertSessionHasErrors('h2h');
+        $this->assertDatabaseCount('deposits', 3);
+        $this->assertDatabaseCount('balance_mutations', 0);
+        $this->get('/deposit')->assertOk()->assertSee('Tagihan aktif: 3 dari 3')
+            ->assertSee('Kuota tagihan penuh')->assertDontSee('name="method"', false);
+        Http::assertNothingSent();
+    }
+
+    public function test_only_explicit_zero_disables_the_quota_in_configuration_and_admin_status(): void
+    {
+        $key = 'DEPOSIT_MAX_ACTIVE_INVOICES';
+        $previous = $_SERVER[$key] ?? null;
+        try {
+            foreach ([
+                ['-1', 3], ['', 3], [' ', 3], ['n/a', 3], ['00', 3], ['+0', 3], ['0 ', 3],
+                ['0.1', 3], ['5tagihan', 3], ['1e2', 3], ['false', 3], ['true', 3], ['null', 3],
+                [(string) PHP_INT_MAX.'0', 3], [(string) PHP_INT_MAX, PHP_INT_MAX],
+                ['0', 0], ['1', 1], ['01', 1], ['42', 42],
+            ] as [$value, $expected]) {
+                $_SERVER[$key] = $value;
+                $h2h = require config_path('h2h.php');
+                $this->assertSame($expected, $h2h['tripay']['max_active_invoices'], $value);
+                $this->assertQuotaInBothPanels($value, $expected);
+            }
+        } finally {
+            if ($previous === null) {
+                unset($_SERVER[$key]);
+            } else {
+                $_SERVER[$key] = $previous;
+            }
+        }
+        foreach ([[-1, 3], [null, 3], [true, 3], [false, 3], [0.0, 3], [[], 3], [1, 1], [0, 0]] as [$value, $expected]) {
+            $this->assertQuotaInBothPanels($value, $expected);
+        }
+    }
+
+    private function assertQuotaInBothPanels(mixed $value, int $expected): void
+    {
+        config(['h2h.tripay.max_active_invoices' => $value]);
+        $this->assertSame($expected, app(DepositService::class)->quota());
+        $this->assertSame($expected, app(DepositActivationService::class)->status()['quota']);
     }
 
     public function test_quota_is_per_member_and_counts_only_active_invoices(): void

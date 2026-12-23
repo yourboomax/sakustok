@@ -8,6 +8,7 @@ use App\Services\AdminAudit;
 use App\Services\H2hException;
 use App\Services\TradingMode;
 use App\Support\DepositActivation;
+use App\Support\DepositQuota;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -29,7 +30,7 @@ class DepositActivationService
             'enabled' => $issue === null,
             'issue' => $issue,
             'mode' => TradingMode::current(),
-            'quota' => max(0, (int) config('h2h.tripay.max_active_invoices')),
+            'quota' => DepositQuota::limit(config('h2h.tripay.max_active_invoices')),
         ];
     }
 

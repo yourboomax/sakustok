@@ -9,6 +9,7 @@ use App\Services\H2hException;
 use App\Services\TradingMode;
 use App\Services\WalletService;
 use App\Support\DepositExpiry;
+use App\Support\DepositQuota;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -260,7 +261,7 @@ class DepositService
     /** Batas tagihan aktif per member; 0 berarti tanpa batas. */
     public function quota(): int
     {
-        return max(0, (int) config('h2h.tripay.max_active_invoices'));
+        return DepositQuota::limit(config('h2h.tripay.max_active_invoices'));
     }
 
     /** Tagihan belum pasti di gateway tetap memakai slot sampai final atau jatuh tempo. */
