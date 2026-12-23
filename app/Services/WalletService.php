@@ -47,6 +47,11 @@ class WalletService
             throw new H2hException('13', 'Koreksi memerlukan admin aktif dan alasan.', 403);
         }
         DB::transaction(function () use ($actor, $member, $amount, $reason, $requestId) {
+            // Sesi dapat memuat status admin lama. Kunci akun pelaksana sebelum penerima dan saldo.
+            $actor = ActiveAccount::lock($actor->id);
+            if (! $actor->isAdmin()) {
+                throw new H2hException('13', 'Koreksi memerlukan admin aktif.', 403);
+            }
             User::where('role', 'member')->lockForUpdate()->findOrFail($member->id);
             if ($requestId && DB::table('audit_logs')->where('request_id', $requestId)->exists()) {
                 throw new H2hException('24', 'Koreksi sudah diproses. Muat ulang halaman.', 409);

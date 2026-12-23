@@ -75,6 +75,23 @@ class WalletRaceTest extends RaceTestCase
         Queue::assertPushed(ProcessTransaction::class, 1);
     }
 
+    public function test_adjustment_waits_for_admin_access_changes_before_writing_an_audit_or_credit(): void
+    {
+        if (DB::getDriverName() !== 'mysql') {
+            $this->markTestSkipped('Memerlukan MySQL InnoDB.');
+        }
+        TradingMode::guard();
+        $member = User::factory()->create();
+        foreach ([['status' => 'frozen'], ['role' => 'member'], ['email_verified_at' => null]] as $change) {
+            $admin = User::factory()->create(['role' => 'admin']);
+            $this->raceWallet($member->id, ['adjust' => $admin->id], 0, '13',
+                fn () => $admin->forceFill($change)->save());
+            $this->assertDatabaseCount('balance_mutations', 0);
+            $this->assertDatabaseCount('balances', 0);
+            $this->assertDatabaseMissing('audit_logs', ['action' => 'balance.adjusted']);
+        }
+    }
+
     public function test_order_started_during_admin_freeze_rechecks_account_before_debit(): void
     {
         if (DB::getDriverName() !== 'mysql') {

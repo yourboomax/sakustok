@@ -22,6 +22,27 @@ $race->verify();
 Http::preventStrayRequests();
 config(['h2h.driver' => 'mock']);
 
+if (is_array($operation) && isset($operation['adjust'])) {
+    DB::statement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+    try {
+        DB::transaction(function () use ($user, $operation) {
+            $admin = User::findOrFail($operation['adjust']);
+            $member = User::findOrFail($user);
+            if (! $admin->isAdmin()) {
+                throw new RuntimeException('Admin sudah tidak aktif pada awal permintaan.');
+            }
+            $wallet = app(WalletService::class);
+            echo json_encode([DB::selectOne('select connection_id() as id')->id, $wallet->amount($user)])."\n";
+            flush();
+            $wallet->adjust($admin, $member, 1000, 'Koreksi uji');
+        });
+        echo 'ok';
+    } catch (H2hException $e) {
+        echo $e->reason;
+    }
+    exit;
+}
+
 if (is_array($operation) && isset($operation['channel'])) {
     Queue::fake();
     DB::statement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
