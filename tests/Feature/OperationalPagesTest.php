@@ -66,7 +66,10 @@ class OperationalPagesTest extends TestCase
         $assets = json_decode(file_get_contents($manifest), true, flags: JSON_THROW_ON_ERROR);
         $css = file_get_contents(public_path('build/'.$assets['resources/css/app.css']['file']));
         $frames = '';
-        foreach (['/admin', '/admin/transaksi', '/admin/deposit'] as $url) {
+        $product = \App\Models\Product::where('sku', 'ML86')->sole();
+        $product->update(['status' => 'inactive', 'resume_on_sync' => true]);
+        $pages = ['/admin', '/admin/transaksi', '/admin/deposit', '/admin/produk/'.$product->id, '/admin/produk/massal'];
+        foreach ($pages as $url) {
             $html = $this->actingAs($this->admin)->get($url)->assertOk()->getContent();
             $html = preg_replace('/<link\b[^>]*>/i', '', $html);
             $document = str_replace('</head>', '<style>'.$css.'</style></head>', $html).<<<'HTML'
@@ -96,7 +99,7 @@ HTML;
                 '--host-resolver-rules=MAP * ~NOTFOUND', '--window-size=1600,1050', '--dump-dom', $uri]);
             $process->setTimeout(150)->mustRun();
             preg_match_all('/data-result="([^"]+)"/', $process->getOutput(), $matches);
-            $this->assertSame(['PASS-390', 'PASS-1440', 'PASS-390', 'PASS-1440', 'PASS-390', 'PASS-1440'], $matches[1]);
+            $this->assertSame(array_merge(...array_fill(0, count($pages), ['PASS-390', 'PASS-1440'])), $matches[1]);
         } finally {
             if (is_file($file)) {
                 unlink($file);

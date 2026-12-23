@@ -15,7 +15,7 @@ class Product extends Model
 
     protected function casts(): array
     {
-        return ['needs_zone' => 'boolean', 'locked' => 'boolean'];
+        return ['needs_zone' => 'boolean', 'locked' => 'boolean', 'resume_on_sync' => 'boolean'];
     }
 
     public function category()
