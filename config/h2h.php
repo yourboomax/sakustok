@@ -20,7 +20,7 @@ return [
         'expiry_minutes' => \App\Support\DepositExpiry::minutes(env('DEPOSIT_EXPIRY_MINUTES')),
         // Kuota tagihan deposit aktif (belum dibayar/belum kedaluwarsa) per member.
         // 0 berarti tanpa batas. Nilai negatif atau bukan angka memakai bawaan 3.
-        'max_active_invoices' => max(0, (int) env('DEPOSIT_MAX_ACTIVE_INVOICES', 3)),
+        'max_active_invoices' => \App\Support\DepositQuota::limit(env('DEPOSIT_MAX_ACTIVE_INVOICES')),
         'methods' => ['QRIS' => 'QRIS', 'BRIVA' => 'BRI Virtual Account', 'BNIVA' => 'BNI Virtual Account'],
     ],
     // Aturan input produk saat impor massal & validasi pesanan (khusus kategori game).
