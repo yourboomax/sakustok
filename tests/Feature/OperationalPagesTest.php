@@ -68,7 +68,7 @@ class OperationalPagesTest extends TestCase
         $frames = '';
         $product = \App\Models\Product::where('sku', 'ML86')->sole();
         $product->update(['status' => 'inactive', 'resume_on_sync' => true]);
-        $pages = ['/admin', '/admin/transaksi', '/admin/deposit', '/admin/produk/'.$product->id, '/admin/produk/massal'];
+        $pages = ['/admin', '/admin/transaksi', '/admin/deposit', '/admin/deposit/aktivasi', '/admin/produk/'.$product->id, '/admin/produk/massal'];
         foreach ($pages as $url) {
             $html = $this->actingAs($this->admin)->get($url)->assertOk()->getContent();
             $html = preg_replace('/<link\b[^>]*>/i', '', $html);

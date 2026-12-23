@@ -5,11 +5,14 @@ namespace Tests\Feature;
 use App\Models\Deposit;
 use App\Models\User;
 use App\Services\AdminReconciliationService;
+use App\Services\Deposits\DepositActivationService;
 use App\Services\Deposits\DepositMethods;
 use App\Services\Deposits\DepositService;
 use App\Services\Deposits\TripayDriver;
 use App\Services\FraudMonitor;
+use App\Services\H2hException;
 use App\Services\ServiceReadiness;
+use App\Services\TradingMode;
 use App\Services\TransactionProcessor;
 use App\Services\TransactionService;
 use App\Services\WalletService;
@@ -45,6 +48,69 @@ class ServiceReadinessTest extends TestCase
             'method' => 'QRIS', 'amount' => 50000, 'fee' => 0, 'status' => 'unpaid',
             'environment' => 'live', 'expired_at' => now()->addHour(),
         ]);
+    }
+
+    public function test_deposit_opening_is_independent_of_order_credentials_and_history(): void
+    {
+        config(['h2h.username' => null, 'h2h.key' => null, 'h2h.callback_secret' => null]);
+        $member = User::factory()->create();
+        $this->assertFalse(TradingMode::ordersEnabled());
+        $this->assertTrue(app(DepositActivationService::class)->status()['enabled']);
+        $this->assertSame('Belum terverifikasi', app(ServiceReadiness::class)->report()['Deposit']['state']);
+        $this->get('/status')->assertOk()->assertViewHas('services', [
+            'Pembelian' => 'Belum tersedia', 'Deposit' => 'Belum terverifikasi',
+        ]);
+        $this->get('/faq')->assertOk()->assertSee('Kesiapan deposit belum terverifikasi')->assertDontSee('Deposit siap.');
+        $this->actingAs($member)->get('/deposit')->assertOk()->assertViewHas('depositsEnabled', true);
+        Http::assertNothingSent();
+        $this->assertDatabaseMissing('settings', ['key' => 'trading_mode']);
+        Http::fake(['*' => Http::response([], 503)]);
+        $this->post('/deposit', ['method' => 'QRIS', 'amount' => 50000])->assertSessionHasErrors('h2h');
+        Http::assertSentCount(1);
+        $this->assertTrue(Deposit::sole()->needs_review);
+    }
+
+    public function test_unusable_payment_configuration_closes_every_entry_point_even_with_a_warm_cache(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $activation = app(DepositActivationService::class);
+        $this->get('/status')->assertOk()->assertViewHas('services', fn ($s) => $s['Deposit'] === 'Belum terverifikasi');
+        foreach ([
+            ['h2h.testing', true], ['h2h.tripay.live', false],
+            ['h2h.tripay.key', ''], ['h2h.tripay.merchant', ' merchant'],
+            ['h2h.tripay.key', "fake\tkey"], ['h2h.tripay.private_key', 'fake key'],
+            ['h2h.tripay.private_key', null],
+        ] as [$key, $value]) {
+            $member = User::factory()->create();
+            $original = config($key);
+            config([$key => $value]);
+            $this->assertFalse($activation->status()['gateway_ready'], $key);
+            $this->assertFalse($activation->status()['enabled']);
+            $this->assertSame('Terhambat', app(ServiceReadiness::class)->report()['Deposit']['state']);
+            $this->get('/status')->assertOk()->assertViewHas('services', fn ($s) => $s['Deposit'] === 'Belum tersedia');
+            $this->get('/faq')->assertOk()->assertSee('Deposit belum tersedia.');
+            $this->actingAs($member)->get('/deposit')->assertOk()->assertViewHas('depositsEnabled', false);
+            $this->post('/deposit', ['method' => 'QRIS', 'amount' => 50000])->assertRedirect()->assertSessionHasErrors('h2h');
+            try {
+                $activation->set($admin, true, 'Uji konfigurasi');
+                $this->fail('Aktivasi seharusnya ditolak.');
+            } catch (H2hException $exception) {
+                $this->assertSame('99', $exception->reason);
+            }
+            config([$key => $original]);
+        }
+        $methods = config('h2h.tripay.methods');
+        config(['h2h.tripay.methods' => [' QRIS' => 'QRIS', 'BRIVA' => ' ']]);
+        $this->assertTrue($activation->status()['gateway_ready']);
+        $this->assertFalse($activation->status()['enabled']);
+        $this->get('/status')->assertViewHas('services', fn ($s) => $s['Deposit'] === 'Belum tersedia');
+        config(['h2h.tripay.methods' => $methods]);
+        DB::table('settings')->insert(['key' => 'trading_mode', 'value' => 'testing']);
+        $this->assertFalse(TradingMode::depositsEnabled());
+        $this->get('/status')->assertViewHas('services', fn ($s) => $s['Deposit'] === 'Belum tersedia');
+        $this->assertDatabaseCount('deposits', 0);
+        $this->assertDatabaseMissing('audit_logs', ['action' => 'deposit.activated']);
+        Http::assertNothingSent();
     }
 
     public function test_public_status_with_no_evidence_never_scans_or_contacts_providers(): void

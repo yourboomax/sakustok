@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Services\Deposits\DepositMethods;
+use App\Services\Deposits\TripayDriver;
 use App\Support\DepositActivation;
 use Illuminate\Support\Facades\DB;
 
@@ -30,7 +31,16 @@ class TradingMode
     /** Pembuatan tagihan baru memerlukan setidaknya satu metode aktif. */
     public static function depositsEnabled(): bool
     {
-        return self::depositProcessingEnabled() && DepositMethods::active() !== [];
+        return self::depositOpeningIssue() === null;
+    }
+
+    public static function depositOpeningIssue(): ?string
+    {
+        return self::depositGatewayIssue() ?? match (true) {
+            ! self::depositActivated() => 'Saklar aktivasi deposit belum menyala.',
+            DepositMethods::active() === [] => 'Tidak ada metode deposit aktif.',
+            default => null,
+        };
     }
 
     /** Gerbang penerbitan tagihan, tidak berlaku untuk penyelesaian tagihan lama. */
@@ -39,19 +49,25 @@ class TradingMode
         return self::depositGatewayReady() && self::depositActivated();
     }
 
-    /** Syarat mode dan kredensial TriPay saja, tanpa melihat saklar aktivasi. */
     public static function depositGatewayReady(): bool
     {
-        if (self::current() === 'mock') {
-            return app()->runningUnitTests();
+        return self::depositGatewayIssue() === null;
+    }
+
+    /** Pemeriksaan lokal tanpa inisialisasi DB, perubahan saklar, atau panggilan gateway. */
+    public static function depositGatewayIssue(): ?string
+    {
+        $mode = self::current();
+        $simulation = $mode === 'mock' && app()->runningUnitTests() && config('h2h.tripay.live') === false;
+        if (! $simulation && $mode !== 'live') {
+            return 'Mode transaksi produksi belum aktif.';
+        }
+        $saved = DB::table('settings')->where('key', 'trading_mode')->value('value');
+        if ($saved !== null && $saved !== $mode) {
+            return 'Mode basis data berbeda dari mode aplikasi.';
         }
 
-        if (! in_array(self::current(), ['live', 'testing'], true)) {
-            return false;
-        }
-
-        return config('h2h.tripay.live') === true
-            && filled(config('h2h.tripay.merchant')) && filled(config('h2h.tripay.key')) && filled(config('h2h.tripay.private_key'));
+        return $simulation ? null : app(TripayDriver::class)->configurationIssue();
     }
 
     public static function depositActivated(bool $lock = false): bool

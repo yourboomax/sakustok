@@ -140,13 +140,6 @@ class ServiceReadiness
         $common = [
             $this->recent('Pemeriksaan mutasi', self::lastScan(), self::SCAN_MINUTES, 'Periksa jadwal h2h:monitor dan hasil pemindaian.'),
             $this->check('Saldo dan refund', ! $wallet, $wallet ? 'Ada indikasi selisih yang belum ditutup.' : 'Tidak ada peringatan terbuka.', 'Periksa bukti di Anti-fraud dan mutasi terkait.'),
-            $this->check('Pengaman Digiflazz', $live, match (true) {
-                TradingMode::current() !== 'live' => 'Mode produksi tidak aktif.',
-                blank(config('h2h.username')) => 'Identitas pemasok belum diatur.',
-                blank(config('h2h.key')) => 'Kunci API belum diatur.',
-                ! $live => 'Kunci callback belum diatur.',
-                default => 'Parameter produksi lengkap.',
-            }, 'Verifikasi mode dan konfigurasi di server.'),
             $this->check('Mode basis data', $mode === null ? null : $mode === 'live', match ($mode) {
                 null => 'Mode belum tercatat.', 'live' => 'Basis data produksi.', default => 'Basis data bukan untuk transaksi nyata.',
             }, 'Konfirmasi basis data yang dipakai. Jangan ubah penanda mode.'),
@@ -158,11 +151,18 @@ class ServiceReadiness
         $deposits = DB::table('deposits')->where('environment', 'live');
         $review = (clone $deposits)->where('needs_review', true)->exists();
         $expired = (clone $deposits)->where('status', 'unpaid')->where('expired_at', '<=', now())->exists();
-        $gateway = $live && TradingMode::depositsEnabled();
+        $gatewayIssue = TradingMode::current() === 'live' ? TradingMode::depositOpeningIssue() : 'Mode produksi tidak aktif.';
 
         return [
             'Pembelian' => $this->group([
                 ...$common,
+                $this->check('Pengaman Digiflazz', $live, match (true) {
+                    TradingMode::current() !== 'live' => 'Mode produksi tidak aktif.',
+                    blank(config('h2h.username')) => 'Identitas pemasok belum diatur.',
+                    blank(config('h2h.key')) => 'Kunci API belum diatur.',
+                    ! $live => 'Kunci callback belum diatur.',
+                    default => 'Parameter produksi lengkap.',
+                }, 'Verifikasi mode dan konfigurasi di server.'),
                 $this->recent('Digiflazz · sukses produksi', $orders->where('status', 'success')->max('finalized_at'), 1440, 'Periksa riwayat penyelesaian pemasok.'),
                 $this->supplierBalance(),
                 ...$this->catalog(),
@@ -173,16 +173,8 @@ class ServiceReadiness
             ]),
             'Deposit' => $this->group([
                 ...$common,
-                $this->check('Pengaman TriPay', $gateway, match (true) {
-                    ! $live => 'Pengaman pembelian belum terpenuhi.',
-                    config('h2h.tripay.live') !== true => 'Mode pembayaran produksi belum aktif.',
-                    blank(config('h2h.tripay.merchant')) => 'Identitas merchant belum diatur.',
-                    blank(config('h2h.tripay.key')) => 'Kunci API belum diatur.',
-                    blank(config('h2h.tripay.private_key')) => 'Kunci privat belum diatur.',
-                    ! TradingMode::depositActivated() => 'Saklar aktivasi deposit belum menyala.',
-                    ! $gateway => 'Tidak ada metode deposit aktif.',
-                    default => 'Parameter produksi lengkap.',
-                }, 'Periksa pengaman pembelian, mode, kunci pembayaran, aktivasi dan metode deposit.'),
+                $this->check('Pengaman TriPay', $gatewayIssue === null, $gatewayIssue ?? 'Parameter produksi lengkap.',
+                    'Periksa mode, kunci pembayaran, aktivasi dan metode deposit.'),
                 $this->recent('TriPay · pembayaran terverifikasi', $deposits->where('status', 'paid')->where('needs_review', false)->max('paid_at'), 1440, 'Periksa callback pembayaran dan riwayat deposit.'),
                 $this->recent('Jadwal kedaluwarsa', cache('operations.expire'), 10, 'Periksa cron dan tugas h2h:expire.'),
                 $this->check('Status tagihan', ! $review && ! $expired, match (true) {

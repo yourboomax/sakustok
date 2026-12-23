@@ -20,7 +20,8 @@ final class DepositMethods
         $methods = config('h2h.tripay.methods');
 
         return is_array($methods) ? array_filter($methods, fn ($label, $code) => is_string($code)
-            && filled($code) && is_string($label) && filled($label), ARRAY_FILTER_USE_BOTH) : [];
+            && filled($code) && preg_match('/[\s\x00-\x20\x7f]/u', $code) === 0
+            && is_string($label) && filled($label), ARRAY_FILTER_USE_BOTH) : [];
     }
 
     /** Hanya untuk tagihan baru. Tagihan lama tetap memakai metode yang tersimpan. */

@@ -2,7 +2,9 @@
 
 ## Aktivasi terpisah dari order
 
-Deposit punya saklar sendiri, tidak lagi menempel pada kesiapan pembelian produk. `TradingMode::depositGatewayReady()` hanya memeriksa mode dan kredensial TriPay; `TradingMode::depositActivated()` membaca saklar `settings.deposits_activation` (nilai `on`/`off`, bawaan **mati** bila belum pernah diatur). Deposit terbuka hanya bila keduanya benar.
+Deposit menggunakan saklar terpisah dari pembelian. Penerbitan tagihan baru memerlukan mode aplikasi live, penanda basis data yang tidak bertentangan, TriPay live dengan identitas merchant serta kedua kunci valid tanpa spasi, saklar menyala dan sedikitnya satu metode aktif. Saklar bawaan mati. Kredensial order Digiflazz tidak menentukan penerbitan tagihan. Mode testing tidak menerima pembayaran nyata.
+
+Kartu monitoring juga memeriksa riwayat pembayaran, rekonsiliasi dan jadwal. Kurangnya bukti operasional berarti belum terverifikasi. Pemeriksaan baca-saja tidak menginisialisasi penanda mode. Sebelum pembukaan, pastikan penanda yang digunakan dan hasil rekonsiliasi sesuai.
 
 Saklar diubah admin di `GET /admin/deposit/aktivasi` (`POST /admin/deposit/aktivasi`) dengan kata sandi admin saat ini dan alasan 5–200 karakter. Rute berada di grup `can:admin`, jadi member biasa tidak bisa membukanya dan kontrolnya tidak pernah tampil di panel member. Menyalakan saklar ditolak (`503`) bila mode atau kredensial pembayaran belum siap. Setiap perubahan dicatat di `audit_logs` sebagai `deposit.activated` atau `deposit.deactivated` beserta nilai sebelum/sesudah dan alasan, tanpa rahasia.
 

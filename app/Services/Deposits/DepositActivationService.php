@@ -21,10 +21,13 @@ class DepositActivationService
 {
     public function status(): array
     {
+        $issue = TradingMode::depositOpeningIssue();
+
         return [
             'activated' => TradingMode::depositActivated(),
             'gateway_ready' => TradingMode::depositGatewayReady(),
-            'enabled' => TradingMode::depositsEnabled(),
+            'enabled' => $issue === null,
+            'issue' => $issue,
             'mode' => TradingMode::current(),
             'quota' => max(0, (int) config('h2h.tripay.max_active_invoices')),
         ];
