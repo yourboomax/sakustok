@@ -16,6 +16,7 @@ use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
@@ -136,6 +137,76 @@ class H2hRevokedKeyAuthTest extends TestCase
             ->assertJsonPath('code', '13');
 
         $this->api('balance')->assertOk()->assertJsonPath('data.balance', 0);
+    }
+
+    public function test_unknown_credential_mode_is_never_treated_as_production_or_sandbox(): void
+    {
+        ApiCredential::where('user_id', $this->user->id)->update(['mode' => 'unknown']);
+        $this->api('balance')->assertUnauthorized()->assertJsonPath('code', '13')->assertJsonMissingPath('data');
+        $this->assertNull(ApiCredential::where('user_id', $this->user->id)->sole()->last_used_at);
+    }
+
+    public function test_rotation_during_authentication_never_marks_replacement_used_or_returns_balance(): void
+    {
+        $replacement = null;
+        DB::listen(function ($query) use (&$replacement) {
+            if ($replacement === null && str_contains(str_replace(['"', chr(96)], '', $query->sql), 'from api_credentials ')) {
+                $replacement = [];
+                $replacement = app(CredentialService::class)->issue($this->user, 'production', ['127.0.0.1'], null);
+            }
+        });
+        $this->api('balance')->assertUnauthorized()->assertJsonPath('code', '13')->assertJsonMissingPath('data');
+        $this->assertNull(ApiCredential::where('user_id', $this->user->id)->sole()->last_used_at);
+        $this->freezeSecond();
+        $this->api('balance', null, [], $replacement)->assertOk();
+        $this->api('balance', null, [], $replacement)->assertOk();
+    }
+
+    public function test_h2h_accepts_clock_boundaries_and_enforces_independent_key_and_ip_limits(): void
+    {
+        $this->freezeSecond();
+        foreach ([-300, 300] as $seconds) {
+            $time = (string) (now()->timestamp + $seconds);
+            $this->api('balance', null, [
+                'HTTP_X_TIMESTAMP' => $time, 'HTTP_X_SIGNATURE' => hash_hmac('sha256', $time.'.', $this->keys['secret']),
+            ])->assertOk();
+        }
+        $key = 'h2h:key:'.hash('sha256', $this->keys['key']);
+        $ip = 'h2h:ip:127.0.0.1';
+        $this->assertSame(2, RateLimiter::attempts($key));
+        $this->assertSame(2, RateLimiter::attempts($ip));
+        RateLimiter::increment($key, 60, 117);
+        $this->api('balance')->assertOk();
+        $this->api('balance')->assertStatus(429)->assertJsonPath('code', '29');
+        $sandbox = app(CredentialService::class)->issue($this->user, 'sandbox', [], null);
+        RateLimiter::increment($ip, 60, 295);
+        $this->api('balance', null, [], $sandbox)->assertOk()->assertJsonPath('data.mode', 'sandbox');
+        $this->api('balance', null, [], $sandbox)->assertStatus(429)->assertJsonPath('code', '29');
+        $this->travel(61)->seconds();
+        $this->api('balance')->assertOk()->assertJsonPath('data.mode', 'production');
+    }
+
+    public function test_rotation_after_authentication_blocks_reservation_and_allows_retry_with_the_new_key(): void
+    {
+        $wallet = app(WalletService::class);
+        $wallet->creditDeposit($this->user->id, 1, 20000);
+        $input = ['ref_id' => 'KEY-CHANGE', 'sku' => 'ML86', 'destination' => '0012345', 'zone' => '1001'];
+        $replacement = null;
+        DB::listen(function ($query) use (&$replacement) {
+            if ($replacement === null && str_contains(str_replace(['"', chr(96)], '', $query->sql), 'from products ')) {
+                $replacement = app(CredentialService::class)->issue($this->user, 'production', ['127.0.0.1'], null);
+            }
+        });
+        $this->api('transactions', $input)->assertUnauthorized()->assertJsonPath('code', '13');
+        $this->assertNotNull($replacement);
+        $this->assertDatabaseCount('transactions', 0);
+        $this->assertSame(20000, $wallet->amount($this->user->id));
+        Queue::assertNothingPushed();
+        $this->api('transactions', $input, [], $replacement)->assertOk();
+        $this->api('transactions', $input, [], $replacement)->assertOk();
+        $this->assertDatabaseCount('transactions', 1);
+        $this->assertDatabaseCount('balance_mutations', 2);
+        $this->assertSame(500, $wallet->amount($this->user->id));
     }
 
     public function test_existing_auth_validations_remain_unchanged(): void

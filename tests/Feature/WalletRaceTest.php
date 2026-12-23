@@ -8,6 +8,7 @@ use App\Models\Product;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Services\AdminOperations;
+use App\Services\CredentialService;
 use App\Services\TradingMode;
 use App\Services\TransactionService;
 use App\Services\WalletService;
@@ -160,18 +161,45 @@ class WalletRaceTest extends RaceTestCase
         $this->assertSame([20000, -19400], BalanceMutation::orderBy('id')->pluck('amount')->all());
     }
 
-    private function raceWallet(int $user, string|int|array $operation, int $snapshot, string $expected, callable $first): void
+    public function test_api_reservation_rechecks_access_after_concurrent_revocation_rotation_or_ip_change(): void
+    {
+        if (DB::getDriverName() !== 'mysql') {
+            $this->markTestSkipped('Memerlukan MySQL InnoDB.');
+        }
+        $this->seed();
+        $member = User::factory()->create();
+        $service = app(CredentialService::class);
+        $wallet = app(WalletService::class);
+        $wallet->creditDeposit($member->id, 1, 20000);
+        foreach ([
+            ['13', fn () => $service->revoke($member, 'production')],
+            ['13', fn () => $service->issue($member, 'production', ['127.0.0.1'], null)],
+            ['12', fn () => DB::table('api_credentials')->where('user_id', $member->id)->update(['ip_whitelist' => '[]'])],
+        ] as [$expected, $change]) {
+            $access = $service->issue($member, 'production', ['127.0.0.1'], null);
+            $this->raceWallet($member->id, compact('access'), 20000, $expected,
+                fn () => User::whereKey($member->id)->lockForUpdate()->firstOrFail(), $change);
+            $this->assertDatabaseCount('transactions', 0);
+            $this->assertDatabaseCount('balance_mutations', 1);
+            $this->assertSame(20000, $wallet->amount($member->id));
+        }
+    }
+
+    private function raceWallet(int $user, string|int|array $operation, int $snapshot, string $expected, callable $first, ?callable $afterRead = null): void
     {
         $child = new Process([PHP_BINARY, base_path('tests/wallet-process.php')], base_path(), ['APP_ENV' => 'testing']);
         $child->setInput(json_encode([$this->race->target(), $user, $operation])."\n")->setTimeout(20);
         try {
-            DB::transaction(function () use ($child, $first, $snapshot) {
+            DB::transaction(function () use ($child, $first, $snapshot, $afterRead) {
                 $first();
                 $child->start();
                 $this->assertTrue($child->waitUntil(fn () => str_contains($child->getOutput(), "\n")), $child->getErrorOutput());
                 [$connection, $seen] = json_decode($child->getOutput(), true, flags: JSON_THROW_ON_ERROR);
                 $this->assertNotSame((int) DB::selectOne('select connection_id() as id')->id, (int) $connection);
                 $this->assertSame($snapshot, $seen);
+                if ($afterRead) {
+                    $afterRead();
+                }
             });
             $this->assertSame(0, $child->wait(), $child->getErrorOutput());
             $this->assertSame($expected, explode("\n", $child->getOutput())[1]);

@@ -23,7 +23,8 @@ class AuthenticateH2h
             $this->limit('ip:'.$request->ip(), 300);
             $digest = hash('sha256', (string) $request->header('X-API-Key'));
             $key = ApiCredential::with('user')->where('api_key_hash', $digest)->first();
-            if (! $key || $key->isRevoked() || $key->user->isFrozen() || ! $key->user->hasVerifiedEmail()) {
+            if (! $key || ! in_array($key->mode, ['production', 'sandbox'], true)
+                || $key->isRevoked() || ! $key->user || $key->user->isFrozen() || ! $key->user->hasVerifiedEmail()) {
                 throw new H2hException('13', 'Akses API ditolak.', 401);
             }
             $this->limit('key:'.$digest, 120);
@@ -48,9 +49,16 @@ class AuthenticateH2h
             if ($key->mode === 'production') {
                 TradingMode::guard();
             }
-            $credential->update(['last_used_at' => now()]);
+            // Rotasi memakai ulang baris yang sama. Jangan tandai kunci baru sebagai terpakai.
+            $current = ApiCredential::whereKey($credential->id)->where('api_key_hash', $digest)
+                ->where('mode', $key->mode)->where('user_id', $key->user_id)->whereNull('revoked_at');
+            // Dua permintaan dalam detik yang sama dapat menghasilkan nol baris berubah di MySQL.
+            if ($current->update(['last_used_at' => now()]) === 0 && ! $current->useWritePdo()->exists()) {
+                throw new H2hException('13', 'Akses API ditolak.', 401);
+            }
             $request->setUserResolver(fn () => $key->user);
             $request->attributes->set('mode', $key->mode);
+            $request->attributes->set('api_key_hash', $digest);
             $response = $next($request);
         } catch (H2hException $exception) {
             $response = response()->json(['success' => false, 'code' => $exception->reason, 'message' => $exception->getMessage()], $exception->http);

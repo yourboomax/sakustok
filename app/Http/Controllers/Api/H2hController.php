@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Requests\CheckIdRequest;
 use App\Http\Requests\OrderRequest;
 use App\Models\Transaction;
+use App\Services\ApiOrderAccess;
 use App\Services\CatalogService;
 use App\Services\TransactionService;
 use App\Services\WalletService;
@@ -41,7 +42,9 @@ class H2hController
 
     public function store(OrderRequest $request, TransactionService $transactions): array
     {
-        return $this->order($transactions->create($request->user(), $request->validated(), $request->attributes->get('mode')));
+        $access = new ApiOrderAccess($request->attributes->get('api_key_hash'), $request->ip());
+
+        return $this->order($transactions->create($request->user(), $request->validated(), $request->attributes->get('mode'), access: $access));
     }
 
     public function show(Request $request, string $ref_id, TransactionService $transactions): array

@@ -22,6 +22,34 @@ $race->verify();
 Http::preventStrayRequests();
 config(['h2h.driver' => 'mock']);
 
+if (is_array($operation) && isset($operation['access'])) {
+    Queue::fake();
+    $id = DB::selectOne('select connection_id() as id')->id;
+    $snapshot = app(WalletService::class)->amount($user);
+    $notified = false;
+    DB::listen(function ($query) use ($id, $snapshot, &$notified) {
+        // Lolos middleware H2H, belum boleh mengambil kunci akun yang dipegang induk.
+        if (! $notified && str_contains(str_replace(['"', chr(96)], '', $query->sql), 'from products ')) {
+            $notified = true;
+            echo json_encode([$id, $snapshot])."\n";
+            flush();
+        }
+    });
+    $raw = json_encode(['ref_id' => 'KEY-RACE', 'sku' => 'ML86', 'destination' => '0012345', 'zone' => '1001']);
+    $time = (string) now()->timestamp;
+    $request = Illuminate\Http\Request::create('/api/v1/transactions', 'POST', [], [], [], [
+        'REMOTE_ADDR' => '127.0.0.1',
+        'HTTP_X_API_KEY' => $operation['access']['key'],
+        'HTTP_X_TIMESTAMP' => $time,
+        'HTTP_X_SIGNATURE' => hash_hmac('sha256', $time.'.'.$raw, $operation['access']['secret']),
+        'CONTENT_TYPE' => 'application/json',
+    ], $raw);
+    $response = $app->make(Illuminate\Contracts\Http\Kernel::class)->handle($request);
+    echo json_decode($response->getContent(), true, flags: JSON_THROW_ON_ERROR)['code'];
+    Queue::assertNothingPushed();
+    exit;
+}
+
 if (is_array($operation) && isset($operation['adjust'])) {
     DB::statement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
     try {

@@ -24,7 +24,7 @@ class TransactionService
         return $transaction;
     }
 
-    public function create(User $user, array $input, string $mode = 'production', string $channel = 'api'): Transaction
+    public function create(User $user, array $input, string $mode = 'production', string $channel = 'api', ?ApiOrderAccess $access = null): Transaction
     {
         if (! in_array($mode, ['production', 'sandbox'], true)) {
             throw new H2hException('23', 'Mode transaksi tidak diizinkan.', 403);
@@ -46,9 +46,10 @@ class TransactionService
         }
         $productId = $this->catalog->product($order['sku'], $mode)->id;
         try {
-            return DB::transaction(function () use ($productId, $input, $order, $channel) {
-                // Urutan kunci: akun, produk, harga, seller, lalu reservasi dan saldo.
+            return DB::transaction(function () use ($productId, $input, $order, $channel, $access) {
+                // Urutan kunci: akun, kredensial API, produk, harga, seller, lalu reservasi dan saldo.
                 ActiveAccount::lock($order['user_id']);
+                $access?->lock($order['user_id'], $order['mode']);
                 $product = $this->catalog->lockForOrder($productId, $order['sku'], $order['mode']);
                 if ($product->needs_zone !== ($order['zone'] !== null)) {
                     throw new H2hException('23', $product->needs_zone ? 'Zone ID wajib diisi.' : 'Produk ini tidak menggunakan Zone ID.');
