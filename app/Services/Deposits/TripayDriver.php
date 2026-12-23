@@ -12,14 +12,22 @@ class TripayDriver
 {
     public function configured(): bool
     {
-        foreach (['merchant', 'key', 'private_key'] as $field) {
+        return $this->configurationIssue() === null;
+    }
+
+    public function configurationIssue(): ?string
+    {
+        if (config('h2h.tripay.live') !== true) {
+            return 'Mode pembayaran produksi belum aktif.';
+        }
+        foreach (['merchant' => 'Identitas merchant', 'key' => 'Kunci API', 'private_key' => 'Kunci privat'] as $field => $label) {
             $value = config("h2h.tripay.$field");
-            if (! is_string($value) || ! filled($value) || preg_match('/[\x00-\x20\x7f]/', $value)) {
-                return false;
+            if (! is_string($value) || ! filled($value) || preg_match('/[\s\x00-\x20\x7f]/u', $value) !== 0) {
+                return $label.' kosong atau formatnya tidak valid.';
             }
         }
 
-        return config('h2h.tripay.live') === true;
+        return null;
     }
 
     /** Bind the returned invoice to its original member, merchant and immutable payment terms. */

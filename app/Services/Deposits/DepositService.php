@@ -34,7 +34,7 @@ class DepositService
         if (! $user->hasVerifiedEmail() || $user->isFrozen() || ($user->role ?? 'member') !== 'member') {
             throw new H2hException('13', 'Akun belum dapat mengisi saldo.', 403);
         }
-        if (! TradingMode::depositProcessingEnabled() || (TradingMode::current() === 'live' && ! $this->tripay->configured())) {
+        if (! TradingMode::depositProcessingEnabled()) {
             throw new H2hException('99', 'Deposit belum tersedia.', 503);
         }
         $environment = $this->environment();
