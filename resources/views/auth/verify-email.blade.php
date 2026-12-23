@@ -1,6 +1,7 @@
 <x-guest-layout>
     <h1 class="text-xl font-bold">Verifikasi alamat email</h1>
-    <p class="mt-3 text-sm leading-6 text-slate-600">Kami mengirim tautan verifikasi ke email saat Anda mendaftar. Buka email tersebut sebelum menambah saldo atau membuat transaksi.</p>
+    <p class="mt-3 text-sm leading-6 text-slate-600">Buka tautan verifikasi di email Anda sebelum menambah saldo atau membuat transaksi. Periksa juga folder spam.</p>
+    <x-verification-delivery-error />
     @if (session('status') === 'verification-link-sent')
         <p role="status" class="mt-4 rounded-xl bg-teal-50 p-3 text-sm font-semibold text-teal-900">Tautan verifikasi baru sudah dikirim.</p>
     @endif
