@@ -8,7 +8,10 @@
 #    memastikan tidak ada blok EOF nol di tengah arsip, public/build/manifest.json dan
 #    seluruh aset terekstrak tanpa `tar -i`, owner/group 0/0, mtime commit/SOURCE_DATE_EPOCH,
 #    serta izin artisan 0755.
-# 2. Keamanan validator fail-closed (Bagian 2): kasus negatif + kasus positif valid.
+# 2. Keamanan validator fail-closed (Bagian 2): kasus negatif + kasus positif valid, masing-masing
+#    pada pemindai header PHP dan Python (VALIDATE_ARCHIVE_SCANNER) dengan pesan identik dan
+#    tanpa envelope tersisa; fixture sparse GNU/PAX, header PAX x/g, desinkronisasi size PAX,
+#    GNU long-name L, typeflag 7/D/V/K/A, metadata header terlarang, serta nama 99/100 byte.
 # 3. CI gate & fingerprint (Bagian 2B): unit test check-ci-runs.py (termasuk pagination >100 run)
 #    dan verify-host-fingerprint.sh (sumber validasi tunggal).
 # 4. Keamanan authorize-deploy.sh (Bagian 2C, Linux/CI): SR-2 I/O/key preservation & SR-3 NUL/LF/CR.
@@ -279,15 +282,58 @@ verified="$(bash "$validate_script" "$work/first/release.tar" "$work/valid_work"
 
 # --- 2. Keamanan validator (kasus negatif fail-closed) -----------------------
 printf 'Keamanan validate-archive.sh (fail-closed)\n'
+# Fixture sparse asli dibuat oleh GNU tar (bukan tarfile Python): GNU 'S' dan PAX 0.0/0.1/1.0.
+# Berkas berisi lubang 1 MiB lalu data, sehingga GNU tar --sparse menulis peta sparse.
+sparse_src="$work/sparse-src"
+mkdir -p "$sparse_src/public/build"
+printf 'ok\n' > "$sparse_src/README.md"
+printf '{}\n' > "$sparse_src/public/build/manifest.json"
+truncate -s 1M "$sparse_src/sp.bin"
+printf 'tail' >> "$sparse_src/sp.bin"
+sparse_tar() {
+    tar --sparse --owner=0 --group=0 --numeric-owner --mtime="@$epoch" "$@" \
+        -C "$sparse_src" README.md public/build/manifest.json sp.bin
+}
+sparse_tar --format=gnu -cf "$work/real_sparse_gnu.tar"
+for sparse_version in 0.0 0.1 1.0; do
+    sparse_tar --format=posix --sparse-version="$sparse_version" -cf "$work/real_sparse_pax_$sparse_version.tar"
+done
 PY_WORK="$work"
 if command -v cygpath >/dev/null 2>&1; then
     PY_WORK="$(cygpath -w "$work")"
 fi
+# Path absolut bash agar subprocess Python tetap memakai bash yang sama saat PATH dipangkas.
+if [ -z "${BASH_BIN:-}" ]; then
+    BASH_BIN="$(command -v bash)"
+    if command -v cygpath >/dev/null 2>&1; then
+        BASH_BIN="$(cygpath -w "$BASH_BIN")"
+    fi
+fi
+export BASH_BIN
 if "$PYTHON_BIN" - "$PY_WORK" "$sha" "$validate_script" <<'PY'
 import hashlib, io, os, subprocess, sys, tarfile
 
 tmp, sha, validator = sys.argv[1], sys.argv[2], sys.argv[3]
 bash_bin = os.environ.get("BASH_BIN", "bash")
+
+# Setiap fixture dijalankan pada kedua pemindai header (PHP dan Python). Keputusan, exit code
+# dan pesan wajib identik. Di GitHub Actions PHP wajib tersedia sehingga tidak ada jalur yang dilewati.
+php_ok = subprocess.run([bash_bin, "-c", "command -v php >/dev/null 2>&1 || [ -x /usr/local/bin/php ]"]).returncode == 0
+if php_ok:
+    SCANNERS = ["php", "python"]
+elif os.environ.get("GITHUB_ACTIONS") == "true":
+    raise AssertionError("php wajib tersedia di CI untuk menguji pemindai PHP")
+else:
+    SCANNERS = ["python"]
+    print("  lewati pemindai PHP: php tidak tersedia; hanya jalur Python yang diuji")
+
+
+def run_validator(pkg, work_dir, scanner, path_env=None):
+    env = dict(os.environ, VALIDATE_ARCHIVE_SCANNER=scanner)
+    if path_env is not None:
+        env["PATH"] = path_env
+    return subprocess.run([bash_bin, validator, os.path.basename(pkg), os.path.basename(work_dir)],
+                          cwd=tmp, env=env, capture_output=True, text=True)
 
 def make_envelope(inner_path, out_pkg, archive_name=None, extra_files=None, sums_override=None, envelope_mode="normal", file_mode=0o644, trailing_data=None):
     name = archive_name or f"{sha}.tar"
@@ -384,18 +430,31 @@ total_neg = 0
 def expect_reject(label, pkg, work_dir, expected_substr=None):
     global total_neg
     total_neg += 1
-    res = subprocess.run([bash_bin, validator, os.path.basename(pkg), os.path.basename(work_dir)], cwd=tmp, capture_output=True, text=True)
-    if res.returncode == 0:
-        raise AssertionError(f"SEHARUSNYA DITOLAK tetapi lolos: {label}")
-    if "Ditolak:" not in res.stderr:
-        raise AssertionError(f"Pesan penolakan tidak sesuai untuk {label}: rc={res.returncode} stderr={res.stderr!r}")
-    if expected_substr and expected_substr not in res.stderr:
-        raise AssertionError(f"Alasan penolakan tidak sesuai untuk {label}: harapkan {expected_substr!r}, dapat {res.stderr!r}")
+    outcomes = {}
+    for scanner in SCANNERS:
+        wd = f"{work_dir}_{scanner}"
+        res = run_validator(pkg, wd, scanner)
+        if res.returncode == 0:
+            raise AssertionError(f"SEHARUSNYA DITOLAK tetapi lolos ({scanner}): {label}")
+        if res.returncode != 1:
+            raise AssertionError(f"Exit code penolakan bukan 1 ({scanner}) untuk {label}: rc={res.returncode}")
+        if "Ditolak:" not in res.stderr:
+            raise AssertionError(f"Pesan penolakan tidak sesuai ({scanner}) untuk {label}: rc={res.returncode} stderr={res.stderr!r}")
+        if expected_substr and expected_substr not in res.stderr:
+            raise AssertionError(f"Alasan penolakan tidak sesuai ({scanner}) untuk {label}: harapkan {expected_substr!r}, dapat {res.stderr!r}")
+        # Tidak boleh ada envelope atau arsip rilis hasil ekstraksi yang tertinggal setelah penolakan.
+        envelope = os.path.join(tmp, wd, "envelope")
+        if os.path.exists(envelope):
+            raise AssertionError(f"Envelope tertinggal setelah penolakan ({scanner}) untuk {label}: {os.listdir(envelope)!r}")
+        outcomes[scanner] = (res.returncode, res.stdout, res.stderr)
+    if len(set(outcomes.values())) != 1:
+        raise AssertionError(f"Pemindai PHP dan Python berbeda untuk {label}: {outcomes!r}")
 
 def expect_accept(label, pkg, work_dir):
-    res = subprocess.run([bash_bin, validator, os.path.basename(pkg), os.path.basename(work_dir)], cwd=tmp, capture_output=True, text=True)
-    if res.returncode != 0 or res.stdout.strip() != sha:
-        raise AssertionError(f"SEHARUSNYA DITERIMA tetapi gagal: {label}: rc={res.returncode} out={res.stdout!r} err={res.stderr!r}")
+    for scanner in SCANNERS:
+        res = run_validator(pkg, f"{work_dir}_{scanner}", scanner)
+        if res.returncode != 0 or res.stdout.strip() != sha:
+            raise AssertionError(f"SEHARUSNYA DITERIMA tetapi gagal ({scanner}): {label}: rc={res.returncode} out={res.stdout!r} err={res.stderr!r}")
 
 good_inner = os.path.join(tmp, "good.tar")
 good_pkg = os.path.join(tmp, "good_pkg.tar")
@@ -618,7 +677,279 @@ trunc_pkg = os.path.join(tmp, "trunc_pkg.tar")
 make_envelope(trunc_inner, trunc_pkg)
 expect_reject("truncated_eof_marker", trunc_pkg, os.path.join(tmp, "w_trunc"), "EOF")
 
-print(f"  ok   seluruh {total_neg} kasus negatif & envelope/EOF/izin rusak ditolak")
+legacy_neg = total_neg
+
+# --- Kebijakan header TAR: sparse, PAX, GNU long-name, typeflag tak diizinkan (R1/R2) ---
+# Header ditulis mentah agar typeflag, magic dan area ekstensi GNU dapat dikendalikan persis.
+GNU_MAGIC = b"ustar  \0"
+
+
+def octf(value, width):
+    return (("%0" + str(width - 1) + "o") % value).encode() + b"\0"
+
+
+def raw_header(name, typeflag, size=0, mode=0o644, linkname=b"", extra=(), magic=GNU_MAGIC, chk_format="%06o\0 "):
+    h = bytearray(512)
+    h[0:len(name)] = name
+    h[100:108] = octf(mode, 8)
+    h[108:116] = octf(0, 8)
+    h[116:124] = octf(0, 8)
+    h[124:136] = octf(size, 12)
+    h[136:148] = octf(1700000000, 12)
+    h[156] = ord(typeflag)
+    h[157:157 + len(linkname)] = linkname
+    h[257:257 + len(magic)] = magic
+    for off, val in extra:
+        h[off:off + len(val)] = val
+    h[148:156] = b" " * 8
+    h[148:156] = (chk_format % sum(h)).encode()
+    return bytes(h)
+
+
+def pad512(data):
+    return data + b"\0" * ((-len(data)) % 512)
+
+
+def raw_reg(name, data, mode=0o644):
+    return raw_header(name, "0", len(data), mode) + pad512(data)
+
+
+def raw_gnu_sparse(name, realsize, stored=512):
+    # GNU lama: satu segmen data di akhir berkas, sisanya lubang. realsize di offset 483.
+    extra = [(386, octf(realsize - stored, 12)), (398, octf(stored, 12)), (483, octf(realsize, 12))]
+    return raw_header(name, "S", stored, extra=extra) + pad512(b"Z" * stored)
+
+
+def pax_record(key, value):
+    body = " %s=%s\n" % (key, value)
+    n = len(body) + 1
+    while len(str(n)) + len(body) != n:
+        n += 1
+    return (str(n) + body).encode()
+
+
+def raw_pax(typeflag, records):
+    return raw_header(b"./PaxHeaders/0", typeflag, len(records)) + pad512(records)
+
+
+def raw_inner(members):
+    base = raw_reg(b"README.md", b"ok\n") + raw_reg(b"public/build/manifest.json", b"{}\n")
+    return base + b"".join(members) + b"\0" * 1024
+
+
+def header_types(path):
+    """Typeflag dan isi header PAX dibaca langsung dari blok 512 byte, bukan dari tar -tv."""
+    found = []
+    with open(path, "rb") as f:
+        while True:
+            blk = f.read(512)
+            if len(blk) < 512 or blk == b"\0" * 512:
+                break
+            size = int(blk[124:136].strip(b"\0 ") or b"0", 8)
+            data = f.read(((size + 511) // 512) * 512)
+            found.append((blk[156:157], data[:size] if blk[156:157] in (b"x", b"g") else b""))
+    return found
+
+
+def write_pkg(label, inner_bytes):
+    inner = os.path.join(tmp, f"tf_{label}.inner.tar")
+    with open(inner, "wb") as f:
+        f.write(inner_bytes)
+    pkg = os.path.join(tmp, f"tf_{label}.tar")
+    make_envelope(inner, pkg)
+    return pkg
+
+
+policy_neg = 0
+policy_pkgs = []
+
+
+def expect_policy_reject(label, pkg, substr, layer="Arsip rilis", scanner_message=True):
+    global policy_neg
+    policy_neg += 1
+    policy_pkgs.append((label, pkg))
+    expected = f"{layer} ditolak pemindai header TAR: {substr}" if scanner_message else substr
+    expect_reject(label, pkg, os.path.join(tmp, f"w_tf_{label}"), expected)
+
+
+# Fixture sparse asli GNU tar: pastikan benar-benar memuat 'S' / PAX GNU.sparse sebelum dipakai.
+real_gnu = os.path.join(tmp, "real_sparse_gnu.tar")
+if not any(t == b"S" for t, _ in header_types(real_gnu)):
+    raise AssertionError("fixture GNU tar --sparse tidak memuat typeflag S")
+expect_policy_reject("gnu_sparse_S_gnu_tar", write_pkg("gnu_sparse_S_gnu_tar", open(real_gnu, "rb").read()), "tipe entri tar tidak diizinkan (typeflag 0x53)")
+for version in ("0.0", "0.1", "1.0"):
+    real_pax = os.path.join(tmp, f"real_sparse_pax_{version}.tar")
+    if not any(t == b"x" and b"GNU.sparse" in d for t, d in header_types(real_pax)):
+        raise AssertionError(f"fixture PAX sparse {version} tidak memuat GNU.sparse")
+    expect_policy_reject(f"pax_sparse_{version}_gnu_tar", write_pkg(f"pax_sparse_{version}", open(real_pax, "rb").read()), "magic header tar bukan GNU")
+
+# Varian mentah dengan magic GNU sehingga yang diuji adalah typeflag itu sendiri.
+expect_policy_reject("gnu_sparse_S_small", write_pkg("gnu_sparse_S_small", raw_inner([raw_gnu_sparse(b"app/s.bin", 4096)])), "tipe entri tar tidak diizinkan (typeflag 0x53)")
+expect_policy_reject("gnu_sparse_S_2GiB", write_pkg("gnu_sparse_S_2GiB", raw_inner([raw_gnu_sparse(b"app/huge.bin", 2 ** 31)])), "tipe entri tar tidak diizinkan (typeflag 0x53)")
+sparse10 = (pax_record("GNU.sparse.major", 1) + pax_record("GNU.sparse.minor", 0)
+            + pax_record("GNU.sparse.name", "app/huge.bin") + pax_record("GNU.sparse.realsize", 2 ** 31))
+expect_policy_reject("pax_sparse_1.0_gnu_magic", write_pkg("pax_sparse_10_raw", raw_inner([raw_pax("x", sparse10) + raw_reg(b"GNUSparseFile.0/app/huge.bin", b"1\n0\n512\n")])), "tipe entri tar tidak diizinkan (typeflag 0x78)")
+sparse00 = (pax_record("GNU.sparse.size", 2 ** 31) + pax_record("GNU.sparse.numblocks", 1)
+            + pax_record("GNU.sparse.offset", 0) + pax_record("GNU.sparse.numbytes", 512))
+expect_policy_reject("pax_sparse_0.0_gnu_magic", write_pkg("pax_sparse_00_raw", raw_inner([raw_pax("x", sparse00) + raw_reg(b"app/huge.bin", b"Z" * 512)])), "tipe entri tar tidak diizinkan (typeflag 0x78)")
+sparse01 = (pax_record("GNU.sparse.size", 2 ** 31) + pax_record("GNU.sparse.numblocks", 1)
+            + pax_record("GNU.sparse.map", "0,512"))
+expect_policy_reject("pax_sparse_0.1_gnu_magic", write_pkg("pax_sparse_01_raw", raw_inner([raw_pax("x", sparse01) + raw_reg(b"GNUSparseFile.0/app/huge.bin", b"Z" * 512)])), "tipe entri tar tidak diizinkan (typeflag 0x78)")
+expect_policy_reject("pax_x_header", write_pkg("pax_x", raw_inner([raw_pax("x", pax_record("path", "app/renamed.php")) + raw_reg(b"app/a.txt", b"a\n")])), "tipe entri tar tidak diizinkan (typeflag 0x78)")
+expect_policy_reject("pax_g_header", write_pkg("pax_g", raw_inner([raw_pax("g", pax_record("comment", "global")) + raw_reg(b"app/a.txt", b"a\n")])), "tipe entri tar tidak diizinkan (typeflag 0x67)")
+
+# Header pax size=0 membuat GNU tar membaca 1024 byte nol sebagai EOF, sedangkan field ustar
+# menyatakan 1024; dulu app/hidden.php lolos pemeriksaan EOF.
+desync = (raw_pax("x", pax_record("size", 0)) + raw_header(b"app/a.txt", "0", 1024) + b"\0" * 1024
+          + raw_reg(b"app/hidden.php", b"<?php echo 1;\n"))
+desync_pkg = write_pkg("pax_size_desync", raw_inner([desync]))
+expect_policy_reject("pax_size_desync", desync_pkg, "tipe entri tar tidak diizinkan (typeflag 0x78)")
+for root, _dirs, files in os.walk(tmp):
+    if "hidden.php" in files and os.path.basename(root) == "app":
+        raise AssertionError(f"app/hidden.php terekstrak di {root}")
+
+# Typeflag lain: contiguous 7, dumpdir D, volume V, GNU longlink K, tak dikenal A.
+for flag, hexcode in (("7", "0x37"), ("D", "0x44"), ("V", "0x56"), ("K", "0x4b"), ("A", "0x41")):
+    member = raw_header(b"app/t" + flag.encode(), flag, 0) if flag != "K" else raw_header(b"././@LongLink", "K", 0)
+    expect_policy_reject(f"typeflag_{flag}", write_pkg(f"typeflag_{flag}", raw_inner([member])), f"tipe entri tar tidak diizinkan (typeflag {hexcode})")
+
+# GNU long-name 'L' ditolak: nama >100 byte membuat tarfile/GNU tar menulis header L.
+long_inner = os.path.join(tmp, "long_name_101.tar")
+make_inner(long_inner, [("file", "app/" + "l" * 93 + ".txt")])
+if not any(t == b"L" for t, _ in header_types(long_inner)):
+    raise AssertionError("fixture nama 101 byte tidak memuat header L")
+long_pkg = os.path.join(tmp, "long_name_101_pkg.tar")
+make_envelope(long_inner, long_pkg)
+expect_policy_reject("gnu_longname_L_101", long_pkg, "tipe entri tar tidak diizinkan (typeflag 0x4c)")
+
+# Metadata header lain yang tidak diizinkan.
+expect_policy_reject("posix_ustar_magic", write_pkg("posix_magic", raw_inner([raw_header(b"app/p.txt", "0", 0, magic=b"ustar\x0000")])), "magic header tar bukan GNU")
+expect_policy_reject("gnu_realsize_on_regular", write_pkg("realsize_reg", raw_inner([raw_header(b"app/r.txt", "0", 0, extra=[(483, octf(2 ** 31, 12))])])), "area ekstensi GNU")
+expect_policy_reject("linkname_on_regular", write_pkg("linkname_reg", raw_inner([raw_header(b"app/l.txt", "0", 0, linkname=b"README.md")])), "linkname header tar tidak kosong")
+expect_policy_reject("directory_without_slash", write_pkg("dir_noslash", raw_inner([raw_header(b"app/dir", "5", 0, mode=0o755)])), "entri direktori tar harus berakhiran /")
+expect_policy_reject("directory_with_size", write_pkg("dir_size", raw_inner([raw_header(b"app/dir/", "5", 512, mode=0o755) + b"\0" * 512])), "entri direktori tar harus berakhiran /")
+expect_policy_reject("regular_with_slash", write_pkg("reg_slash", raw_inner([raw_header(b"app/f/", "0", 0)])), "entri berkas tar berakhiran /")
+
+# Field header wajib kanonik persis seperti GNU tar --format=gnu. GNU tar sendiri menerima
+# variasi berikut, sehingga tanpa aturan ini pemindai dan GNU tar dapat membaca ukuran berbeda.
+for label, offset, raw, field in (
+    ("size_leading_nuls", 124, b"\0\0" + b"0001000" + b"\0\0\0", "size"),
+    ("size_one_leading_nul", 124, b"\0" + b"0000001000" + b"\0", "size"),
+    ("size_trailing_lf", 124, b"0000001000\n\0", "size"),
+    ("size_space_padded", 124, b"        12 \0", "size"),
+    ("mode_space_padded", 100, b"   644 \0", "mode"),
+    ("uid_no_terminator", 108, b"00000000", "uid"),
+    ("mtime_12_digits", 136, b"014000000000", "mtime"),
+):
+    expect_policy_reject(label, write_pkg(label, raw_inner([raw_header(b"app/c.txt", "0", 0, extra=[(offset, raw)])])), f"field {field} header tar tidak kanonik")
+expect_policy_reject("checksum_7_digit_format", write_pkg("chk7", raw_inner([raw_header(b"app/c.txt", "0", 0, chk_format="%07o\0")])), "checksum header tar tidak kanonik")
+for label, offset, raw in (("gname_with_space", 297, b"g 512"), ("uname_root", 265, b"root"), ("devmajor_on_regular", 329, b"0000000\0")):
+    expect_policy_reject(label, write_pkg(label, raw_inner([raw_header(b"app/c.txt", "0", 0, extra=[(offset, raw)])])), "uname, gname atau nomor device header tar tidak kosong")
+expect_policy_reject("name_bytes_after_nul", write_pkg("name_after_nul", raw_inner([raw_header(b"app/n.txt\0junk", "0", 0)])), "nama entri tar memuat byte setelah NUL")
+
+# Gabungan dari review: size berawalan NUL (pemindai lama membaca 512, GNU tar 0) dan gname
+# "g 512" yang menggeser kolom ukuran `tar -tvf`, sehingga header sparse di dalam data
+# app/a.txt tidak dipindai tetapi diekstrak GNU tar.
+smuggled = raw_gnu_sparse(b"app/b.txt", 150 * 1024 * 1024)
+smuggle = raw_header(b"app/a.txt", "0", 0, extra=[(124, b"\0\0" + b"0001000" + b"\0\0\0"), (297, b"g 512")]) + pad512(smuggled)
+expect_policy_reject("size_gname_sparse_smuggle", write_pkg("smuggle", raw_inner([smuggle])), "uname, gname atau nomor device header tar tidak kosong")
+
+# SHA256SUMS wajib tepat satu baris kanonik (111 byte).
+good_digest = hashlib.sha256(open(good_inner, "rb").read()).hexdigest()
+for label, sums in (("sums_two_lines_no_final_lf", f"garbage\n{good_digest}  {sha}.tar"),
+                    ("sums_crlf", f"{good_digest}  {sha}.tar\r\n")):
+    sums_pkg = os.path.join(tmp, f"tf_{label}.tar")
+    make_envelope(good_inner, sums_pkg, sums_override=sums)
+    expect_policy_reject(label, sums_pkg, "Checksum harus tepat satu baris", scanner_message=False)
+
+# Paket luar: hanya berkas biasa '0'/NUL; ditolak sebelum ekstraksi apa pun.
+def raw_outer(label, members):
+    pkg = os.path.join(tmp, f"tf_{label}.tar")
+    with open(pkg, "wb") as f:
+        f.write(b"".join(members) + b"\0" * 1024)
+    return pkg
+
+
+sums_line = f"{'0' * 64}  {sha}.tar\n".encode()
+expect_policy_reject("outer_sparse_S", raw_outer("outer_sparse", [raw_reg(b"SHA256SUMS", sums_line), raw_gnu_sparse(f"{sha}.tar".encode(), 64 * 1024 * 1024)]), "tipe entri tar tidak diizinkan (typeflag 0x53)", layer="Paket")
+expect_policy_reject("outer_pax_x", raw_outer("outer_pax", [raw_pax("x", pax_record("path", f"{sha}.tar")), raw_reg(b"SHA256SUMS", sums_line), raw_reg(f"{sha}.tar".encode(), b"x")]), "tipe entri tar tidak diizinkan (typeflag 0x78)", layer="Paket")
+expect_policy_reject("outer_directory", raw_outer("outer_dir", [raw_reg(b"SHA256SUMS", sums_line), raw_header(b"extra/", "5", 0, mode=0o755)]), "tipe entri tar tidak diizinkan (typeflag 0x35)", layer="Paket")
+
+# Positif: nama 99 dan 100 byte muat di header ustar tanpa header L dan diterima kedua pemindai.
+for length in (99, 100):
+    name = "app/" + "p" * (length - 8) + ".txt"
+    assert len(name.encode()) == length
+    ok_inner = os.path.join(tmp, f"path_{length}.tar")
+    make_inner(ok_inner, [("file", "public/build/manifest.json", b"{}\n"), ("file", name)])
+    if {t for t, _ in header_types(ok_inner)} - {b"0", b"5"}:
+        raise AssertionError(f"fixture nama {length} byte memuat header selain 0/5")
+    ok_pkg = os.path.join(tmp, f"path_{length}_pkg.tar")
+    make_envelope(ok_inner, ok_pkg)
+    expect_accept(f"path_{length}_bytes", ok_pkg, os.path.join(tmp, f"w_path_{length}"))
+
+# Jalur Python sungguhan: mode auto dengan php tidak tersedia di PATH harus memberi hasil identik
+# dengan VALIDATE_ARCHIVE_SCANNER=python untuk paket sah dan seluruh fixture kebijakan header.
+# Di Linux php biasanya satu direktori dengan utilitas sistem (/usr/bin), jadi dibuat direktori
+# shim berisi symlink ke semua program di PATH kecuali php*. Di Windows direktori php disaring.
+def dir_has_php(d):
+    return any(os.path.isfile(os.path.join(d, n)) for n in ("php", "php.exe", "php.bat"))
+
+
+if sys.platform.startswith("linux"):
+    shim = os.path.join(tmp, "nophp-bin")
+    os.makedirs(shim, exist_ok=True)
+    for d in os.environ.get("PATH", "").split(os.pathsep):
+        if not d or not os.path.isabs(d) or not os.path.isdir(d):
+            continue
+        for entry in (sorted(os.listdir(d)) if os.access(d, os.R_OK | os.X_OK) else []):
+            src = os.path.join(d, entry)
+            dst = os.path.join(shim, entry)
+            if (entry.startswith("php") or os.path.basename(os.path.realpath(src)).startswith("php")
+                    or os.path.lexists(dst) or not (os.path.isfile(src) and os.access(src, os.X_OK))):
+                continue
+            os.symlink(src, dst)
+    nophp_path = shim
+else:
+    nophp_path = os.pathsep.join(d for d in os.environ.get("PATH", "").split(os.pathsep) if d and not dir_has_php(d))
+probe = subprocess.run([bash_bin, "-c", "! command -v php >/dev/null 2>&1 && [ ! -x /usr/local/bin/php ] && command -v tar >/dev/null && command -v awk >/dev/null && { command -v python3 >/dev/null || command -v python >/dev/null; }"],
+                       env=dict(os.environ, PATH=nophp_path))
+if probe.returncode == 0:
+    nophp_cases = [("valid_repo_files", good_pkg, True)] + [(label, pkg, False) for label, pkg in policy_pkgs]
+    for label, pkg, want_ok in nophp_cases:
+        auto = run_validator(pkg, os.path.join(tmp, f"w_nophp_{label}"), "auto", path_env=nophp_path)
+        forced = run_validator(pkg, os.path.join(tmp, f"w_nophp_ref_{label}"), "python")
+        if (auto.returncode == 0) != want_ok or (auto.returncode, auto.stdout, auto.stderr) != (forced.returncode, forced.stdout, forced.stderr):
+            raise AssertionError(f"jalur auto tanpa php berbeda dari pemindai Python untuk {label}: {auto!r} vs {forced!r}")
+    print(f"  ok   mode auto tanpa php di PATH memakai pemindai Python dengan hasil identik untuk {len(nophp_cases)} paket")
+elif os.environ.get("GITHUB_ACTIONS") == "true":
+    raise AssertionError("PATH tanpa php tidak dapat dibentuk di CI (php di /usr/local/bin atau utilitas hilang); jalur Python tanpa php tidak teruji")
+elif os.path.exists("/usr/local/bin/php"):
+    print("  lewati mode auto tanpa php: /usr/local/bin/php selalu dipilih validator; jalur Python diuji lewat VALIDATE_ARCHIVE_SCANNER=python")
+else:
+    print("  info PATH tanpa php tidak dapat dibentuk di lingkungan ini; jalur Python diuji lewat VALIDATE_ARCHIVE_SCANNER=python")
+
+# Pemindai Python berjalan dengan -I: PYTHONPATH/sitecustomize tidak boleh dieksekusi.
+hijack_dir = os.path.join(tmp, "py-hijack")
+os.makedirs(hijack_dir, exist_ok=True)
+marker = os.path.join(tmp, "py-hijack-marker")
+with open(os.path.join(hijack_dir, "sitecustomize.py"), "w") as f:
+    f.write("open(%r, 'w').write('dimuat')\n" % marker)
+hijack_env = dict(os.environ, PYTHONPATH=hijack_dir)
+# Kontrol memilih interpreter dengan cara yang sama seperti validator (stub yang gagal dilewati),
+# tetapi tanpa -I, untuk membuktikan sitecustomize memang dimuat bila isolasi tidak dipakai.
+control = subprocess.run([bash_bin, "-c", 'for c in python3 python; do if command -v "$c" >/dev/null 2>&1 && "$c" -c "import sys" >/dev/null 2>&1; then exit 0; fi; done; exit 1'],
+                         env=hijack_env)
+if control.returncode != 0 or not os.path.exists(marker):
+    raise AssertionError("kontrol sitecustomize tidak dimuat; uji isolasi Python tidak bermakna")
+os.remove(marker)
+res = subprocess.run([bash_bin, validator, os.path.basename(good_pkg), "w_py_hijack"], cwd=tmp,
+                     env=dict(hijack_env, VALIDATE_ARCHIVE_SCANNER="python"), capture_output=True, text=True)
+if res.returncode != 0 or res.stdout.strip() != sha or os.path.exists(marker):
+    raise AssertionError(f"pemindai Python tidak terisolasi dari PYTHONPATH: rc={res.returncode} marker={os.path.exists(marker)} err={res.stderr!r}")
+print("  ok   pemindai Python berjalan terisolasi (-I): sitecustomize dari PYTHONPATH tidak dimuat")
+
+print(f"  ok   seluruh {legacy_neg} kasus negatif & envelope/EOF/izin rusak ditolak ({'+'.join(SCANNERS)}, pesan identik, tanpa envelope tersisa)")
+print(f"  ok   {policy_neg} fixture sparse/PAX/typeflag/metadata header ditolak identik oleh pemindai {'+'.join(SCANNERS)}; nama 99 dan 100 byte diterima")
 PY
 then
     :
@@ -952,7 +1283,7 @@ else
 
     # Path traversal, symlink, dan file .env via release-command.sh -> validate-archive.sh.
     expect_cmd_reject "path traversal" "komponen path .." "$work/bad_pkg_dotdot_prefix.tar"
-    expect_cmd_reject "symlink" "symlink, hardlink, atau tipe berkas khusus" "$work/bad_pkg_symlink.tar"
+    expect_cmd_reject "symlink" "tipe entri tar tidak diizinkan" "$work/bad_pkg_symlink.tar"
     expect_cmd_reject "file .env" "berkas environment" "$work/bad_pkg_env_root.tar"
 
     # Paket sah diterima; verifikasi keluar karena backup-database.php tidak ada di HOME uji (L-6)

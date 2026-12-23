@@ -2,17 +2,23 @@
 
 ## Verifikasi lokal 22 Desember 2026
 
-Basis integrasi `294b5a023110f1ecd26cd00d89825f65efb608cd`. Perubahan hanya di branch lokal. Push, PR, merge dan deploy menunggu persetujuan.
+Basis integrasi `294b5a023110f1ecd26cd00d89825f65efb608cd`. Final QA berjalan pada HEAD `4639e15b885356a6529b8c3239bb861f87424063`. Remediasi R1–R5 (kebijakan header TAR, regression test dan dokumentasi) diuji pada 22 dan 23 Desember di atas HEAD itu sebelum di-commit. Push, PR, merge dan deploy menunggu persetujuan. Semua hasil berasal dari Windows 11 dan Git Bash. Tidak ada hasil di bawah yang membuktikan perilaku Linux atau Ubuntu.
 
-| Status | Lingkup | Hasil |
+| Status | Lingkup | Hasil dan bukti |
 | --- | --- | --- |
-| PASS | PHP Laragon 8.4.12 dan SQLite in-memory | 619 lulus, 7.480 assertion, termasuk `ReleaseRunbookTest` |
-| PASS | Git Bash, `deploy/test-release.sh:75-724` | Rebuild, ekstraksi dan manifest, 102 kasus negatif validator, 24 kasus gerbang CI, 5 pemeriksaan fingerprint |
-| PASS | Salinan scratch dari `deploy/test-release.sh:731-846` | 20 pemeriksaan dengan HOME sementara, tanpa flock, izin POSIX dan symlink |
-| PASS | Validasi statis | 7 skrip Bash, 3 YAML, 1 helper dan 5 blok Python, git diff --check |
-| FAIL | Tidak ada | 0 kegagalan |
-| NOT RUN | 9 tes PHP | 5 memerlukan Chrome, 4 memerlukan MySQL InnoDB |
-| NOT RUN | Ubuntu CI | Bagian 2C dan 3 lengkap di `deploy/test-release.sh:726-884,886-1076`, matriks PHP 8.2 dan 8.4 serta Audit saldo |
+| PASS | Laravel, PHP Laragon 8.4.12, SQLite in-memory, Final QA | Pengulangan: 628 tes, 624 lulus, 4 dilewati, 7.601 assertion. Run pertama: 623 lulus, 1 error timeout Chrome, 4 dilewati, 7.577 assertion. Bukti berada di direktori QA lokal. R1–R5 tidak mengubah kode aplikasi PHP, sehingga suite penuh tidak diulang. |
+| PASS | MySQL 8.4.3 InnoDB, PHP 8.4.12, Final QA | Keempat tes yang dilewati SQLite lulus di MySQL. WalletRace 3 tes dan 37 assertion, TripayRace 1 dan 11, SupplierRace 85 dan 987, WebhookRace 16 dan 145, dengan `--fail-on-skipped`. Hanya 105 tes race ini yang berjalan di MySQL. |
+| PARTIAL PASS | Lima tes Chrome | Kelimanya lulus pada pengulangan. Tes konfirmasi pembelian di `MemberBrowserTest` gagal sekali karena timeout klik lalu lulus 3 dari 3 pengulangan. Penyebab belum didiagnosis sehingga tes ini dianggap flaky. |
+| PASS | `ReleaseRunbookTest` setelah R3 | 1 lulus, 39 assertion. |
+| PASS | `deploy/test-release.sh` Bagian 1, 2 dan 2B setelah R1–R2 final | Dua run terisolasi berturut-turut lulus dengan keluaran identik selain baris waktu, masing-masing sekitar 15 menit di Windows. Bagian 1 15 pemeriksaan. Bagian 2 menjalankan 102 kasus lama dan 42 fixture kebijakan header pada pemindai PHP dan Python dengan exit code dan pesan identik, tanpa envelope tersisa, ditambah nama 99 dan 100 byte yang diterima, mode auto tanpa php di PATH untuk 43 paket, dan isolasi `-I` pemindai Python. Bagian 2B 24 kasus gerbang CI dan 5 pemeriksaan fingerprint. |
+| PARTIAL PASS | Pengulangan `deploy/test-release.sh` | Pada putaran pertama R1–R2, satu run gagal sekali di jalur Python kasus `storage_gitignore_dir` karena `envelope/SHA256SUMS` hilang di antara dua pemeriksaan berkas. Saat itu validator lain juga berjalan bersamaan. Dua run terisolasi berikutnya lulus, dan 80 percobaan terarah kasus yang sama tidak mereproduksinya; keluaran percobaan itu tidak disimpan. Penyebabnya belum terbukti, dan kegagalan serupa di CI akan menggagalkan job. Pada putaran kedua, dua run gagal karena uji kontrol isolasi Python memilih stub `python3` Windows; setelah kontrol diperbaiki, dua run final lulus. |
+| PARTIAL PASS | Determinisme | Dua build `deploy/build-release.sh` atas `public/build` yang sama menghasilkan arsip dan paket identik byte demi byte. Determinisme Vite sendiri belum dibuktikan karena aset hanya dibangun sekali. |
+| PASS | Python 3.9.25 | Lima heredoc dan satu helper `deploy/check-ci-runs.py` dikompilasi oleh interpreter 3.9.25. Pemindai Python validator dijalankan pada 3.9.25 terhadap arsip nyata, paket sah, serta fixture field size tidak kanonik, sparse, PAX dan desinkronisasi size. Final QA mencatat 24 kasus gerbang CI pada 3.9 tanpa menyimpan harness. |
+| PASS | Validasi statis | `bash -n` pada 7 skrip deploy dan `git diff --check`. |
+| PARTIAL PASS | C-1 dan C-2 | Potongan `deploy/authorize-deploy.sh` dijalankan di HOME sintetis Windows untuk dua rotasi dan injeksi kegagalan `mktemp`. Harness tidak disimpan. Skrip utuh belum dijalankan di Linux. |
+| NOT RUN | Bagian 2C dan 3 `deploy/test-release.sh` | Dilewati di Windows. flock, izin POSIX, symlink, pewarisan deskriptor dan integrasi penerima rilis belum dieksekusi. |
+| NOT RUN | PHP 8.2 | Tidak ada run lokal dengan PHP 8.2. |
+| NOT RUN | Ubuntu CI | Tes SakuStok PHP 8.2 dan 8.4 serta Audit saldo MySQL 8.4 belum memiliki run GitHub Actions. Durasi `deploy/test-release.sh` di Linux belum diukur terhadap batas job 12 menit. |
 
 ## Catatan review 21 Desember 2026
 
@@ -50,13 +56,13 @@ Implementasi P0-2 Deployment Hardening secara nyata menutup **dua temuan kritis*
 ### Medium
 
 #### M-1. Integrasi `release-command.sh` end-to-end belum terverifikasi di Linux
-- Lokasi perbaikan saat ini di `deploy/test-release.sh:886-1076`.
+- Lokasi perbaikan saat ini di `deploy/test-release.sh:1217-1407`.
 - **Bukti teknis:** Di Windows lokal, `deploy/test-release.sh` melewati Bagian 3 (`Msys`) karena keterbatasan `install -m` dan `flock` POSIX. Pemeriksaan WSL lokal menunjukkan WSL tidak terpasang (`wsl -l -v` exit `1`).
 - **Dampak:** Jalur produksi kritis (penolakan argumen CLI, `flock -w 30`, `install -m 600` + `mv`, paket sah, rerun identik, serta pesan konflik `old_sum`/`new_sum`) belum pernah dieksekusi oleh skrip baru ini di Linux.
 - **Rekomendasi perbaikan:** Jadikan kelulusan penuh Bagian 3 `deploy/test-release.sh` pada GitHub Actions Linux (`Tes SakuStok` PHP 8.2 & 8.4) sebagai **syarat wajib sebelum merge**.
 
 #### M-2. `validate-archive.sh` mengizinkan bit izin `setuid`/`setgid`/`sticky` dan *world-writable* (`0777`)
-- Lokasi perbaikan saat ini di `deploy/validate-archive.sh:221-226,272-280`.
+- Lokasi perbaikan saat ini di `deploy/validate-archive.sh:42-304,336-342,391-399`.
 - **Bukti teknis:** Regex `^[-d][rwxstST-]{9}$` menerima bit `s`, `S`, `t`, `T` serta `o+w`. Pengujian *red-team* langsung mengonfirmasi:
   - `setuid_file` (`04755`) → `ACCEPT`
   - `setgid_file` (`02755`) → `ACCEPT`
@@ -65,7 +71,8 @@ Implementasi P0-2 Deployment Hardening secara nyata menutup **dua temuan kritis*
 - **Rekomendasi perbaikan:** Perketat regex tipe/izin pada `paths_verbose.txt` dan `env_verbose.txt` menjadi `^[-d][rwx-]{2}[rwx-][r-x-]{2}[r-x-]{2}` (tolak `s`, `S`, `t`, `T`, dan `w` untuk group/other — sesuaikan jika perlu izin `g+w` tertentu; dengan output `build-release.sh` `u=rwX,go=rX` hanya `rwx` owner dan `r-x` group/other yang muncul).
 
 #### M-3. `validate-archive.sh` tidak memeriksa data tersembunyi setelah blok EOF nol
-- Lokasi perbaikan saat ini di `deploy/validate-archive.sh:30-190,207-208,257-259`.
+- Catatan 22 Desember 2026: perbaikan awal masih dapat dilewati dengan header PAX `size` yang membuat GNU tar dan pemindai membaca batas entri berbeda. R1 menolak header PAX dan sparse. Review lanjutan menemukan bahwa field size berawalan NUL dan gname berspasi masih dapat membuat pemindai dan GNU tar membaca batas entri berbeda. R1 kini mewajibkan field header kanonik dan uname/gname kosong, sehingga keduanya membaca header ustar yang sama.
+- Lokasi perbaikan saat ini di `deploy/validate-archive.sh:42-304,321-334,376-389`.
 - **Bukti teknis:** Pengujian *red-team* mengonfirmasi:
   - `hidden_after_eof_zero_blocks` (arsip `.env` ditempel setelah blok EOF nol) → `ACCEPT`
   - `trailing_garbage_after_eof` (1.024 byte sampah setelah EOF) → `ACCEPT`
@@ -74,7 +81,7 @@ Implementasi P0-2 Deployment Hardening secara nyata menutup **dua temuan kritis*
 - **Rekomendasi perbaikan:** Tambahkan pemeriksaan struktur blok 512-byte (seperti yang sudah dilakukan di `deploy/test-release.sh`) di dalam `validate-archive.sh` untuk menolak data non-nol setelah blok EOF nol pertama.
 
 #### M-4. Pola `.env` di `validate-archive.sh` meloloskan nama seperti `config/prod.env.backup`
-- Lokasi perbaikan saat ini di `deploy/validate-archive.sh:315-330`.
+- Lokasi perbaikan saat ini di `deploy/validate-archive.sh:434-449`.
 - **Bukti teknis:** Aturan `if (lbase ~ /^\.env/ || lbase ~ /\.env$/)` menolak `.env.bak` dan `prod.env`, tetapi **meloloskan** pola di mana `.env.` berada di tengah nama file. Pengujian *red-team* mengonfirmasi:
   - `config_dot_env_backup` (`config/prod.env.backup`) → `ACCEPT`
 - **Dampak:** Berkas cadangan environment dengan pola `<nama>.env.<suffix>` (mis. `prod.env.backup`, `staging.env.old`, `app.env.save`) dapat lolos validator.
@@ -97,7 +104,7 @@ Implementasi P0-2 Deployment Hardening secara nyata menutup **dua temuan kritis*
 ### Low
 
 #### L-1. Beberapa file cadangan/sensitif sekunder tidak diblokir di `validate-archive.sh`
-- Lokasi perbaikan saat ini di `deploy/validate-archive.sh:332-346`.
+- Lokasi perbaikan saat ini di `deploy/validate-archive.sh:451-465`.
 - **Bukti teknis:** Pengujian *red-team* mengonfirmasi lolosnya:
   - `database/database.sqlite-wal` & `database/database.sqlite-shm` → `ACCEPT`
   - `authorized_keys` → `ACCEPT`
@@ -108,7 +115,7 @@ Implementasi P0-2 Deployment Hardening secara nyata menutup **dua temuan kritis*
 - **Rekomendasi perbaikan:** Tambahkan ekstensi `-wal`/`-shm` (`.sqlite-wal`, `.sqlite-shm`, `.sqlite3-wal`, `.sqlite3-shm`), `authorized_keys`, serta tolak `.php` di dalam `public/build/`.
 
 #### L-2. `inner_dot_slash` (`app/./index.php`) dan nama file berawalan `-` (`-rf`) lolos validasi
-- Lokasi perbaikan saat ini di `deploy/validate-archive.sh:291-300`.
+- Lokasi perbaikan saat ini di `deploy/validate-archive.sh:410-419`.
 - **Bukti teknis:** `raw ~ /^\.\// || raw == "."` hanya menolak `./` di awal, sehingga pengujian *red-team* menunjukkan `app/./index.php` → `ACCEPT` dan `-rf` → `ACCEPT`.
 - **Dampak:** Rendah (`tar -xf` tidak mengekspansi `-rf` sebagai flag), tetapi path tidak kanonis berpotensi membingungkan pemeriksaan prefix berbasis string.
 - **Rekomendasi perbaikan:** Tambahkan `if (("/" raw) ~ /\/\.\// || raw ~ /\/\.$/) reject(...)` untuk menolak segmen `.` di mana pun.
@@ -132,7 +139,7 @@ Implementasi P0-2 Deployment Hardening secara nyata menutup **dua temuan kritis*
 - **Rekomendasi perbaikan:** Tambahkan `&& [ ! -L "$file" ]` agar konsisten dengan `release-command.sh:19`.
 
 #### L-6. Pengujian `paket sah` dan `rerun identik` di `deploy/test-release.sh` menelan exit code dengan `|| true`
-- Lokasi perbaikan saat ini di `deploy/test-release.sh:958-986`.
+- Lokasi perbaikan saat ini di `deploy/test-release.sh:1289-1317`.
 - **Bukti teknis:** `base64 < "$work/first/release.tar" | ... bash "$command_script" > "$work/good.log" 2>&1 || true` mengabaikan exit code dan hanya memeriksa ketiadaan string `GAGAL`/`Ditolak`.
 - **Dampak:** Bila ada kegagalan tak terduga sebelum/sesudah `Paket rilis terverifikasi` dengan pesan berbeda (mis. error `flock` atau `mv`), tes berpotensi tetap hijau sebagian jika pesan cetak verifikasi sudah muncul.
 - **Rekomendasi perbaikan:** Pada uji `good.log` dan `rerun.log`, pastikan juga baris error yang diharapkan memang terkait ketiadaan `backup-database.php` (bukan error lock/IO).
