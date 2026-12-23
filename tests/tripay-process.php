@@ -1,8 +1,10 @@
 <?php
 
 use App\Models\Deposit;
+use App\Models\User;
 use App\Services\Deposits\DepositService;
 use App\Services\Deposits\TripayDetail;
+use App\Services\H2hException;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -18,14 +20,25 @@ $app->make(Kernel::class)->bootstrap();
 $race->verify();
 Http::preventStrayRequests();
 config($settings);
-$row = Deposit::findOrFail($id);
-// Induk tes berjalan di dalam transaksi yang belum commit, sehingga saklar aktivasi deposit
-// belum terlihat dari proses anak. Tagihan live yang sudah terikat bukti invoice menunjukkan
-// induk memang membuka deposit, jadi proses anak memakai keadaan yang sama.
-if (DB::table('settings')->where('key', 'deposits_activation')->value('value') === 'on'
-    || ($row->environment === 'live' && $row->invoice_mac !== null)) {
-    config(['h2h.deposit_test_activation' => true]);
+if ($paid === 'create') {
+    $member = User::findOrFail($id);
+    $connection = DB::selectOne('select connection_id() as id')->id;
+    DB::connection()->beforeExecuting(function ($sql) use ($connection) {
+        if (str_contains($sql, 'users') && str_contains($sql, 'for update')) {
+            echo $connection."\n";
+            flush();
+        }
+    });
+    Http::fake(['*' => Http::response([], 503)]);
+    try {
+        app(DepositService::class)->create($member, ['method' => 'QRIS', 'amount' => 50000]);
+        throw new RuntimeException('Tagihan baru tetap dibuat.');
+    } catch (H2hException $e) {
+        echo Http::recorded()->isEmpty() ? $e->reason : 'gateway-called';
+    }
+    exit;
 }
+$row = Deposit::findOrFail($id);
 Http::fake(function () use ($row, $paid) {
     echo json_encode([DB::selectOne('select connection_id() as id')->id, $row->status])."\n";
     flush();

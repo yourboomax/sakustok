@@ -6,7 +6,7 @@ Deposit punya saklar sendiri, tidak lagi menempel pada kesiapan pembelian produk
 
 Saklar diubah admin di `GET /admin/deposit/aktivasi` (`POST /admin/deposit/aktivasi`) dengan kata sandi admin saat ini dan alasan 5–200 karakter. Rute berada di grup `can:admin`, jadi member biasa tidak bisa membukanya dan kontrolnya tidak pernah tampil di panel member. Menyalakan saklar ditolak (`503`) bila mode atau kredensial pembayaran belum siap. Setiap perubahan dicatat di `audit_logs` sebagai `deposit.activated` atau `deposit.deactivated` beserta nilai sebelum/sesudah dan alasan, tanpa rahasia.
 
-Mematikan saklar hanya menutup pembuatan tagihan baru. Callback untuk tagihan yang sudah terbit tetap diproses dan diselesaikan seperti biasa.
+Mematikan saklar atau seluruh metode menutup reservasi baru. Permintaan yang sudah menyimpan tagihan dapat selesai di gateway setelah jeda. Cocokkan tagihan tersebut di riwayat dan jangan mengulangi pembuatan. Pertahankan konfigurasi pembayaran, callback dan scheduler. Untuk basis data live yang sesuai, rekonsiliasi TriPay yang sudah diaktifkan tetap memeriksa tagihan lama tanpa bergantung pada saklar atau daftar metode. Pembayaran terlambat dan refund dari gateway perlu ditinjau.
 
 ## Kuota tagihan aktif
 

@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Services\Deposits\DepositMethods;
+use App\Support\DepositActivation;
 use Illuminate\Support\Facades\DB;
 
 class TradingMode
@@ -32,7 +33,7 @@ class TradingMode
         return self::depositProcessingEnabled() && DepositMethods::active() !== [];
     }
 
-    /** Rekonsiliasi tagihan lama tetap berjalan saat semua metode baru dinonaktifkan. */
+    /** Gerbang penerbitan tagihan, tidak berlaku untuk penyelesaian tagihan lama. */
     public static function depositProcessingEnabled(): bool
     {
         return self::depositGatewayReady() && self::depositActivated();
@@ -53,15 +54,10 @@ class TradingMode
             && filled(config('h2h.tripay.merchant')) && filled(config('h2h.tripay.key')) && filled(config('h2h.tripay.private_key'));
     }
 
-    /**
-     * Saklar aktivasi deposit dari admin; bawaan mati bila belum pernah diatur.
-     * Kunci `deposit_test_activation` hanya dipakai skrip uji proses anak agar keadaan
-     * induk yang belum commit bisa ditiru; tidak diisi dari lingkungan produksi.
-     */
-    public static function depositActivated(): bool
+    public static function depositActivated(bool $lock = false): bool
     {
-        return (app()->runningUnitTests() && config('h2h.deposit_test_activation') === true)
-            || DB::table('settings')->where('key', \App\Support\DepositActivation::SETTING)->value('value') === \App\Support\DepositActivation::ON;
+        return DB::table('settings')->where('key', DepositActivation::SETTING)
+            ->when($lock, fn ($query) => $query->sharedLock())->value('value') === DepositActivation::ON;
     }
 
     public static function guard(): string
