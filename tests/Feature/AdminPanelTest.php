@@ -45,6 +45,53 @@ class AdminPanelTest extends TestCase
         return app(TransactionService::class)->create($this->member, ['sku' => 'FF70', 'ref_id' => 'ADMIN-1', 'destination' => '0012345']);
     }
 
+    public function test_reporting_never_loses_an_order_finalized_between_aggregate_reads(): void
+    {
+        $this->freezeTime();
+        $order = $this->order();
+        $day = now('Asia/Jakarta')->toDateString();
+        $changed = false;
+        DB::listen(function ($event) use (&$changed, $order) {
+            if (! $changed && str_contains($event->sql, 'transactions') && str_contains($event->sql, 'finalized_at')) {
+                $changed = true;
+                // Simulasikan penyelesaian tepat sesudah pembacaan nominal sukses.
+                $order->update(['status' => 'success', 'finalized_at' => now()]);
+            }
+        });
+        $service = app(AdminReconciliationService::class);
+        $service->record($day, $this->admin, 9000);
+        $this->assertTrue($changed);
+        $this->assertDatabaseHas('reconciliations', [
+            'day' => $day, 'unresolved' => 1, 'expected' => 0, 'reported' => 9000,
+        ]);
+        $service->record($day);
+        $this->assertDatabaseHas('reconciliations', [
+            'day' => $day, 'unresolved' => 0, 'expected' => 9000, 'reported' => 9000,
+        ]);
+        $this->assertSame(1, DB::table('audit_logs')->where('action', 'reconciliation.reported')->count());
+    }
+
+    public function test_daily_report_uses_wib_boundaries_and_excludes_sandbox_and_other_environments(): void
+    {
+        $order = $this->order();
+        $start = now('Asia/Jakarta')->startOfDay();
+        $day = $start->toDateString();
+        foreach ([
+            [-1, 'production', 'mock'], [0, 'production', 'mock'], [86399, 'production', 'mock'],
+            [86400, 'production', 'mock'], [0, 'sandbox', 'sandbox'], [0, 'production', 'testing'],
+        ] as $i => [$offset, $mode, $environment]) {
+            $order->replicate()->fill([
+                'ref_id' => 'R-'.$i, 'trx_id' => 'T-'.$i, 'status' => 'success', 'mode' => $mode,
+                'environment' => $environment, 'finalized_at' => $start->copy()->utc()->addSeconds($offset),
+            ])->save();
+        }
+        $order->update(['created_at' => $start->copy()->utc()->subSecond()]);
+        app(AdminReconciliationService::class)->record($day);
+        $this->assertDatabaseHas('reconciliations', [
+            'day' => $day, 'unresolved' => 0, 'expected' => 18000, 'reported' => null,
+        ]);
+    }
+
     public function test_all_screens_are_restricted_and_render_including_attempt_details(): void
     {
         $order = $this->order();

@@ -25,24 +25,37 @@ class AdminReconciliationService
         $start = Carbon::parse($day, 'Asia/Jakarta')->startOfDay()->utc();
         $end = $start->copy()->addDay();
         $orders = Transaction::where('environment', TradingMode::guard())->where('mode', 'production');
-        $expected = (int) (clone $orders)->where('status', 'success')->where('finalized_at', '>=', $start)
-            ->where('finalized_at', '<', $end)->sum('cost');
-        $values = [
-            'expected' => $expected, 'wallet_mismatches' => $this->discrepancies()->count(),
-            'unresolved' => $orders->where('status', 'pending')->where('created_at', '>=', $start)->where('created_at', '<', $end)->count(),
-        ];
-        DB::transaction(function () use ($actor, $reported, $day, $values) {
+        DB::transaction(function () use ($actor, $reported, $day, $start, $end, $orders) {
+            if ($actor) {
+                $actor = ActiveAccount::lock($actor->id);
+                abort_unless($actor->isAdmin(), 403);
+            }
             $query = DB::table('reconciliations')->where('day', $day);
             $before = $query->lockForUpdate()->first();
+            // Satu pernyataan memberi snapshot yang sama juga pada READ COMMITTED.
+            $snapshot = DB::query()
+                ->selectSub((clone $orders)->where('status', 'success')->where('finalized_at', '>=', $start)
+                    ->where('finalized_at', '<', $end)->selectRaw('COALESCE(SUM(cost), 0)'), 'expected')
+                ->selectSub((clone $orders)->where('status', 'pending')->where('created_at', '>=', $start)
+                    ->where('created_at', '<', $end)->selectRaw('COUNT(*)'), 'unresolved')
+                ->selectSub($this->discrepancies()->select(DB::raw('COUNT(*)')), 'wallet_mismatches')
+                ->first();
+            $values = [];
+            foreach ((array) $snapshot as $field => $value) {
+                $integer = filter_var($value, FILTER_VALIDATE_INT);
+                if ($integer === false || $integer < 0) {
+                    throw new H2hException('99', 'Nilai laporan tidak dapat diverifikasi. Periksa data sumber.', 503);
+                }
+                $values[$field] = $integer;
+            }
+            // Scheduler hanya menulis hasil perhitungan. Nominal pemasok milik pengelola.
             if ($actor) {
                 $values['reported'] = $reported;
-            } elseif (! is_null($before?->reported)) {
-                $values['reported'] = $before->reported;
             }
             DB::table('reconciliations')->upsert([['day' => $day, ...$values, 'updated_at' => now(), 'created_at' => now()]], ['day'], [...array_keys($values), 'updated_at']);
             if ($actor) {
                 AdminAudit::record($actor, 'reconciliation.reported', 'reconciliation', $query->value('id'), (array) $before, ['day' => $day, ...$values]);
             }
-        });
+        }, 3);
     }
 }
