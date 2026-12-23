@@ -5,6 +5,7 @@ namespace App\Services\Deposits;
 use App\Models\User;
 use App\Services\ActiveAccount;
 use App\Services\AdminAudit;
+use App\Support\DepositActivation;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
@@ -48,6 +49,8 @@ final class DepositMethods
         DB::transaction(function () use ($actor, $codes, $methods) {
             $actor = ActiveAccount::lock($actor->id);
             abort_unless($actor->isAdmin(), 403);
+            // Lindungi juga penyimpanan pertama, saat belum ada baris metode untuk dikunci.
+            DB::table('settings')->where('key', DepositActivation::SETTING)->lockForUpdate()->first();
             $defaults = $rows = [];
             foreach ($codes as $code) {
                 $defaults[] = ['key' => self::PREFIX.$code, 'value' => 'on'];

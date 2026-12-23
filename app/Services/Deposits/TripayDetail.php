@@ -5,6 +5,7 @@ namespace App\Services\Deposits;
 use App\Models\Deposit;
 use App\Services\TradingMode;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 
 class TripayDetail
@@ -14,13 +15,13 @@ class TripayDetail
     public function enabled(): bool
     {
         if (config('h2h.tripay.reconcile') !== true || config('h2h.driver') !== 'digiflazz'
-            || ! TradingMode::depositProcessingEnabled()) {
+            || TradingMode::current() !== 'live') {
             return false;
         }
 
-        // Tagihan live hanya dibaca bila database memang dibuka dalam mode live.
+        // Jeda hanya menutup penerbitan. Jangan inisialisasi mode DB dari pemeriksaan detail.
         return $this->tripay->configured()
-            && TradingMode::guard() === 'live';
+            && DB::table('settings')->where('key', 'trading_mode')->value('value') === 'live';
     }
 
     /** Return normalized callback evidence or a safe diagnostic code. */

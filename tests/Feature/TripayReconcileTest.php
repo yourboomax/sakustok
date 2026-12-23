@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Deposit;
 use App\Models\User;
+use App\Services\Deposits\DepositActivationService;
 use App\Services\Deposits\DepositMethods;
 use App\Services\TradingMode;
 use App\Services\WalletService;
@@ -84,6 +85,21 @@ class TripayReconcileTest extends TestCase
         $this->artisan('tripay:reconcile')->assertSuccessful();
         $this->sendCallback();
         $this->outcome('paid');
+        Http::assertSentCount(1);
+    }
+
+    public function test_pausing_new_invoices_keeps_old_payments_and_refund_review(): void
+    {
+        app(DepositActivationService::class)->set(User::factory()->create(['role' => 'admin']), false, 'Jeda deposit');
+        $this->assertFalse(TradingMode::depositsEnabled());
+        Http::fake(['*' => Http::response(['success' => true, 'data' => $this->detail])]);
+        $this->artisan('tripay:reconcile')->assertSuccessful();
+        $this->outcome('paid');
+        $this->sendCallback();
+        $this->outcome('paid');
+        $this->sendCallback(status: 'REFUND');
+        $this->outcome('paid', true);
+        $this->artisan('tripay:reconcile --review')->assertSuccessful();
         Http::assertSentCount(1);
     }
 
@@ -366,6 +382,7 @@ class TripayReconcileTest extends TestCase
 
     public function test_expired_then_late_payment(): void
     {
+        app(DepositActivationService::class)->set(User::factory()->create(['role' => 'admin']), false, 'Jeda terjadwal');
         $this->travel(61)->minutes();
         Http::fake(['*' => Http::response(['success' => true, 'data' => $this->detail])]);
         $this->artisan('tripay:reconcile')->assertSuccessful();

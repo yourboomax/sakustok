@@ -47,6 +47,11 @@ class DepositService
         // untuk ditinjau, bukan mengembalikan kuota, karena tagihan di gateway mungkin sudah ada.
         $deposit = DB::transaction(function () use ($user, $input, $environment, $testPayment) {
             $this->reserveQuota($user);
+            // Urutan kunci selalu akun, saklar, lalu metode. Pelepasan kunci
+            // setelah reservasi memberi batas yang jelas untuk tagihan lama.
+            if (! TradingMode::depositActivated(lock: true)) {
+                throw new H2hException('99', 'Deposit belum tersedia.', 503);
+            }
             // Admin bisa menonaktifkan metode setelah formulir member divalidasi.
             if (! is_string($input['method'] ?? null) || ! isset(DepositMethods::active(lock: true)[$input['method']])) {
                 throw new H2hException('23', 'Pilih metode pembayaran yang tersedia.');
