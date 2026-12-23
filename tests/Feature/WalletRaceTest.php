@@ -93,6 +93,56 @@ class WalletRaceTest extends RaceTestCase
         $this->assertSame(20000, $wallet->amount($member->id));
     }
 
+    public function test_order_reserves_only_the_current_offer_after_a_concurrent_admin_change(): void
+    {
+        if (DB::getDriverName() !== 'mysql') {
+            $this->markTestSkipped('Memerlukan MySQL InnoDB.');
+        }
+        $this->seed();
+        $user = User::factory()->create();
+        $wallet = app(WalletService::class);
+        $wallet->creditDeposit($user->id, 1, 20000);
+        $product = Product::where('sku', 'ML86')->sole();
+        $input = ['ref_id' => 'QUOTE-1', 'sku' => 'ML86', 'destination' => '0012345', 'zone' => '1001', 'max_price' => 19500];
+        foreach ([
+            ['panel', '22', fn () => $product->price()->update(['price' => 19600])],
+            ['panel', '22', fn () => $product->price()->update(['price' => 19400, 'min_margin' => 400])],
+            ['api', '22', fn () => $product->price()->update(['price' => 19600])],
+            ['panel', '22', fn () => $product->update(['status' => 'disturbed'])],
+            ['api', '22', fn () => $product->update(['status' => 'inactive'])],
+            ['panel', '22', fn () => $product->sellers()->update(['is_blocked' => true])],
+            ['api', '22', fn () => $product->sellers()->update(['cost' => 19001])],
+            ['panel', '22', fn () => $product->price()->update(['min_margin' => 501])],
+            ['api', '23', fn () => $product->update(['needs_zone' => false])],
+            ['panel', '21', fn () => $product->delete()],
+            ['api', '13', fn () => $user->forceFill(['email_verified_at' => null])->save()],
+        ] as [$channel, $expected, $change]) {
+            $this->raceWallet($user->id, compact('channel', 'input'), 20000, $expected, $change);
+            $this->assertDatabaseCount('transactions', 0);
+            $this->assertDatabaseCount('balance_mutations', 1);
+            $this->assertSame(20000, $wallet->amount($user->id));
+            if ($product->trashed()) {
+                $product->restore();
+            }
+            $product->update(['status' => 'active', 'needs_zone' => true]);
+            $product->price()->update(['price' => 19500, 'min_margin' => 500]);
+            $product->sellers()->update(['cost' => 19000, 'is_blocked' => false]);
+        }
+
+        $user->forceFill(['email_verified_at' => now()])->save();
+        $channel = 'api';
+        $this->raceWallet($user->id, compact('channel', 'input'), 20000, 'price:19400', function () use ($product) {
+            $product->price()->update(['price' => 19400]);
+            $product->sellers()->update(['cost' => 18900]);
+        });
+        $product->update(['status' => 'disturbed']);
+        $retry = app(TransactionService::class)->create($user, $input, 'production', 'panel');
+        $this->assertSame(Transaction::sole()->id, $retry->id);
+        $this->assertSame(19400, $retry->price);
+        $this->assertSame(18900, $retry->max_cost);
+        $this->assertSame([20000, -19400], BalanceMutation::orderBy('id')->pluck('amount')->all());
+    }
+
     private function raceWallet(int $user, string|int|array $operation, int $snapshot, string $expected, callable $first): void
     {
         $child = new Process([PHP_BINARY, base_path('tests/wallet-process.php')], base_path(), ['APP_ENV' => 'testing']);
