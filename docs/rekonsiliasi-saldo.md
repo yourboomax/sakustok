@@ -12,6 +12,17 @@ Scheduler menghitung ulang tanpa mengisi atau mengganti nominal laporan pemasok.
 
 ## Sebelum mengaktifkan penulisan
 
+Jalankan `php artisan h2h:check-ledger` pada salinan konsisten yang terisolasi sebelum dan sesudah latihan pemulihan. Perintah ini membaca seluruh jurnal dalam satu pernyataan dengan fungsi jendela dan dapat membebani basis data besar. Tidak ada panggilan penyedia, perubahan data atau isi transaksi dalam keluaran. Kode keluar 0 berarti pemeriksaan lokal tidak menemukan selisih, 1 berarti ada selisih dan 2 berarti pemeriksaan tidak tuntas. Tunda bila hasil tidak lengkap.
+
+| Hasil | Yang dihitung |
+| --- | --- |
+| `saldo_berjalan` | Baris dengan saldo sesudah mutasi berbeda dari total bertanda menurut urutan ID, kosong atau negatif |
+| `saldo_cache` | Akun dengan saldo tersimpan berbeda dari total jurnal |
+| `referensi` | Kelompok jenis dan referensi tanpa pasangan tunggal yang cocok pada akun dan rupiah. Satu kredit pokok per deposit paid, satu debit harga jual per order produksi, satu refund penuh per order produksi gagal. Order sandbox tidak boleh memiliki mutasi. |
+| `koreksi` | Koreksi tanpa audit yang sesuai atau audit koreksi tanpa mutasi, nominal dan alasan yang cocok |
+
+Satu penyebab bisa memicu beberapa indikator. Jangan jumlahkan sebagai jumlah insiden. Hasil nol tidak membuktikan kecocokan rekening eksternal, keberhasilan callback, kelengkapan cadangan atau ketersediaan layanan. Cocokkan dengan bukti pembayaran serta pemasok secara terpisah.
+
 Gunakan salinan konsisten yang terlindungi. Pastikan skema sesuai migrasi, termasuk kolom wajib dan indeks unik referensi mutasi. Tunda rilis bila skema impor berbeda. Jalankan kedua kueri baca berikut. Hasil yang diharapkan kosong.
 
 ```sql
