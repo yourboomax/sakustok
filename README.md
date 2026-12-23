@@ -2,7 +2,7 @@
 
 Panel reseller dan API H2H produk digital. Laravel 12, PHP 8.2, Blade, Tailwind, Alpine. **Versi pengembangan, bukan rilis transaksi nyata.**
 
-Panduan operator tersedia di [runbook rilis dan pemulihan](docs/runbook-rilis.md).
+Panduan operator tersedia di [runbook rilis dan pemulihan](docs/runbook-rilis.md) dan [verifikasi instalasi, latihan pemulihan, serta jeda layanan](docs/verifikasi-instalasi.md).
 
 ## Menjalankan lokal
 

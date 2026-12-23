@@ -10,6 +10,8 @@ FAQ di beranda, halaman `/faq`, data terstruktur FAQ dan `/status` memakai ringk
 
 ## Sebelum pembukaan
 
+Mulai dari [verifikasi instalasi dan pemulihan](verifikasi-instalasi.md). Simpan bukti rilis dan hasil pemeriksaan jurnal secara terpisah dari keputusan pembukaan layanan.
+
 1. Di lingkungan uji terisolasi, jalankan `php artisan test` dan `npm run build`. Periksa FAQ, halaman beli, isi saldo, dan monitoring pada layar kecil dan besar. Gunakan data sintetis dan pemasok tiruan. Jangan membuat transaksi nyata untuk menghijaukan indikator.
 2. Konfirmasi mode aplikasi dan basis data yang sesuai. Jangan mengganti penanda mode pada basis data lama. Pembelian memerlukan konfigurasi produksi dan callback Digiflazz. Penerbitan tagihan baru terpisah dari kredensial pembelian. Periksa mode live, konfigurasi produksi TriPay tanpa spasi, saklar dan metode aktif. Verifikasi kedua callback di server privat. Jangan menaruh nilai kunci di tiket atau tangkapan layar.
 3. Pastikan worker dan scheduler memakai cache bersama dengan awalan khusus lingkungan. Muat ulang worker setelah rilis. Periksa cron, waktu server, tugas pemeriksaan status dan kedaluwarsa serta pemindaian mutasi (maksimal 10 menit). Verifikasi pekerjaan selesai di antrean transactions dan poller dalam 30 menit, pekerjaan database tertahan lebih dari 10 menit serta kegagalan 24 jam terakhir. Deposit diproses langsung melalui callback dan tidak bergantung pada worker pesanan.
