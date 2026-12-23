@@ -4,6 +4,12 @@ Migrasi awal `2026_12_18_000003` mewajibkan `balance_after` berupa BIGINT tanpa 
 
 Setiap perubahan membandingkan saldo sebelum mutasi dengan `balance_after` terbaru, atau nol untuk akun tanpa jurnal. Jika berbeda, transaksi basis data dibatalkan, termasuk kredit deposit, koreksi admin atau finalisasi gagal yang membutuhkan refund. Debit dengan dana kurang tetap ditolak. Akun tanpa riwayat dan saldo nol dapat menerima kredit pertama. Pembacaan saldo saja tidak memastikan jurnal benar.
 
+## Membaca laporan harian
+
+Nominal pemasok yang diharapkan adalah jumlah modal pesanan produksi yang sukses berdasarkan waktu finalisasi pada hari WIB terkait. Jumlah tertunda mengikuti waktu pembuatan pesanan pada hari tersebut. Batas awal termasuk pukul 00.00 WIB dan batas akhir tidak mencakup pukul 00.00 hari berikutnya. Hasil perhitungan, jumlah tertunda dan jumlah selisih saldo memakai satu snapshot kueri. Selisih saldo membandingkan semua saldo saat pemeriksaan dengan jumlah mutasi masing-masing akun, tanpa filter tanggal.
+
+Scheduler menghitung ulang tanpa mengisi atau mengganti nominal laporan pemasok. Pengelola mencocokkan debit bersih eksternal dan mencatat nominal dengan audit. Bila ada penyelesaian setelah snapshot, periksa kembali hari pembuatan dan hari finalisasi. Status tertunda lama dan riwayat saldo berjalan tetap perlu diperiksa terpisah.
+
 ## Sebelum mengaktifkan penulisan
 
 Gunakan salinan konsisten yang terlindungi. Pastikan skema sesuai migrasi, termasuk kolom wajib dan indeks unik referensi mutasi. Tunda rilis bila skema impor berbeda. Jalankan kedua kueri baca berikut. Hasil yang diharapkan kosong.
