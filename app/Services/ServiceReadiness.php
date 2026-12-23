@@ -53,22 +53,51 @@ class ServiceReadiness
         return $this->check($name, $fresh ?: null, ($fresh ? 'Terakhir ' : 'Usang atau waktu tidak valid · ').$label, $action);
     }
 
+    public static function recordWorker(?string $connection, ?string $queue): void
+    {
+        if ($connection && $connection === config('queue.default')
+            && in_array(config("queue.connections.$connection.driver"), ['database', 'redis', 'beanstalkd', 'sqs'], true)
+            && in_array($queue, ['transactions', 'poller'], true)) {
+            cache()->put('operations.handler.'.$queue, now()->timestamp, 86400);
+        }
+    }
+
+    private function heartbeat(string $name, string $key, int $minutes, string $action): array
+    {
+        $timestamp = cache('operations.'.$key);
+
+        return $this->recent($name, is_int($timestamp) && $timestamp > 0 && $timestamp <= now()->timestamp ? $timestamp : null,
+            $minutes, $action);
+    }
+
     private function queue(string $queue): array
     {
         $name = 'Antrean '.$queue;
         $action = 'Periksa worker dan log kegagalan sebelum mencoba ulang.';
-        if (in_array(config('queue.default'), ['sync', 'null'], true)) {
+        $connection = config('queue.default');
+        $driver = config("queue.connections.$connection.driver");
+        if (! in_array($driver, ['database', 'redis', 'beanstalkd', 'sqs'], true)) {
             return $this->check($name, false, 'Worker asinkron tidak digunakan.', $action);
+        }
+        if ($driver === 'database') {
+            $database = config("queue.connections.$connection.connection") ?: DB::getDefaultConnection();
+            if ($database !== DB::getDefaultConnection() || config("queue.connections.$connection.table") !== 'jobs') {
+                return $this->check($name, null, 'Sumber antrean berbeda dari tabel yang dipantau.', $action);
+            }
+            if (DB::table('jobs')->where('queue', $queue)
+                ->where('available_at', '<', now()->subMinutes(10)->timestamp)->exists()) {
+                return $this->check($name, false, 'Pekerjaan tertahan lebih dari 10 menit.', $action);
+            }
+        }
+        if (! in_array(config('queue.failed.driver'), ['database', 'database-uuids'], true)
+            || config('queue.failed.database') !== DB::getDefaultConnection() || config('queue.failed.table') !== 'failed_jobs') {
+            return $this->check($name, null, 'Pencatatan kegagalan tidak dapat diverifikasi.', $action);
         }
         if (DB::table('failed_jobs')->where('queue', $queue)->where('failed_at', '>=', now()->subDay())->exists()) {
             return $this->check($name, false, 'Ada pekerjaan gagal dalam 24 jam.', $action);
         }
-        if (config('queue.default') === 'database' && DB::table('jobs')->where('queue', $queue)
-            ->where('available_at', '<', now()->subMinutes(10)->timestamp)->exists()) {
-            return $this->check($name, false, 'Pekerjaan tertahan lebih dari 10 menit.', $action);
-        }
 
-        return $this->recent($name, cache('operations.'.$queue), 30, $action);
+        return $this->heartbeat($name, 'handler.'.$queue, 30, $action);
     }
 
     private function reconciliation(): array
@@ -172,7 +201,7 @@ class ServiceReadiness
                 $this->supplierBalance(),
                 ...$this->catalog(),
                 $this->queue('transactions'), $this->queue('poller'),
-                $this->recent('Jadwal pemeriksaan status', cache('operations.poll'), 10, 'Periksa cron dan tugas h2h:poll.'),
+                $this->heartbeat('Jadwal pemeriksaan status', 'poll', 10, 'Periksa cron dan tugas h2h:poll.'),
                 $this->check('Tinjauan pesanan', ! $conflict, $conflict ? 'Ada pesanan perlu ditinjau.' : 'Tidak ada pesanan ditandai.', 'Periksa konflik status pemasok.'),
                 $this->check('Status pesanan', ! $stale, $stale ? 'Ada pesanan tertunda lebih dari 15 menit.' : 'Tidak ada pesanan lama tertunda.', 'Telusuri referensi awal tanpa mengirim pesanan baru.'),
             ]),
@@ -181,7 +210,7 @@ class ServiceReadiness
                 $this->check('Pengaman TriPay', $gatewayIssue === null, $gatewayIssue ?? 'Parameter produksi lengkap.',
                     'Periksa mode, kunci pembayaran, aktivasi dan metode deposit.'),
                 $this->recent('TriPay · pembayaran terverifikasi', $deposits->where('status', 'paid')->where('needs_review', false)->max('paid_at'), 1440, 'Periksa callback pembayaran dan riwayat deposit.'),
-                $this->recent('Jadwal kedaluwarsa', cache('operations.expire'), 10, 'Periksa cron dan tugas h2h:expire.'),
+                $this->heartbeat('Jadwal kedaluwarsa', 'expire', 10, 'Periksa cron dan tugas h2h:expire.'),
                 $this->check('Status tagihan', ! $review && ! $expired, match (true) {
                     $review && $expired => 'Ada deposit perlu ditinjau dan tagihan melewati tenggat.',
                     $review => 'Ada deposit perlu ditinjau.',

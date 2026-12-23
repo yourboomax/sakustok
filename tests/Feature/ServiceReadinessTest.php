@@ -266,7 +266,7 @@ class ServiceReadinessTest extends TestCase
         $service = app(ServiceReadiness::class);
         $this->assertSame('Belum terverifikasi', $service->report()['Pembelian']['state']);
         DB::table('catalog_syncs')->insert(['environment' => 'live', 'source' => 'digiflazz', 'status' => 'success', 'received' => 1, 'updated_at' => now()]);
-        foreach (['poll', 'transactions', 'poller'] as $key) {
+        foreach (['poll', 'handler.transactions', 'handler.poller'] as $key) {
             cache()->put('operations.'.$key, now()->timestamp);
         }
         $snapshot = ['environment' => 'live', 'as_of' => now('Asia/Jakarta')->format('d/m/Y H:i')];

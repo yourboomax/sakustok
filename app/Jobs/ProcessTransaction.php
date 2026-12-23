@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Services\ServiceReadiness;
 use App\Services\TransactionProcessor;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -23,5 +24,10 @@ class ProcessTransaction implements ShouldQueue
     public function handle(TransactionProcessor $processor): void
     {
         $processor->process($this->transactionId, $this->checkAttemptId ?? null);
+
+        // JobProcessed juga terpanggil saat middleware melewati handle karena kunci masih dipegang.
+        if ($this->job && ! $this->job->isReleased() && ! $this->job->hasFailed()) {
+            rescue(fn () => ServiceReadiness::recordWorker($this->job->getConnectionName(), $this->job->getQueue()));
+        }
     }
 }

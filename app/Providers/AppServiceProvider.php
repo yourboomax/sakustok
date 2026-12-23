@@ -16,7 +16,6 @@ use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Foundation\Http\Events\RequestHandled;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\Paginator;
-use Illuminate\Queue\Events\JobProcessed;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
@@ -40,13 +39,6 @@ class AppServiceProvider extends ServiceProvider
             Lockout::class, Logout::class,
         ], [SecurityEvents::class, 'authentication']);
         Event::listen(RequestHandled::class, [SecurityEvents::class, 'response']);
-        Event::listen(JobProcessed::class, function (JobProcessed $event) {
-            $queue = $event->job->getQueue();
-            if ($event->connectionName !== 'sync' && in_array($queue, ['transactions', 'poller'], true)
-                && ! $event->job->isReleased() && ! $event->job->hasFailed()) {
-                rescue(fn () => cache()->put('operations.'.$queue, now()->timestamp, 86400));
-            }
-        });
 
         // Batas per IP melengkapi batas per email bawaan login, untuk menahan credential stuffing dan pendaftaran massal.
         RateLimiter::for('login-ip', fn (Request $request) => Limit::perMinute(20)->by('login:'.$request->ip()));
