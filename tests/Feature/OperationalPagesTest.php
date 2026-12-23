@@ -73,6 +73,7 @@ class OperationalPagesTest extends TestCase
         $id = \Illuminate\Support\Facades\DB::table('catalog_offers')->where('buyer_sku_code', 'DEMO-TSEL20')->value('id');
         \Illuminate\Support\Facades\DB::table('catalog_offers')->where('id', $id)->update(['category' => 'eSIM']);
         array_push($pages, '/admin/katalog', '/admin/katalog/'.$id, '/admin/produk');
+        $pages[] = '/admin/company';
         $pages[] = '/admin/katalog/kurasi';
         foreach ($pages as $url) {
             if ($url === '/admin/katalog/kurasi') {
