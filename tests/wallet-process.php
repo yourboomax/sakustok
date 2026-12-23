@@ -22,6 +22,30 @@ $race->verify();
 Http::preventStrayRequests();
 config(['h2h.driver' => 'mock']);
 
+if (is_array($operation) && isset($operation['channel'])) {
+    Queue::fake();
+    DB::statement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+    try {
+        $price = DB::transaction(function () use ($user, $operation) {
+            // Snapshot lama tetap terlihat pada SELECT biasa, walau admin sudah commit.
+            $member = User::findOrFail($user);
+            $quote = app(\App\Services\CatalogService::class)->product('ML86', 'production');
+            if ($quote->price->price !== 19500 || ! $quote->needs_zone || $quote->sellers->count() !== 1) {
+                throw new RuntimeException('Penawaran awal tidak sesuai.');
+            }
+            echo json_encode([DB::selectOne('select connection_id() as id')->id, app(WalletService::class)->amount($user)])."\n";
+            flush();
+
+            return app(TransactionService::class)->create($member, $operation['input'], 'production', $operation['channel'])->price;
+        });
+        echo 'price:'.$price;
+    } catch (H2hException $e) {
+        Queue::assertNothingPushed();
+        echo $e->reason;
+    }
+    exit;
+}
+
 if (is_array($operation)) {
     Queue::fake();
     $snapshot = app(WalletService::class)->amount($user);

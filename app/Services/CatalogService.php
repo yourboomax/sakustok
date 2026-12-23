@@ -118,8 +118,25 @@ class CatalogService
 
     public function product(string $sku, string $mode): Product
     {
+        return $this->offer($sku, $mode);
+    }
+
+    public function lockForOrder(int $productId, string $sku, string $mode): Product
+    {
+        return $this->offer($sku, $mode, $productId);
+    }
+
+    private function offer(string $sku, string $mode, ?int $lockId = null): Product
+    {
         $environment = $this->environment($mode);
-        $product = Product::with(['price', 'sellers' => fn ($seller) => $seller->available()->where('supplier', $mode === 'sandbox' ? '=' : '!=', 'sandbox')])
+        $lock = $lockId !== null;
+        // Setiap relasi dibaca dengan kueri terpisah. Di InnoDB SELECT biasa
+        // masih dapat memakai snapshot lama walau produk sudah dikunci.
+        $product = Product::with([
+            'price' => fn ($price) => $price->when($lock, fn ($query) => $query->sharedLock()),
+            'sellers' => fn ($seller) => $seller->available()->where('supplier', $mode === 'sandbox' ? '=' : '!=', 'sandbox')
+                ->when($lock, fn ($query) => $query->sharedLock()),
+        ])->when($lock, fn ($query) => $query->whereKey($lockId)->sharedLock())
             ->where('environment', $environment)->where('sku', $sku)->first();
         if (! $product || $product->sku !== $sku) {
             throw new H2hException('21', 'Produk tidak ditemukan.', 404);

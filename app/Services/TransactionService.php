@@ -44,25 +44,23 @@ class TransactionService
         if ($mode !== 'sandbox' && ! TradingMode::ordersEnabled()) {
             throw new H2hException('22', 'Pembelian belum tersedia.', 503);
         }
-        $product = $this->catalog->product($input['sku'], $mode);
-        if ($product->needs_zone !== ($order['zone'] !== null)) {
-            throw new H2hException('23', $product->needs_zone ? 'Zone ID wajib diisi.' : 'Produk ini tidak menggunakan Zone ID.');
-        }
-        $price = $product->price->price;
-        if (isset($input['max_price']) && ($price > (int) $input['max_price'] || ($channel === 'panel' && $price !== (int) $input['max_price']))) {
-            throw new H2hException('22', 'Harga berubah. Periksa kembali sebelum memesan.');
-        }
-        $maxCost = $price - max(0, $product->price->min_margin);
-        $seller = $product->sellers->first(fn ($seller) => $seller->cost <= $maxCost);
-        if (! $seller) {
-            throw new H2hException('22', 'Produk sedang tidak tersedia.');
-        }
+        $productId = $this->catalog->product($order['sku'], $mode)->id;
         try {
-            return DB::transaction(function () use ($product, $seller, $order, $channel, $price, $maxCost) {
+            return DB::transaction(function () use ($productId, $input, $order, $channel) {
+                // Urutan kunci: akun, produk, harga, seller, lalu reservasi dan saldo.
                 ActiveAccount::lock($order['user_id']);
-                // Serialisasi dengan arsip admin tanpa menghalangi pembelian lain pada SKU yang sama.
-                if (! $product->newQuery()->whereKey($product->id)->sharedLock()->first(['id'])) {
-                    throw new H2hException('21', 'Produk tidak ditemukan.', 404);
+                $product = $this->catalog->lockForOrder($productId, $order['sku'], $order['mode']);
+                if ($product->needs_zone !== ($order['zone'] !== null)) {
+                    throw new H2hException('23', $product->needs_zone ? 'Zone ID wajib diisi.' : 'Produk ini tidak menggunakan Zone ID.');
+                }
+                $price = $product->price->price;
+                if (isset($input['max_price']) && ($price > (int) $input['max_price'] || ($channel === 'panel' && $price !== (int) $input['max_price']))) {
+                    throw new H2hException('22', 'Harga berubah. Periksa kembali sebelum memesan.');
+                }
+                $maxCost = $price - max(0, $product->price->min_margin);
+                $seller = $product->sellers->first(fn ($seller) => $seller->cost <= $maxCost);
+                if (! $seller) {
+                    throw new H2hException('22', 'Produk sedang tidak tersedia.');
                 }
                 $transaction = Transaction::create([
                     ...$order, 'trx_id' => 'SKS'.Str::ulid(), 'product_id' => $product->id,
