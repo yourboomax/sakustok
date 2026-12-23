@@ -42,6 +42,10 @@ class ImportCatalogOffer
                     if (! $product || $product->sellers()->where('supplier', '!=', $source)->exists()) {
                         throw new H2hException('21', 'SKU tidak ditemukan atau sumber seller berbeda. Gunakan SKU terpisah.');
                     }
+                    if (OfferCategory::type($offer) === null
+                        && ($product->status !== 'inactive' || ! $product->locked || $product->resume_on_sync)) {
+                        throw new H2hException('22', 'Kategori perlu kurasi. Gunakan SKU baru atau SKU nonaktif yang terkunci tanpa pengaktifan otomatis.');
+                    }
                 }
                 $priority = 1 + (int) $product->sellers()->max('priority');
                 if ($priority > 9999) {

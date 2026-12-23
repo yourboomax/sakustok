@@ -10,6 +10,7 @@ use App\Services\AdminCatalog;
 use App\Services\AdminOperations;
 use App\Services\CatalogService;
 use App\Services\CatalogSyncService;
+use App\Services\ImportAllCatalogOffers;
 use App\Services\Suppliers\DigiflazzDriver;
 use App\Services\Suppliers\MockDriver;
 use App\Services\Suppliers\SupplierDriver;
@@ -58,6 +59,94 @@ class CatalogSyncTest extends TestCase
             'buyer_product_status' => true, 'seller_product_status' => true, 'unlimited_stock' => false,
             'stock' => '4', 'desc' => 'kontak rahasia', 'wa' => '080000000',
         ];
+    }
+
+    public function test_unknown_offers_wait_for_explicit_curation_even_when_slug_or_brand_matches(): void
+    {
+        $legacy = Category::create(['slug' => 'esim', 'name' => 'eSIM', 'type' => 'ppob']);
+        Category::create(['slug' => 'internet', 'name' => 'Internet', 'type' => 'ppob']);
+        $offers = [];
+        foreach (['eSIM', 'Virtual Data Plan', 'AXIS', 'by.U', 'Games Plus', 'Internet', 'PPOB', 'Pulsa', ' Games '] as $i => $label) {
+            $offers[] = [...$this->offer("REG-$i"), 'category' => $label, 'product_name' => '86 Diamonds'];
+        }
+        $offers[] = [...$this->offer('REG-9'), 'category' => 'Data', 'brand' => 'e-SIM'];
+        $offers[] = [...$this->offer('REG-10'), 'category' => 'PPOB', 'product_name' => 'Travel eSIM 5 GB'];
+        $driver = $this->mock(SupplierDriver::class);
+        $driver->shouldReceive('pricelist')->twice()->andReturn($offers,
+            array_map(fn ($row) => [...$row, 'price' => 13000], $offers));
+        $sync = app(CatalogSyncService::class);
+        $sync->run();
+        $importer = app(ImportAllCatalogOffers::class);
+        $this->assertSame(['created' => 11, 'curated' => 3, 'pending_curation' => 8, 'skipped' => 0],
+            $importer->import($this->admin, 500));
+        foreach ([12000, 13000] as $cost) {
+            if ($cost === 13000) {
+                $sync->run();
+                $this->assertSame(0, $importer->import($this->admin, 0)['created']);
+            }
+            foreach ([0, 1, 2, 3, 4, 5, 9, 10] as $i) {
+                $item = Product::where('sku', "REG-$i")->sole();
+                $this->assertNull($item->category_id);
+                $this->assertTrue($item->locked);
+                $this->assertFalse($item->needs_zone);
+                $this->assertSame('inactive', $item->status);
+                $this->assertSame(12500, $item->price->price);
+                $this->assertSame(500, $item->price->min_margin);
+                $this->assertSame($cost, $item->sellers->sole()->cost);
+                $this->assertSame("REG-$i", $item->sellers->sole()->buyer_sku_code);
+            }
+            foreach ([6 => 'ppob', 7 => 'pulsa', 8 => 'game'] as $i => $type) {
+                $item = Product::where('sku', "REG-$i")->sole();
+                $this->assertSame($type, $item->category->type);
+                $this->assertSame('active', $item->status);
+                $this->assertSame('86 Diamonds', $item->name);
+                $this->assertSame($type === 'game', $item->needs_zone);
+                $this->assertSame($cost + 500, $item->price->price);
+            }
+        }
+        $this->assertSame('ppob', $legacy->refresh()->type);
+        $pending = Product::where('sku', 'REG-0')->sole();
+        $this->actingAs($this->admin)->get('/admin/produk/'.$pending->id)->assertOk()->assertSee('Pilih kategori');
+        $input = ['product_ids' => [$pending->id], 'status' => 'active'];
+        $this->assertSame(1, app(AdminBulkCatalog::class)->preview($this->admin, $input)['blocked']);
+        $this->post('/admin/produk/massal', [...$input, 'password' => 'password'])->assertSessionHasErrors('h2h');
+        $this->assertSame('inactive', $pending->refresh()->status);
+        Http::assertNothingSent();
+    }
+
+    public function test_import_rechecks_category_and_cost_after_selecting_the_batch(): void
+    {
+        app(CatalogSyncService::class)->run();
+        $changed = false;
+        DB::listen(function ($event) use (&$changed) {
+            if (! $changed && str_contains($event->sql, 'catalog_offers') && str_contains($event->sql, 'not exists')) {
+                $changed = true;
+                DB::table('catalog_offers')->where('buyer_sku_code', 'DEMO-TSEL20')
+                    ->update(['category' => 'Travel', 'cost' => 23000]);
+            }
+        });
+        app(ImportAllCatalogOffers::class)->import(null, 0);
+        $this->assertTrue($changed);
+        $product = Product::where('sku', 'DEMO-TSEL20')->sole();
+        $this->assertSame('inactive', $product->status);
+        $this->assertSame(23000, $product->price->price);
+        $this->assertNull($product->category_id);
+    }
+
+    public function test_unknown_mapping_requires_an_inactive_locked_target(): void
+    {
+        $this->mock(SupplierDriver::class)->shouldReceive('pricelist')->once()
+            ->andReturn([[...$this->offer('TRAVEL'), 'category' => 'eSIM']]);
+        app(CatalogSyncService::class)->run();
+        $offer = DB::table('catalog_offers')->sole();
+        $url = '/admin/katalog/'.$offer->id;
+        $input = ['version' => $offer->catalog_sync_id, 'target' => 'existing', 'existing_sku' => 'ML86', 'password' => 'password'];
+        $product = Product::where('sku', 'ML86')->sole();
+        $this->actingAs($this->admin)->post($url, $input)->assertSessionHasErrors('h2h');
+        $this->assertDatabaseMissing('supplier_products', ['buyer_sku_code' => 'TRAVEL']);
+        $product->update(['status' => 'inactive', 'locked' => true, 'resume_on_sync' => false]);
+        $this->post($url, $input)->assertSessionHas('notice');
+        $this->assertSame('inactive', $product->refresh()->status);
     }
 
     public function test_sync_resumes_only_stock_outages_and_honours_manual_pauses(): void

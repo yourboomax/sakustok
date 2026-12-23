@@ -54,7 +54,7 @@ class AdminBulkCatalog
             }
             $blocked = $rows->where('blocked', true);
             if ($blocked->isNotEmpty()) {
-                throw new H2hException('22', $blocked->count().' produk tidak punya seller aktif sehingga belum bisa diaktifkan.');
+                throw new H2hException('22', $blocked->count().' produk belum bisa diaktifkan. Periksa kategori dan seller aktif.');
             }
             $applied = 0;
             foreach ($rows as $row) {
@@ -136,7 +136,7 @@ class AdminBulkCatalog
             $priceInvalid = $priceChanged && ($newPrice < 1 || $newPrice > self::PRICE_LIMIT);
             $violation = $priceInvalid
                 || ($newStatus === 'active' && $floor !== null && $newPrice < $floor);
-            $blocked = $activating && $cost === null;
+            $blocked = $activating && ($cost === null || $product->category_id === null);
 
             return [
                 'product' => $product,

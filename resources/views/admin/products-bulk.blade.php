@@ -52,7 +52,7 @@
                 <p><strong class="block text-2xl">{{ $preview['rows']->count() }}</strong> produk terpilih</p>
                 <p><strong class="block text-2xl">{{ $preview['changes'] }}</strong> berubah</p>
                 <p class="{{ $preview['violations'] ? 'text-rose-900' : '' }}"><strong class="block text-2xl">{{ $preview['violations'] }}</strong> di bawah modal + margin</p>
-                <p class="{{ $preview['blocked'] ? 'text-amber-900' : '' }}"><strong class="block text-2xl">{{ $preview['blocked'] }}</strong> aktif tanpa seller</p>
+                <p class="{{ $preview['blocked'] ? 'text-amber-900' : '' }}"><strong class="block text-2xl">{{ $preview['blocked'] }}</strong> belum bisa diaktifkan</p>
             </div>
             <div class="overflow-x-auto">
                 <table class="w-full text-left text-sm">
@@ -68,7 +68,7 @@
                                 <td class="p-2">
                                     @if ($row['price_invalid'])<span class="font-bold text-rose-900">Ditolak: harga harus Rp1 sampai Rp10.000.000.000</span>
                                     @elseif ($row['violation'])<span class="font-bold text-rose-900">Ditolak: di bawah modal + margin</span>
-                                    @elseif ($row['blocked'])<span class="font-bold text-amber-900">Tanpa seller aktif, tidak bisa diaktifkan</span>
+                                    @elseif ($row['blocked'])<span class="font-bold text-amber-900">{{ $row['product']->category_id === null ? 'Pilih kategori di detail produk' : 'Tanpa seller aktif, tidak bisa diaktifkan' }}</span>
                                     @elseif ($row['cancel_resume'] && $row['new_status'] === 'inactive')<span class="text-amber-900">Tetap nonaktif saat stok kembali</span>
                                     @elseif ($row['new_price'] === $row['old_price'] && $row['new_status'] === $row['old_status'])<span class="text-slate-500">Tidak berubah</span>
                                     @else<span class="text-emerald-800">Siap disimpan</span>
