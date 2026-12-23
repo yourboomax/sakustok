@@ -5,7 +5,7 @@ namespace App\Http\Controllers\Auth;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\RegisterRequest;
 use App\Models\User;
-use Illuminate\Auth\Events\Registered;
+use App\Services\AccountMail;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\View\View;
@@ -17,7 +17,7 @@ class RegisteredUserController extends Controller
         return view('auth.register');
     }
 
-    public function store(RegisterRequest $request): RedirectResponse
+    public function store(RegisterRequest $request, AccountMail $mail): RedirectResponse
     {
         $user = new User;
         $user->forceFill([
@@ -26,10 +26,14 @@ class RegisteredUserController extends Controller
             'terms_accepted_at' => now(),
         ])->save();
 
-        event(new Registered($user));
+        $sent = $mail->registered($user);
 
         Auth::login($user);
         $request->session()->regenerate();
+
+        if (! $sent) {
+            return redirect()->route('verification.notice')->with('status', 'verification-send-failed');
+        }
 
         return redirect(route('dashboard', absolute: false));
     }

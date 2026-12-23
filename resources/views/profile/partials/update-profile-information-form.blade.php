@@ -22,6 +22,7 @@
         </div>
         @if (! $user->hasVerifiedEmail())
             <div class="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-950">
+                <x-verification-delivery-error />
                 @if (session('status') === 'verification-link-sent')
                     <p role="status">Tautan verifikasi baru sudah dikirim ke email Anda.</p>
                 @endif

@@ -51,6 +51,21 @@ class MemberBrowserTest extends TestCase
             .str_ireplace('</script', '<\/script', $js)."\n".$script."\n</script>";
     }
 
+    public function test_verification_failure_recovery_is_visible_on_mobile_and_desktop(): void
+    {
+        $this->member->forceFill(['email_verified_at' => null])->save();
+        foreach ([390, 1440] as $width) {
+            $this->withSession(['status' => 'verification-send-failed']);
+            $report = $this->inspectPage('/verify-email', <<<'JS'
+const message = document.querySelector('[role="alert"]');
+const button = document.querySelector('form[action$="/email/verification-notification"] button');
+result({ fits: document.documentElement.scrollWidth <= innerWidth, retry: button.offsetHeight > 0,
+    help: message.querySelector('a[href$="/kontak"]').offsetHeight > 0 });
+JS, $width);
+            $this->assertSame(['fits' => true, 'retry' => true, 'help' => true], $report);
+        }
+    }
+
     public function test_guest_can_read_whatsapp_notice_and_privacy_on_mobile_and_desktop(): void
     {
         auth()->logout();

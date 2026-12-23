@@ -96,7 +96,7 @@ class SecurityHardeningTest extends TestCase
     {
         config(['security.bot_guard' => false]);
         $unknown = $this->post('/forgot-password', ['email' => 'tidak-ada@example.com']);
-        $unknown->assertSessionHasNoErrors()->assertSessionHas('status', 'Jika email terdaftar, tautan atur ulang kata sandi sudah dikirim.');
+        $unknown->assertSessionHasNoErrors()->assertSessionHas('status', 'Jika email terdaftar, periksa kotak masuk dan folder spam untuk tautan atur ulang kata sandi. Bila belum ada, tunggu sebentar lalu coba lagi.');
         $this->post('/login', ['email' => 'tidak-ada@example.com', 'password' => 'salah'])
             ->assertSessionHasErrors(['email' => 'Email atau kata sandi tidak sesuai.']);
     }

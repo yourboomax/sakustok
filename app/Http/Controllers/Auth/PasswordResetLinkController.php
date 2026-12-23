@@ -4,9 +4,8 @@ namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\ForgotPasswordRequest;
+use App\Services\AccountMail;
 use Illuminate\Http\RedirectResponse;
-use Illuminate\Support\Facades\Password;
-use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 class PasswordResetLinkController extends Controller
@@ -19,20 +18,10 @@ class PasswordResetLinkController extends Controller
         return view('auth.forgot-password');
     }
 
-    /**
-     * Handle an incoming password reset link request.
-     *
-     * @throws ValidationException
-     */
-    public function store(ForgotPasswordRequest $request): RedirectResponse
+    public function store(ForgotPasswordRequest $request, AccountMail $mail): RedirectResponse
     {
-        $status = Password::sendResetLink(['role' => 'member', 'email' => strtolower($request->validated('email'))]);
+        $mail->requestReset($request->validated('email'));
 
-        // Hanya pembatasan yang dilaporkan; selain itu jawaban selalu sama agar email terdaftar tidak bisa ditebak.
-        if ($status === Password::RESET_THROTTLED) {
-            return back()->withInput($request->only('email'))->withErrors(['email' => __($status)]);
-        }
-
-        return back()->with('status', __(Password::RESET_LINK_SENT));
+        return back()->with('status', __('passwords.sent'));
     }
 }
