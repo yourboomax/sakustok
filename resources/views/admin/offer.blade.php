@@ -11,6 +11,9 @@
         <a href="{{ route('admin.catalog.index') }}" class="inline-block py-2 text-sm font-semibold text-indigo-700 hover:underline">Kembali ke katalog</a>
     </x-admin.card>
     <x-admin.card title="Hubungkan dengan SKU SakuStok">
+        @if (\App\Services\OfferCategory::type($offer) === null)
+            <p class="mb-3 text-sm text-amber-900">Kategori perlu kurasi. Buat SKU baru atau pilih SKU nonaktif yang terkunci tanpa pengaktifan otomatis.</p>
+        @endif
         <form method="POST" action="{{ route('admin.catalog.store', $offer->id) }}" class="space-y-5" x-data="{ target: @js(old('target', 'new')), margin: @js(old('margin', $margin)), sent: false }" @submit="sent = true">
             @csrf
             <input type="hidden" name="version" value="{{ $offer->catalog_sync_id }}">

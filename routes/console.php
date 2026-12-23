@@ -42,7 +42,7 @@ Artisan::command('h2h:import-all {--margin= : Margin rupiah per produk}', functi
         return 1;
     }
     $result = $importer->import(null, $margin);
-    $this->info("{$result['created']} produk diimpor, {$result['skipped']} kode dilewati.");
+    $this->info("{$result['created']} produk diimpor, {$result['skipped']} kode dilewati. {$result['pending_curation']} menunggu kurasi.");
 })->purpose('Jadikan semua penawaran Digiflazz yang tersedia sebagai produk aktif');
 
 Artisan::command('h2h:settle-stopped {trx_id} {token} {--sender-stopped}', function (TransactionProcessor $processor) {

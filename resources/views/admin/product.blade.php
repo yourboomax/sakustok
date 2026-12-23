@@ -12,7 +12,7 @@
             @unless ($product)<x-admin.field name="sku" label="SKU internal" :value="old('sku')" maxlength="64" />@endunless
             <x-admin.field name="name" label="Nama produk" :value="old('name', $product?->name)" />
             <x-admin.field name="brand" label="Merek" :value="old('brand', $product?->brand)" />
-            <x-admin.field name="category_id" label="Kategori" :options="$categories->pluck('name', 'id')->all()" :value="old('category_id', $product?->category_id)" />
+            <x-admin.field name="category_id" label="Kategori" :options="['' => 'Pilih kategori'] + $categories->pluck('name', 'id')->all()" :value="old('category_id', $product?->category_id)" />
             <x-admin.field name="needs_zone" label="Zona tujuan" :options="[0 => 'Tidak perlu', 1 => 'Wajib']" :value="(int) $product?->needs_zone" />
             <x-admin.field name="input_profile" label="Format ID tujuan" :options="['' => 'Otomatis sesuai brand'] + \App\Support\ProductInputProfile::destinationOptions()" :value="old('input_profile', $product?->input_profile)" :required="false" />
             <x-admin.field name="zone_profile" label="Format zona / server" :options="['' => 'Otomatis sesuai brand'] + \App\Support\ProductInputProfile::zoneOptions()" :value="old('zone_profile', $product?->zone_profile)" :required="false" />

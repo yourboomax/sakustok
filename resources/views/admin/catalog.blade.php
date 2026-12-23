@@ -20,7 +20,7 @@
     @endif
     @if ($unmapped > 0)
         <x-admin.card title="Impor semua produk">
-            <p class="text-sm leading-6 text-slate-600">{{ number_format($unmapped, 0, ',', '.') }} penawaran tersedia belum menjadi produk. Impor sekaligus: SKU, nama, merek dan kategori diambil dari katalog Digiflazz, harga jual = modal + margin, dan produk langsung tampil di katalog. Harga mengikuti sinkronisasi berikutnya.</p>
+            <p class="text-sm leading-6 text-slate-600">{{ number_format($unmapped, 0, ',', '.') }} penawaran tersedia belum menjadi produk. Harga awal adalah modal ditambah margin. Hanya produk dengan kategori dan aturan input yang dikenali dapat langsung aktif. Kategori asing dan eSIM disimpan nonaktif dan terkunci. Pilih kategori dan periksa tujuan serta harga di detail produk sebelum mengaktifkannya.</p>
             <form method="POST" action="{{ route('admin.catalog.import_all') }}" class="grid items-end gap-3 sm:grid-cols-[1fr_1fr_auto]" x-data="{ busy: false }" @submit="busy = true">
                 @csrf
                 <x-admin.field name="margin" label="Margin per produk (Rp)" type="number" min="0" max="1000000000" :value="old('margin', $margin)" />

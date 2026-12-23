@@ -44,17 +44,21 @@ class ImportAllCatalogOffers
         $mode = TradingMode::guard();
         $source = CatalogSyncService::source();
         $stats = ['created' => 0, 'curated' => 0, 'pending_curation' => 0, 'skipped' => 0];
-        // Preload sekali agar pembuatan SKU unik dan resolusi kategori bebas N+1 query.
+        // SKU dimuat sekali. Kategori dibaca sekali per batch di dalam transaksi.
         $this->usedSkus = array_fill_keys(Product::withTrashed()->pluck('sku')->all(), true);
-        $this->categoryCache = Category::query()->get()->keyBy('slug')->all();
 
-        DB::table('catalog_offers as o')->where('o.source', $source)->where('o.environment', $mode)
+        $eligible = DB::table('catalog_offers as o')->where('o.source', $source)->where('o.environment', $mode)
             ->where('o.available', true)->where('o.cost', '>', 0)
             ->whereNotExists(fn ($q) => $q->from('supplier_products as s')
-                ->whereColumn('s.buyer_sku_code', 'o.buyer_sku_code')->whereColumn('s.supplier', 'o.source'))
-            ->select('o.*')->orderBy('o.id')
-            ->chunkById(200, function ($offers) use ($mode, $source, $margin, &$stats) {
-                DB::transaction(function () use ($offers, $mode, $source, $margin, &$stats) {
+                ->whereColumn('s.buyer_sku_code', 'o.buyer_sku_code')->whereColumn('s.supplier', 'o.source'));
+        (clone $eligible)->select('o.id')->orderBy('o.id')
+            ->chunkById(200, function ($batch) use ($eligible, $mode, $source, $margin, &$stats) {
+                $used = $this->usedSkus;
+                $stats = DB::transaction(function () use ($batch, $eligible, $mode, $source, $margin, $stats, $used) {
+                    // Sinkronisasi dapat mengganti kategori dan modal sejak pemilihan batch.
+                    $offers = (clone $eligible)->whereIn('o.id', $batch->pluck('id'))->orderBy('o.id')->lockForUpdate()->get();
+                    $this->categoryCache = Category::orderBy('id')->sharedLock()->get()->keyBy('slug')->all();
+                    $this->usedSkus = $used;
                     foreach ($offers as $offer) {
                         $sku = $this->sku($offer->buyer_sku_code);
                         if ($sku === null) {
@@ -62,10 +66,10 @@ class ImportAllCatalogOffers
 
                             continue;
                         }
-                        $category = $this->category($offer->category);
-                        $inputRule = ProductInputProfile::forOffer($offer->brand, $category->type);
+                        $category = $this->category($offer);
+                        $inputRule = ProductInputProfile::forOffer($offer->brand, $category?->type);
                         $product = Product::create([
-                            'sku' => $sku, 'environment' => $mode, 'category_id' => $category->id,
+                            'sku' => $sku, 'environment' => $mode, 'category_id' => $category?->id,
                             'name' => Str::limit($offer->product_name, 120, ''), 'brand' => Str::limit($offer->brand, 100, ''),
                             'needs_zone' => $inputRule['needs_zone'],
                             'input_profile' => $inputRule['input_profile'],
@@ -87,6 +91,8 @@ class ImportAllCatalogOffers
                             $stats['pending_curation']++;
                         }
                     }
+
+                    return $stats;
                 }, 3);
             }, 'o.id', 'id');
 
@@ -122,30 +128,19 @@ class ImportAllCatalogOffers
         return $sku;
     }
 
-    private function category(string $name): Category
+    private function category(object $offer): ?Category
     {
-        $label = trim($name) === '' ? 'Lainnya' : trim($name);
-        $type = match (true) {
-            (bool) preg_match('/game/i', $label) => 'game',
-            (bool) preg_match('/data|internet/i', $label) => 'data',
-            (bool) preg_match('/pulsa|sms|telp|masa aktif/i', $label) => 'pulsa',
-            (bool) preg_match('/stream|tv|video|musik|music/i', $label) => 'streaming',
-            (bool) preg_match('/voucher/i', $label) => 'voucher',
-            default => 'ppob',
-        };
-        $slug = Str::slug($label) ?: 'lainnya';
-        $existing = $this->categoryCache[$slug] ?? null;
-        if ($existing && $existing->type !== 'sandbox') {
-            return $existing;
+        $type = OfferCategory::type($offer);
+        if ($type === null) {
+            return null;
         }
-        $slug = $existing ? $slug.'-produk' : $slug;
-        if (isset($this->categoryCache[$slug])) {
-            return $this->categoryCache[$slug];
-        }
-
-        return $this->categoryCache[$slug] = Category::firstOrCreate(
+        $label = Str::squish($offer->category);
+        $slug = Str::slug($label);
+        $category = $this->categoryCache[$slug] ??= Category::firstOrCreate(
             ['slug' => $slug],
-            ['name' => Str::limit($label, 60, ''), 'type' => $type],
+            ['name' => $label, 'type' => $type],
         );
+
+        return $category->type === $type ? $category : null;
     }
 }

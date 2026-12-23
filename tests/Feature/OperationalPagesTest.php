@@ -69,13 +69,18 @@ class OperationalPagesTest extends TestCase
         $product = \App\Models\Product::where('sku', 'ML86')->sole();
         $product->update(['status' => 'inactive', 'resume_on_sync' => true]);
         $pages = ['/admin', '/admin/transaksi', '/admin/deposit', '/admin/deposit/aktivasi', '/admin/produk/'.$product->id, '/admin/produk/massal'];
+        app(\App\Services\CatalogSyncService::class)->run();
+        $id = \Illuminate\Support\Facades\DB::table('catalog_offers')->where('buyer_sku_code', 'DEMO-TSEL20')->value('id');
+        \Illuminate\Support\Facades\DB::table('catalog_offers')->where('id', $id)->update(['category' => 'eSIM']);
+        array_push($pages, '/admin/katalog', '/admin/katalog/'.$id, '/admin/produk');
         foreach ($pages as $url) {
             $html = $this->actingAs($this->admin)->get($url)->assertOk()->getContent();
             $html = preg_replace('/<link\b[^>]*>/i', '', $html);
             $document = str_replace('</head>', '<style>'.$css.'</style></head>', $html).<<<'HTML'
 <script>
 const main = document.querySelector('main');
-const controls = [...main.querySelectorAll('a, button, input:not([type=hidden]), select')];
+const controls = [...main.querySelectorAll('a, button, input:not([type=hidden]), select')]
+    .filter(el => !el.closest('fieldset[x-cloak]'));
 const fits = controls.every(el => {
     const box = el.getBoundingClientRect();
     return box.width > 0 && box.height > 0 && box.left >= 0 && box.right <= innerWidth;

@@ -24,7 +24,7 @@
                     @continue
                 @endif
                 <a class="grid items-center gap-2 rounded-xl p-3 text-sm hover:bg-indigo-50 sm:grid-cols-[1.5fr_1fr_auto]" href="{{ route('admin.products.show', $product) }}">
-                    <div><strong class="break-words text-indigo-800">{{ $product->sku }} · {{ $product->name }}</strong><p>{{ $product->brand }} · {{ $product->category?->name }}</p></div>
+                    <div><strong class="break-words text-indigo-800">{{ $product->sku }} · {{ $product->name }}</strong><p>{{ $product->brand }} · {{ $product->category?->name ?? 'Kategori perlu kurasi' }}</p></div>
                     <div>Rp{{ number_format($product->price?->price ?? 0, 0, ',', '.') }}<p class="text-slate-600">{{ $product->sellers->count() }} seller · {{ $product->locked ? 'Dikunci' : 'Otomatis' }}</p></div>
                     <div><x-admin.status :value="$product->status" /></div>
                 </a>

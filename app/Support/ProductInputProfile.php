@@ -54,7 +54,7 @@ final class ProductInputProfile
      *
      * @return array{curated: bool, needs_zone: bool, input_profile: ?string, zone_profile: ?string, zone_label: ?string}
      */
-    public static function forOffer(string $brand, string $categoryType): array
+    public static function forOffer(string $brand, ?string $categoryType): array
     {
         if ($categoryType === 'game') {
             $brandRule = self::matchBrand($brand);
@@ -74,7 +74,7 @@ final class ProductInputProfile
         }
 
         $autoCategories = config('h2h.catalog_input_rules.auto_active_categories', ['pulsa', 'data', 'ppob']);
-        if (in_array($categoryType, $autoCategories, true)) {
+        if ($categoryType !== null && in_array($categoryType, $autoCategories, true)) {
             return [
                 'curated' => true,
                 'needs_zone' => false,

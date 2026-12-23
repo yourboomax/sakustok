@@ -63,7 +63,7 @@ class ConfigureDigiflazzCommand extends Command
             return self::FAILURE;
         }
         $result = $importer->import(null, $margin);
-        $this->info("{$result['created']} produk diimpor dengan margin Rp".number_format($margin, 0, ',', '.').". {$result['skipped']} kode dilewati.");
+        $this->info("{$result['created']} produk diimpor dengan margin Rp".number_format($margin, 0, ',', '.').". {$result['skipped']} kode dilewati. {$result['pending_curation']} menunggu kurasi.");
         if ($refreshCache) {
             Artisan::call('config:cache');
         }
