@@ -26,6 +26,24 @@ class WalletDriverLimiterHygieneTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_stale_admin_cannot_debit_a_member_after_losing_access(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $member = User::factory()->create();
+        $wallet = app(WalletService::class);
+        $wallet->creditDeposit($member->id, 1, 15000);
+        User::whereKey($admin->id)->update(['role' => 'member']);
+        try {
+            $wallet->adjust($admin, $member, -5000, 'Koreksi transfer');
+            $this->fail('Peran lama masih diterima.');
+        } catch (H2hException $error) {
+            $this->assertSame('13', $error->reason);
+        }
+        $this->assertSame(15000, $wallet->amount($member->id));
+        $this->assertDatabaseCount('balance_mutations', 1);
+        $this->assertDatabaseMissing('audit_logs', ['action' => 'balance.adjusted']);
+    }
+
     public function test_wallet_operations_record_accurate_balance_after_and_keep_ledger_consistent(): void
     {
         $user = User::factory()->create();
