@@ -36,6 +36,8 @@ php artisan h2h:check-ledger
 
 ## Menahan permintaan baru
 
+Kunci H2H yang dicabut atau diganti sebelum reservasi baru dikunci tidak bisa lagi memesan. Pemeriksaan ulang IP produksi dan kunci dilakukan setelah penguncian akun. Permintaan yang sudah memperoleh reservasi dapat selesai kemudian. Pencabutan kunci tidak membatalkan pesanan tertunda atau pengiriman hasilnya. Gunakan kunci pengganti yang sah untuk mengecek referensi asli sebelum mencoba lagi.
+
 1. Catat inventaris referensi berjalan. Jeda produk terkait melalui kontrol status admin dan pastikan tetap nonaktif setelah siklus sinkronisasi. Tinjau [kurasi katalog](kurasi-katalog.md) sebelum membuka SKU lagi. Periksa juga jalur API.
 2. Matikan saklar penerimaan deposit atau kanal yang terdampak melalui kontrol admin. Pertahankan mode DB, kredensial untuk penyelesaian, callback, pemantauan, dan rekonsiliasi tagihan lama. Pembuatan yang sudah memperoleh reservasi dapat selesai sesudah jeda. Cocokkan kembali semua referensi, termasuk tagihan dalam tinjauan sesuai [aturan kuota](aktivasi-dan-kuota-deposit.md).
 3. Verifikasi penolakan permintaan baru secara sintetis, status publik sesudah pembaruan cache, serta kelanjutan pemrosesan lama. Pisahkan jeda penerimaan dari penghentian worker terencana saat pemeliharaan. Jangan mematikan pemrosesan lama demi menghilangkan peringatan. Pembukaan kembali memerlukan verifikasi operator dan keputusan pemilik.
