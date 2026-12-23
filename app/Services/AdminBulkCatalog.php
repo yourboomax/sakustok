@@ -60,7 +60,7 @@ class AdminBulkCatalog
             foreach ($rows as $row) {
                 $product = $row['product'];
                 $priceChanged = $row['new_price'] !== $row['old_price'];
-                $statusChanged = $row['new_status'] !== $row['old_status'];
+                $statusChanged = $row['new_status'] !== $row['old_status'] || $row['cancel_resume'];
                 if (! $priceChanged && ! $statusChanged) {
                     continue;
                 }
@@ -70,11 +70,12 @@ class AdminBulkCatalog
                     ]);
                 }
                 if ($statusChanged) {
-                    $product->update(['status' => $row['new_status']]);
+                    $product->update(['status' => $row['new_status'], 'resume_on_sync' => false]);
                 }
                 AdminAudit::record($actor, 'product.bulk_updated', 'product', $product->id,
-                    ['price' => $row['old_price'], 'status' => $row['old_status']],
-                    ['price' => $row['new_price'], 'status' => $row['new_status'], 'markup_type' => $input['markup_type'] ?? null, 'markup_value' => $input['markup_value'] ?? null]);
+                    ['price' => $row['old_price'], 'status' => $row['old_status'], 'resume_on_sync' => $row['old_resume']],
+                    ['price' => $row['new_price'], 'status' => $row['new_status'], 'resume_on_sync' => $product->resume_on_sync,
+                        'markup_type' => $input['markup_type'] ?? null, 'markup_value' => $input['markup_value'] ?? null]);
                 $applied++;
             }
 
@@ -147,6 +148,8 @@ class AdminBulkCatalog
                 'floor' => $floor,
                 'old_status' => $product->status,
                 'new_status' => $newStatus,
+                'old_resume' => $product->resume_on_sync,
+                'cancel_resume' => $status !== null && $product->resume_on_sync,
                 'violation' => $violation,
                 'price_invalid' => $priceInvalid,
                 'blocked' => $blocked,
@@ -158,7 +161,8 @@ class AdminBulkCatalog
     {
         return [
             'rows' => $rows,
-            'changes' => $rows->filter(fn ($row) => $row['new_price'] !== $row['old_price'] || $row['new_status'] !== $row['old_status'])->count(),
+            'changes' => $rows->filter(fn ($row) => $row['new_price'] !== $row['old_price']
+                || $row['new_status'] !== $row['old_status'] || $row['cancel_resume'])->count(),
             'violations' => $rows->where('violation', true)->count(),
             'blocked' => $rows->where('blocked', true)->count(),
         ];

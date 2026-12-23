@@ -5,6 +5,8 @@ namespace Tests\Feature;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\User;
+use App\Services\AdminBulkCatalog;
+use App\Services\AdminCatalog;
 use App\Services\AdminOperations;
 use App\Services\CatalogService;
 use App\Services\CatalogSyncService;
@@ -56,6 +58,49 @@ class CatalogSyncTest extends TestCase
             'buyer_product_status' => true, 'seller_product_status' => true, 'unlimited_stock' => false,
             'stock' => '4', 'desc' => 'kontak rahasia', 'wa' => '080000000',
         ];
+    }
+
+    public function test_sync_resumes_only_stock_outages_and_honours_manual_pauses(): void
+    {
+        $sync = app(CatalogSyncService::class);
+        $bulk = app(AdminBulkCatalog::class);
+        $manual = Product::where('sku', 'ML86')->sole();
+        $automatic = Product::where('sku', 'FF70')->sole();
+        $legacy = Product::where('sku', 'ML172')->sole();
+        $legacy->update(['status' => 'inactive']);
+        $pause = ['product_ids' => [$manual->id], 'status' => 'inactive', 'markup_type' => null, 'markup_value' => null];
+        $bulk->apply($this->admin, $pause);
+        $sync->run();
+        $this->assertSame('inactive', $manual->refresh()->status);
+        $this->assertFalse($manual->locked);
+        $this->assertSame('inactive', $legacy->refresh()->status);
+        $bulk->apply($this->admin, [...$pause, 'status' => 'active']);
+
+        foreach ([$manual, $automatic] as $product) {
+            $product->sellers()->update(['is_blocked' => true]);
+        }
+        $sync->run();
+        $this->assertSame('inactive', $automatic->refresh()->status);
+        $this->assertSame(1, $bulk->preview($this->admin, $pause)['changes']);
+        $this->actingAs($this->admin)->get('/admin/produk/'.$manual->id)
+            ->assertOk()->assertSee('menghentikan pengaktifan otomatis');
+        $this->post('/admin/produk/massal/pratinjau', $pause)->assertOk()->assertSee('Tetap nonaktif saat stok kembali');
+        $this->assertSame(1, $bulk->apply($this->admin, $pause)['applied']);
+        foreach ([$manual, $automatic] as $product) {
+            $product->sellers()->update(['is_blocked' => false]);
+        }
+        $sync->run();
+        $this->assertSame('active', $automatic->refresh()->status);
+        $this->assertSame('inactive', $manual->refresh()->status);
+        $this->assertSame(19500, $manual->price->price);
+
+        app(AdminCatalog::class)->product($this->admin, [
+            ...$automatic->only(['category_id', 'name', 'brand', 'needs_zone']),
+            'status' => 'inactive', 'locked' => false, 'price' => 9500, 'min_margin' => 500,
+        ], $automatic);
+        $sync->run();
+        $this->assertSame('inactive', $automatic->refresh()->status);
+        $this->assertDatabaseCount('balance_mutations', 0);
     }
 
     public function test_only_admin_can_pull_and_map_and_mock_is_idempotent(): void

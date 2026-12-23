@@ -161,7 +161,10 @@ class CatalogSyncService
         // (O(n^2) pada ratusan ribu baris), sedangkan subquery materialized sekali di awal.
         Product::where('environment', $mode)
             ->whereIn('id', fn ($q) => $q->select('product_id')->from('supplier_products')->where('supplier', $source))
-            ->with(['price', 'sellers'])->lockForUpdate()->chunkById(150, function ($products) use (&$stats, $source, $offers) {
+            ->with([
+                'price' => fn ($query) => $query->lockForUpdate(),
+                'sellers' => fn ($query) => $query->orderBy('id')->lockForUpdate(),
+            ])->lockForUpdate()->chunkById(150, function ($products) use (&$stats, $source, $offers) {
                 foreach ($products as $product) {
                     foreach ($product->sellers as $seller) {
                         if ($seller->supplier !== $source) {
@@ -190,11 +193,11 @@ class CatalogSyncService
                             $stats['repriced']++;
                         }
                     }
-                    if (! $product->locked && $product->status !== 'disturbed') {
-                        $status = $best && $product->price ? 'active' : 'inactive';
-                        if ($product->status !== $status) {
-                            $product->update(['status' => $status]);
-                        }
+                    // Hanya jeda oleh sinkronisasi yang boleh dipulihkan otomatis.
+                    if (! $product->locked && $product->status === 'active' && (! $best || ! $product->price)) {
+                        $product->update(['status' => 'inactive', 'resume_on_sync' => true]);
+                    } elseif (! $product->locked && $product->status === 'inactive' && $product->resume_on_sync && $best && $product->price) {
+                        $product->update(['status' => 'active', 'resume_on_sync' => false]);
                     }
                     $ceiling = $product->price ? $product->price->price - max(0, $product->price->min_margin) : 0;
                     if ($product->status !== 'active' || ! $available->contains(fn ($s) => $s->cost <= $ceiling)) {

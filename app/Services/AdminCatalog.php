@@ -43,10 +43,10 @@ class AdminCatalog
                 'input_profile' => array_key_exists('input_profile', $input) ? $input['input_profile'] : $product->input_profile,
                 'zone_profile' => array_key_exists('zone_profile', $input) ? $input['zone_profile'] : $product->zone_profile,
                 'zone_label' => array_key_exists('zone_label', $input) ? $input['zone_label'] : $product->zone_label,
-                'status' => $input['status'], 'locked' => $input['locked'],
+                'status' => $input['status'], 'locked' => $input['locked'], 'resume_on_sync' => false,
             ])->save();
             $product->price()->updateOrCreate(['tier' => 'public'], ['price' => $price, 'min_margin' => $margin]);
-            AdminAudit::record($admin, 'product.saved', 'product', $product->id, $before, $input);
+            AdminAudit::record($admin, 'product.saved', 'product', $product->id, $before, [...$input, 'resume_on_sync' => false]);
 
             return $product;
         }, 3);
