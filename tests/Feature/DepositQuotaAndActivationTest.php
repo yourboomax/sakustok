@@ -38,6 +38,19 @@ class DepositQuotaAndActivationTest extends TestCase
         ];
     }
 
+    public function test_deposit_simulation_requires_boolean_false_for_tripay_live(): void
+    {
+        $this->assertSame('mock', TradingMode::current());
+        $this->assertSame('false', getenv('TRIPAY_LIVE'));
+        $this->assertFalse(config('h2h.tripay.live'));
+        $this->assertTrue(TradingMode::depositsEnabled());
+
+        config(['h2h.tripay.live' => '']);
+        $this->assertFalse(TradingMode::depositGatewayReady());
+        $this->assertFalse(TradingMode::depositsEnabled());
+        $this->assertFalse(TradingMode::depositProcessingEnabled());
+    }
+
     public function test_active_invoice_quota_blocks_new_invoice_and_is_configurable(): void
     {
         config(['h2h.tripay.max_active_invoices' => 3]);
