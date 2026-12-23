@@ -51,6 +51,23 @@ class MemberBrowserTest extends TestCase
             .str_ireplace('</script', '<\/script', $js)."\n".$script."\n</script>";
     }
 
+    public function test_public_contact_only_offers_the_form_without_configured_channels(): void
+    {
+        auth()->logout();
+        foreach ([390, 1440] as $width) {
+            foreach (['/', '/kontak'] as $url) {
+                $report = $this->inspectPage($url, <<<'JS'
+const section = document.getElementById('kontak');
+const field = section.querySelector('textarea[name="message"]');
+const bounds = field.getBoundingClientRect();
+result({ channel: section.innerText.includes('Formulir kontak') && !/Hotline|Telepon bantuan|Email bantuan/.test(section.innerText),
+    fits: bounds.width > 0 && bounds.left >= 0 && bounds.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth });
+JS, $width);
+                $this->assertSame(['channel' => true, 'fits' => true], $report);
+            }
+        }
+    }
+
     public function test_verification_failure_recovery_is_visible_on_mobile_and_desktop(): void
     {
         $this->member->forceFill(['email_verified_at' => null])->save();

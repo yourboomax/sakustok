@@ -6,9 +6,16 @@ use App\Models\User;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
 
 class CompanyService
 {
+    public const CONTACT_RULES = [
+        'address' => ['string', 'max:250'],
+        'hotline' => ['string', 'max:30', 'regex:/\A\+?(?:[() .-]*[0-9]){6,15}[() .-]*\z/'],
+        'support_email' => ['string', 'email:rfc', 'max:254'],
+    ];
+
     /**
      * Katalog publik berupa ringkasan layanan per kategori (brand dan jumlah produk),
      * karena daftar per produk berisi belasan ribu baris dan membuat halaman berukuran megabyte.
@@ -96,6 +103,12 @@ class CompanyService
     public function publicData(): array
     {
         $info = DB::table('settings')->whereIn('key', ['address', 'hotline', 'support_email', 'min_deposit', 'site_name', 'maintenance_message'])->pluck('value', 'key');
+        // Pengaturan lama bisa berisi spasi atau tanda baca saja.
+        foreach (self::CONTACT_RULES as $key => $rules) {
+            if (blank($info[$key] ?? null) || Validator::make([$key => $info[$key]], [$key => $rules])->fails()) {
+                $info->forget($key);
+            }
+        }
 
         return [
             'company' => $info,

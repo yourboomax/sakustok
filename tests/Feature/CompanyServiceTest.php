@@ -14,6 +14,34 @@ class CompanyServiceTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_public_help_shows_only_configured_channels_and_delivers_references_to_the_admin_inbox(): void
+    {
+        Http::preventStrayRequests();
+        Mail::fake();
+        foreach (['hotline' => '------', 'support_email' => '   ', 'address' => '  '] as $key => $value) {
+            DB::table('settings')->insert(compact('key', 'value'));
+        }
+        foreach (['/', '/kontak'] as $url) {
+            $this->get($url)->assertOk()->assertSee('Formulir kontak')->assertSee('referensi pesanan atau tagihan')
+                ->assertDontSee(['Hotline', 'Balasan melalui email Anda', 'Email bantuan', 'Telepon bantuan', '------']);
+        }
+        $this->post('/kontak', ['name' => 'Uji', 'email' => 'uji@example.test',
+            'message' => 'Periksa referensi DEP-UJI-01 dan SKS-UJI-02'])->assertRedirect('/kontak');
+        $this->get('/kontak')->assertSee('kotak pesan admin')->assertDontSee('DEP-UJI-01');
+        $this->actingAs(User::factory()->create(['status' => 'frozen']))->get('/admin/company')->assertForbidden();
+        $this->actingAs(User::factory()->create(['role' => 'admin']))->get('/admin/company')
+            ->assertOk()->assertSee('DEP-UJI-01')->assertSee('SKS-UJI-02')->assertSee('uji@example.test');
+        $input = ['address' => '', 'support_email' => 'help@example.test', 'hotline' => '------'];
+        $this->post('/admin/company', $input)->assertSessionHasErrors('hotline');
+        $this->post('/admin/company', [...$input, 'hotline' => '+1 202-555-0101'])->assertSessionHas('notice');
+        $this->get('/kontak')->assertSee('Telepon bantuan')->assertSee('+1 202-555-0101')
+            ->assertSee('Email bantuan')->assertSee('help@example.test')->assertSee('Formulir kontak');
+        $this->post('/admin/company', [...$input, 'hotline' => null])->assertSessionHas('notice');
+        $this->get('/')->assertDontSee('Telepon bantuan')->assertSee('Email bantuan');
+        Http::assertNothingSent();
+        Mail::assertNothingSent();
+    }
+
     public function test_contact_and_newsletter_validate_and_keep_personal_data_private(): void
     {
         Http::preventStrayRequests();

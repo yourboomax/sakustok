@@ -4,7 +4,7 @@
         <form method="POST" action="{{ route('admin.company') }}" class="grid items-end gap-4 md:grid-cols-2">
             @csrf
             <x-admin.field label="Alamat" name="address" :value="$company['address'] ?? ''" :required="false" />
-            <x-admin.field label="Hotline" name="hotline" :value="$company['hotline'] ?? ''" :required="false" />
+            <x-admin.field label="Telepon bantuan" name="hotline" type="tel" :value="$company['hotline'] ?? ''" :required="false" />
             <x-admin.field label="Email bantuan" name="support_email" type="email" :value="$company['support_email'] ?? ''" :required="false" />
             <x-admin.button>Simpan kontak publik</x-admin.button>
         </form>
