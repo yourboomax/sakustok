@@ -134,7 +134,8 @@ class AdminPanelTest extends TestCase
         $this->assertDatabaseMissing('settings', ['key' => 'trading_mode', 'value' => 'live']);
         $this->activateDeposits();
         $this->actingAs($this->member)->post('/deposit', ['method' => 'QRIS', 'amount' => 20000])->assertSessionHasErrors('amount');
-        $this->get('/faq')->assertSee('Rp30.000');
+        $this->get('/faq')->assertSee('Minimum deposit saat layanan tersedia adalah Rp30.000')
+            ->assertSee('Deposit belum tersedia.')->assertDontSee('Pilih Isi saldo di panel');
     }
 
     public function test_refund_repairs_only_missing_failed_entry_without_modifying_status(): void

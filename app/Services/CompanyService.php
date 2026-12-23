@@ -22,7 +22,13 @@ class CompanyService
      */
     public function catalog(): array
     {
-        $rows = $this->sellable()
+        try {
+            $query = $this->sellable();
+        } catch (H2hException) {
+            // Mode tak dikenali. Halaman publik tetap dapat dibuka tanpa penawaran.
+            return [];
+        }
+        $rows = $query
             ->groupBy('c.type', 'p.brand')->orderBy('p.brand')
             ->get(['c.type', 'p.brand', DB::raw('COUNT(*) AS total')]);
 

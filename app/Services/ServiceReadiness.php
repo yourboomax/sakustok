@@ -113,14 +113,19 @@ class ServiceReadiness
         $catalog = $sync && $sync->status !== 'success'
             ? $this->check('Katalog', $sync->status === 'failed' ? false : null, $sync->status === 'failed' ? 'Sinkronisasi gagal.' : 'Sinkronisasi belum selesai.', $action)
             : $this->recent('Katalog', $sync?->updated_at, 65, $action);
-        $mapped = DB::table('products as p')->whereNull('p.deleted_at')->join('product_prices as pp', 'pp.product_id', '=', 'p.id')
+        $mapped = $this->hasSellableProduct();
+
+        return [$catalog, $this->check('Pemetaan', $mapped, $mapped ? 'Ada SKU aktif yang memenuhi margin.' : 'Tidak ada SKU layak jual.',
+            'Periksa pemetaan, status penjual dan margin minimum.')];
+    }
+
+    private function hasSellableProduct(): bool
+    {
+        return DB::table('products as p')->whereNull('p.deleted_at')->join('product_prices as pp', 'pp.product_id', '=', 'p.id')
             ->join('supplier_products as s', 's.product_id', '=', 'p.id')
             ->where('p.environment', 'live')->where('p.status', 'active')->where('pp.tier', 'public')
             ->where('s.supplier', 'digiflazz')->where('s.is_active', true)->where('s.is_blocked', false)
             ->where('s.cost', '>', 0)->whereRaw('s.cost <= pp.price - CASE WHEN pp.min_margin > 0 THEN pp.min_margin ELSE 0 END')->exists();
-
-        return [$catalog, $this->check('Pemetaan', $mapped, $mapped ? 'Ada SKU aktif yang memenuhi margin.' : 'Tidak ada SKU layak jual.',
-            'Periksa pemetaan, status penjual dan margin minimum.')];
     }
 
     private function group(array $checks): array
@@ -198,7 +203,15 @@ class ServiceReadiness
         }
         $orders = $live && TradingMode::ordersEnabled();
         $deposits = $live && TradingMode::depositsEnabled();
-        $key = 'status.public.v1.'.(int) $orders.'.'.(int) $deposits;
+        // Jeda SKU terakhir dan perubahan mode tidak boleh mewarisi hasil siap selama TTL.
+        $mode = $live ? DB::table('settings')->where('key', 'trading_mode')->value('value') : null;
+        $modeState = match ($mode) {
+            null => 'unset',
+            'live' => 'live',
+            default => 'other',
+        };
+        $mapped = $orders && $this->hasSellableProduct();
+        $key = 'status.public.v2.'.(int) $orders.'.'.(int) $deposits.'.'.$modeState.'.'.(int) $mapped;
 
         return cache()->remember($key, 30, function () use ($orders, $deposits) {
             $report = $orders || $deposits ? $this->report() : [];
@@ -227,7 +240,13 @@ class ServiceReadiness
             $attributes->set(self::class, $this->report());
         }
 
-        return match ($attributes->get(self::class)[$service]['state']) {
+        return self::describe($service, $attributes->get(self::class)[$service]['state']);
+    }
+
+    public static function describe(string $service, string $state): string
+    {
+        return match ($state) {
+            'Belum tersedia' => $service.' belum tersedia.',
             self::READY => $service.' siap.',
             self::BLOCKED => $service.' sedang terhambat. Coba lagi nanti.',
             default => 'Kesiapan '.strtolower($service).' belum terverifikasi. Periksa riwayat sebelum mencoba lagi.',

@@ -107,7 +107,7 @@ class PublicSeoTest extends TestCase
 
         $faq = $schema('/faq')[1];
         $rendered = $this->html('/faq');
-        $this->assertSame(array_keys(Faq::items(10000, true, true)), array_column($faq['mainEntity'], 'name'));
+        $this->assertSame(array_keys(Faq::items([])), array_column($faq['mainEntity'], 'name'));
         foreach ($faq['mainEntity'] as $question) {
             $this->assertStringContainsString(e($question['name']), $rendered, 'Pertanyaan schema harus tampil di halaman.');
             $this->assertStringContainsString(e($question['acceptedAnswer']['text']), $rendered);

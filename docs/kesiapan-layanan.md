@@ -6,6 +6,8 @@ Buka Pusat monitoring sebagai admin. Kedua kartu menilai operasi produksi dari c
 - **Belum terverifikasi** berarti bukti belum lengkap, usang atau waktu tidak sesuai. Antrean kosong bukan bukti worker aktif.
 - **Siap** berarti seluruh indikator lolos berdasarkan bukti terakhir. Ini bukan jaminan layanan eksternal saat ini atau izin otomatis untuk mengaktifkan layanan.
 
+FAQ di beranda, halaman `/faq`, data terstruktur FAQ dan `/status` memakai ringkasan publik yang sama. **Belum tersedia** berarti gerbang layanan tertutup atau aplikasi di luar mode produksi. Cache 30 detik hanya memuat dua status dan waktu pemeriksaan. Perubahan gerbang, kesesuaian mode basis data atau ketersediaan SKU layak jual terakhir memisahkan hasil cache. Bukti operasional lain bisa tertinggal hingga 30 detik dibanding kartu admin. Setelah jeda, periksa kedua halaman dan pastikan formulir atau reservasi baru memang tertutup.
+
 ## Sebelum pembukaan
 
 1. Di lingkungan uji terisolasi, jalankan `php artisan test` dan `npm run build`. Periksa FAQ, halaman beli, isi saldo, dan monitoring pada layar kecil dan besar. Gunakan data sintetis dan pemasok tiruan. Jangan membuat transaksi nyata untuk menghijaukan indikator.
