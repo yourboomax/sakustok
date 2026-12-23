@@ -33,7 +33,7 @@
                 </div>
             @endforeach
         </dl>
-        <p class="mt-6 text-sm leading-6 text-slate-600">Status ini berlaku untuk layanan secara umum. Jika Anda sudah mengirim pesanan atau melakukan pembayaran, periksa riwayat di panel member sebelum mencoba lagi.</p>
+        <p class="mt-6 text-sm leading-6 text-slate-600">Status umum ini berdasarkan catatan terakhir dan dapat tertunda hingga 30 detik. Jika Anda sudah mengirim pesanan atau melakukan pembayaran, periksa riwayat di panel member sebelum mencoba lagi.</p>
         <div class="mt-5 flex flex-wrap items-center justify-between gap-3">
             <a class="inline-flex min-h-11 items-center rounded-xl bg-indigo-700 px-5 font-semibold text-white hover:bg-indigo-800" href="{{ route('status') }}">Perbarui status</a>
             <a class="inline-flex min-h-11 items-center font-semibold text-indigo-800 underline" href="{{ route('home') }}">Kembali ke beranda</a>

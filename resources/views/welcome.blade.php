@@ -94,7 +94,7 @@
             <div><h2 class="text-2xl font-bold tracking-tight">Sudah punya toko sendiri?</h2><p class="mt-2 text-slate-200">Kirim pesanan lewat API dan terima hasilnya melalui webhook.</p></div>
             <x-portal-action :href="route('docs')" icon="panduan">Baca panduan API</x-portal-action>
         </section>
-        <x-company-faq :minimum="$minimum" :orders-enabled="$ordersEnabled" :deposits-enabled="$depositsEnabled" />
+        <x-company-faq :items="$faq" :minimum="$minimum" />
         <x-company-testimonials :testimonials="$testimonials" />
         <x-company-products :services="$services" />
         <x-company-contact :company="$company" />

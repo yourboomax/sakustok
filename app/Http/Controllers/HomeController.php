@@ -4,7 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\CompanyRequest;
 use App\Services\CompanyService;
-use App\Services\TradingMode;
+use App\Services\ServiceReadiness;
+use App\Support\Faq;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\View\View;
 
@@ -14,12 +15,12 @@ class HomeController
 
     public function __invoke(): View
     {
-        return view('welcome', $this->data());
+        return view('welcome', $this->data('home'));
     }
 
     public function page(string $page): View
     {
-        return view('company', ['page' => $page, ...$this->data()]);
+        return view('company', ['page' => $page, ...$this->data($page)]);
     }
 
     public function contact(CompanyRequest $request): RedirectResponse
@@ -43,9 +44,13 @@ class HomeController
         return redirect()->to(route('home').'#testimoni')->with('testimonial_sent', 'Ulasan Anda sudah diterima dan menunggu peninjauan.');
     }
 
-    private function data(): array
+    private function data(string $page): array
     {
-        $catalog = $this->company->catalog();
+        $data = $this->company->publicData();
+        $catalog = in_array($page, ['home', 'produk'], true) ? $this->company->catalog() : [];
+        if (in_array($page, ['home', 'faq'], true)) {
+            $data['faq'] = Faq::items(app(ServiceReadiness::class)->publicStatus()['services']);
+        }
         $services = [];
         foreach (['game' => 'Top up game', 'pulsa' => 'Pulsa reguler', 'data' => 'Paket data', 'listrik' => 'PPOB', 'voucher' => 'Voucher', 'streaming' => 'Streaming'] as $icon => $title) {
             $key = $icon === 'listrik' ? 'ppob' : $icon;
@@ -59,7 +64,6 @@ class HomeController
         $services['dompet'] = ['Saldo reseller', 'Pencatatan saldo dan transaksi setelah layanan aktif', route('docs')];
         $services['api'] = ['API H2H', 'Panduan integrasi', route('docs')];
 
-        return [...$this->company->publicData(), 'ordersEnabled' => TradingMode::ordersEnabled(),
-            'depositsEnabled' => TradingMode::depositsEnabled(), 'catalog' => $catalog, 'services' => $services];
+        return [...$data, 'catalog' => $catalog, 'services' => $services];
     }
 }

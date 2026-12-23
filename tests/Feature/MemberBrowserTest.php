@@ -51,6 +51,27 @@ class MemberBrowserTest extends TestCase
             .str_ireplace('</script', '<\/script', $js)."\n".$script."\n</script>";
     }
 
+    public function test_guests_can_open_faq_and_status_without_false_availability(): void
+    {
+        auth()->logout();
+        foreach ([390, 1440] as $width) {
+            foreach (['/faq', '/status'] as $url) {
+                $report = $this->inspectPage($url, <<<'JS'
+const main = document.querySelector('main');
+const questions = [...main.querySelectorAll('#faq summary')];
+questions.forEach(q => q.click());
+await tick();
+const services = [...main.querySelectorAll('dd')].map(el => el.innerText.trim());
+result({ fits: document.documentElement.scrollWidth <= innerWidth,
+    available: questions.length ? main.innerText.includes('Deposit belum tersedia.') && main.innerText.includes('Pembelian belum tersedia.')
+        && !!main.querySelector('a[href$="/status"]') : services.length === 2 && services.every(s => s === 'Belum tersedia'),
+    visible: !!main.offsetHeight && !/Deposit siap|Pembelian siap/.test(main.innerText) });
+JS, $width);
+                $this->assertSame(['fits' => true, 'available' => true, 'visible' => true], $report, $url);
+            }
+        }
+    }
+
     public function test_public_contact_only_offers_the_form_without_configured_channels(): void
     {
         auth()->logout();

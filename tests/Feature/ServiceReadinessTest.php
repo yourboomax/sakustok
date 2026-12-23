@@ -127,6 +127,29 @@ class ServiceReadinessTest extends TestCase
         Queue::assertNothingPushed();
     }
 
+    public function test_faq_home_and_status_use_one_public_snapshot_and_fail_closed_with_invalid_mode(): void
+    {
+        $this->partialMock(ServiceReadiness::class)->shouldReceive('report')->twice()->andReturn([
+            'Pembelian' => ['state' => 'Terhambat'], 'Deposit' => ['state' => 'Belum terverifikasi'],
+        ], [
+            'Pembelian' => ['state' => 'Siap'], 'Deposit' => ['state' => 'Siap'],
+        ]);
+        $this->get('/status')->assertOk()->assertSee('Terhambat');
+        foreach (['/faq', '/'] as $url) {
+            $this->get($url)->assertOk()->assertSee('Pembelian sedang terhambat.')
+                ->assertSee('Kesiapan deposit belum terverifikasi')->assertDontSee('Deposit siap.');
+        }
+        $this->travel(31)->seconds();
+        $this->get('/faq')->assertOk()->assertSee('Deposit siap.');
+        $this->get('/status')->assertViewHas('services', ['Pembelian' => 'Siap', 'Deposit' => 'Siap']);
+        config(['h2h.driver' => 'invalid']);
+        foreach (['/faq', '/'] as $url) {
+            $this->get($url)->assertOk()->assertSee('Pembelian belum tersedia.')->assertSee('Deposit belum tersedia.')
+                ->assertDontSee('hidden-test')->assertDontSee('Deposit siap.');
+        }
+        Http::assertNothingSent();
+    }
+
     public function test_public_cache_is_short_lived_and_never_contains_admin_or_personal_data(): void
     {
         $private = 'internal-only-123';
@@ -143,7 +166,7 @@ class ServiceReadinessTest extends TestCase
         $ready = ['Pembelian' => 'Siap', 'Deposit' => 'Siap'];
         $page = $this->get('/status')->assertOk()->assertViewHas('services', $ready);
         $asOf = $page->viewData('asOf');
-        $this->assertSame(['services' => $ready, 'asOf' => $asOf], cache('status.public.v1.1.1'));
+        $this->assertSame(['services' => $ready, 'asOf' => $asOf], cache('status.public.v2.1.1.unset.0'));
         $this->travel(29)->seconds();
         $again = $this->actingAs($member)->get('/status?detail=1')->assertOk()
             ->assertViewHas('asOf', $asOf)->assertViewHas('services', $ready);
@@ -188,11 +211,11 @@ class ServiceReadinessTest extends TestCase
         $closed = ['Pembelian' => 'Terhambat', 'Deposit' => 'Belum tersedia'];
 
         $asOf = $this->get('/status')->assertOk()->assertViewHas('services', $available)->viewData('asOf');
-        $this->assertSame($available, cache('status.public.v1.1.1')['services']);
+        $this->assertSame($available, cache('status.public.v2.1.1.unset.0')['services']);
         $this->travel(5)->seconds();
         $methods->update($admin, $disabled);
         $this->get('/status')->assertOk()->assertViewHas('services', $closed)->assertDontSee($asOf);
-        $this->assertSame($closed, cache('status.public.v1.1.0')['services']);
+        $this->assertSame($closed, cache('status.public.v2.1.0.unset.0')['services']);
         $this->travel(5)->seconds();
         $methods->update($admin, ['BRIVA' => 'on'] + $disabled);
         $this->get('/status')->assertOk()->assertViewHas('services', $available)->assertViewHas('asOf', $asOf);
@@ -261,6 +284,8 @@ class ServiceReadinessTest extends TestCase
         $this->assertSame('Belum terverifikasi', $service->report()['Pembelian']['state']);
         $mapping->update(['is_blocked' => true]);
         $this->assertSame('Terhambat', $service->report()['Pembelian']['state']);
+        $this->get('/status')->assertOk()->assertViewHas('services', fn ($states) => $states['Pembelian'] === 'Terhambat');
+        $this->get('/faq')->assertOk()->assertSee('Pembelian sedang terhambat.')->assertDontSee('Pembelian siap.');
         Http::assertNothingSent();
     }
 

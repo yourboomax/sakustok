@@ -3,7 +3,7 @@
     $title = $seo['title'];
     $jsonLd = [\App\Support\Seo::breadcrumb([['name' => 'Beranda', 'url' => \App\Support\Seo::url('/')], ['name' => $title, 'url' => \App\Support\Seo::url($page)]])];
     if ($page === 'faq') {
-        $jsonLd[] = \App\Support\Seo::faqPage(\App\Support\Faq::items($minimum, $ordersEnabled, $depositsEnabled));
+        $jsonLd[] = \App\Support\Seo::faqPage($faq);
     }
 @endphp
 <!DOCTYPE html>
@@ -51,7 +51,7 @@
                 <x-company-contact :company="$company" />
                 @break
             @case('faq')
-                <x-company-faq :minimum="$minimum" :orders-enabled="$ordersEnabled" :deposits-enabled="$depositsEnabled" />
+                <x-company-faq :items="$faq" :minimum="$minimum" />
                 @break
             @case('testimoni')
                 <x-company-testimonials :testimonials="$testimonials" />
