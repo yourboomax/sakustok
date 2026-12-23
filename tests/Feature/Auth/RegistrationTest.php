@@ -24,6 +24,18 @@ class RegistrationTest extends TestCase
         $this->get('/register')->assertOk()->assertSee('Nomor WhatsApp')->assertSee('Ketentuan Layanan');
     }
 
+    public function test_registration_discloses_whatsapp_collection_before_consent_and_links_the_privacy_notice(): void
+    {
+        $this->get('/register')->assertOk()->assertSeeInOrder(['Nomor WhatsApp', 'wajib dan hanya bisa dipakai untuk satu akun',
+            'admin', 'verifikasi melalui email', 'Saya menyetujui', 'Kebijakan Privasi'])
+            ->assertSee('aria-describedby="whatsapp-help"', false)->assertSee(route('company.page', 'privasi'));
+        $this->get('/privasi')->assertOk()->assertSee('Nomor WhatsApp')->assertSee('628')
+            ->assertSee('mencegah penggunaan nomor yang sama')->assertSee('riwayat audit')
+            ->assertSee('profil')->assertSee('melalui email')->assertSee('OTP WhatsApp');
+        $this->post('/register', $this->form(['whatsapp' => '']))->assertSessionHasErrors('whatsapp');
+        $this->assertDatabaseCount('users', 0);
+    }
+
     public function test_new_users_can_register(): void
     {
         $response = $this->post('/register', $this->form());
