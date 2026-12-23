@@ -53,9 +53,11 @@ class MemberFlowTest extends TestCase
         $this->get('/beli?layanan=game')->assertOk()->assertSee('Free Fire')->assertDontSee('86 Diamonds')->assertDontSee('name="destination"', false);
         $this->get('/beli?layanan=game&brand=Free%20Fire')->assertOk()->assertViewHas('initialBrand', 'Free Fire')->assertSee('70 Diamonds')->assertDontSee('86 Diamonds');
         $this->get('/beli?layanan=pulsa&brand=Free%20Fire')->assertOk()->assertViewHas('initialBrand', '')->assertDontSee('70 Diamonds');
-        $this->get('/deposit')->assertOk()->assertSee('Top-up saldo')->assertSee('Virtual Account');
+        $this->get('/deposit')->assertOk()->assertSee('Top-up saldo')
+            ->assertDontSee('Langkah-langkah deposit')->assertDontSee('name="method"', false);
         $this->post('/deposit', ['method' => 'QRIS', 'amount' => 100000])->assertSessionHasErrors('h2h');
         $this->activateDeposits();
+        $this->get('/deposit')->assertOk()->assertSee('Virtual Account')->assertSee('name="method"', false);
         $this->post('/deposit', ['method' => 'QRIS', 'amount' => 500])->assertSessionHasErrors('amount');
         $this->post('/deposit', ['method' => 'QRIS', 'amount' => 100000])->assertRedirect('/deposit/riwayat');
         $this->get('/deposit/riwayat')->assertOk()->assertSee('Rp100.000')->assertSee('Dibayar');

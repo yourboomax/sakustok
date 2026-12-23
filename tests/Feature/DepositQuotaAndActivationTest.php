@@ -93,6 +93,26 @@ class DepositQuotaAndActivationTest extends TestCase
         $this->assertSame(1, Deposit::where('user_id', $this->member->id)->where('status', 'unpaid')->count());
     }
 
+    public function test_review_occupies_a_slot_only_while_unpaid_and_before_its_deadline(): void
+    {
+        $this->freezeTime();
+        config(['h2h.tripay.max_active_invoices' => 1]);
+        foreach (['paid', 'failed', 'expired', 'unpaid'] as $status) {
+            $this->makeDeposit(['user_id' => $this->member->id, 'merchant_ref' => 'CASE-'.$status,
+                'status' => $status, 'expired_at' => now()->addMinute(), 'needs_review' => true]);
+        }
+        $this->actingAs($this->member)->get('/deposit')->assertOk()->assertViewHas('activeInvoices', 1)
+            ->assertSee('Tagihan aktif: 1 dari 1')->assertSee('Kuota tagihan penuh')
+            ->assertSee('termasuk yang sedang ditinjau')->assertDontSee('name="method"', false);
+        $this->post('/deposit', ['amount' => 50000, 'method' => 'QRIS'])->assertSessionHasErrors('h2h');
+        $this->assertDatabaseCount('deposits', 4);
+        $this->assertDatabaseCount('balance_mutations', 0);
+        $this->travel(60)->seconds();
+        $this->get('/deposit')->assertOk()->assertViewHas('activeInvoices', 0)
+            ->assertDontSee('Kuota tagihan penuh')->assertSee('name="method"', false);
+        $this->assertDatabaseHas('deposits', ['merchant_ref' => 'CASE-unpaid', 'needs_review' => true]);
+    }
+
     public function test_expired_active_invoice_is_closed_before_quota_check(): void
     {
         config(['h2h.tripay.max_active_invoices' => 1]);

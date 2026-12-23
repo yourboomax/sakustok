@@ -263,6 +263,12 @@ class DepositService
         return max(0, (int) config('h2h.tripay.max_active_invoices'));
     }
 
+    /** Tagihan belum pasti di gateway tetap memakai slot sampai final atau jatuh tempo. */
+    public function activeInvoiceCount(int $userId): int
+    {
+        return Deposit::where('user_id', $userId)->where('status', 'unpaid')->where('expired_at', '>', now())->count();
+    }
+
     /** Tutup tagihan member yang sudah lewat tenggat tetapi masih tercatat belum dibayar. */
     private function closeExpired(User $user): void
     {
@@ -286,10 +292,9 @@ class DepositService
         if ($quota === 0) {
             return;
         }
-        $active = Deposit::where('user_id', $user->id)->where('status', 'unpaid')->where('expired_at', '>', now())->count();
-        if ($active >= $quota) {
+        if ($this->activeInvoiceCount($user->id) >= $quota) {
             throw new H2hException('29', 'Kuota tagihan deposit aktif penuh ('.$quota
-                .'). Selesaikan pembayaran tagihan lama lewat riwayat deposit atau tunggu hingga kedaluwarsa.', 429);
+                .'). Periksa riwayat deposit. Jika pembayaran sedang ditinjau, hubungi admin dan jangan membayar ulang.', 429);
         }
     }
 

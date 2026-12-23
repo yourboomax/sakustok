@@ -12,9 +12,9 @@ Mematikan saklar atau seluruh metode menutup reservasi baru. Permintaan yang sud
 
 ## Kuota tagihan aktif
 
-`DEPOSIT_MAX_ACTIVE_INVOICES` (bawaan `3`, `0` = tanpa batas) membatasi jumlah tagihan `unpaid` yang belum kedaluwarsa per member. Sebelum membuat tagihan baru, `DepositService::create()` menutup tagihan member yang sudah lewat tenggat, mengunci baris member, lalu menghitung tagihan aktif. Bila penuh, permintaan ditolak dengan kode `29` (HTTP 429) dan pesan yang menyebut batas serta cara menyelesaikannya. Tagihan `paid`, `expired`, `failed`, atau yang perlu tinjauan tidak memakai kuota.
+`DEPOSIT_MAX_ACTIVE_INVOICES` (bawaan `3`, `0` = tanpa batas) membatasi jumlah tagihan `unpaid` yang belum kedaluwarsa per member. Sebelum membuat tagihan baru, `DepositService::create()` menutup tagihan member yang sudah lewat tenggat, mengunci baris member, lalu menghitung tagihan aktif. Bila penuh, permintaan ditolak dengan kode `29` (HTTP 429) dan pesan yang menyebut batas serta cara menyelesaikannya. Tagihan `unpaid` yang belum jatuh tempo tetap memakai kuota meskipun ditandai `needs_review`, termasuk ketika referensi gateway belum diterima. Tagihan `paid`, `expired`, `failed` dan tagihan yang sudah mencapai tenggat tidak memakai kuota.
 
-Penutupan tagihan kedaluwarsa dijalankan di luar transaksi pembuatan, jadi tetap tersimpan walau tagihan baru ditolak. Bila pembuatan di gateway gagal, tagihan tetap dicatat untuk ditinjau (`needs_review`) dan memakai kuota sampai admin menyelesaikannya, karena tagihan di gateway mungkin sudah tercipta.
+Penutupan tagihan kedaluwarsa dijalankan di luar transaksi pembuatan, jadi tetap tersimpan walau tagihan baru ditolak. Bila pembuatan di gateway gagal, tagihan tetap dicatat untuk ditinjau (`needs_review`) karena tagihan di gateway mungkin sudah tercipta. Saat kuota penuh, formulir penerbitan disembunyikan. Periksa riwayat atau hubungi admin. Jangan membayar ulang saat hasil sebelumnya belum pasti. Berakhirnya kuota tidak menghapus penanda tinjauan.
 
 ## Idempotensi
 

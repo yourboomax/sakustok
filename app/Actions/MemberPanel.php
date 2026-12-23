@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Services\AdminOperations;
 use App\Services\CatalogService;
 use App\Services\Deposits\DepositMethods;
+use App\Services\Deposits\DepositService;
 use App\Services\TradingMode;
 use App\Services\WalletService;
 use App\Support\ProductInputProfile;
@@ -186,6 +187,9 @@ class MemberPanel
 
     public function deposit(User $user): array
     {
+        $service = app(DepositService::class);
+        $quota = $service->quota();
+        $count = $service->activeInvoiceCount($user->id);
         $groups = [];
         foreach (DepositMethods::active() as $code => $label) {
             $groups[$code === 'QRIS' ? 'QRIS' : (str_ends_with($code, 'VA') ? 'Virtual Account' : 'Lainnya')][$code] = $label;
@@ -197,9 +201,9 @@ class MemberPanel
             'minimum' => app(AdminOperations::class)->settings()['min_deposit'],
             'methodGroups' => $groups,
             'recent' => Deposit::where('user_id', $user->id)->latest('id')->limit(5)->get(),
-            'activeInvoices' => Deposit::where('user_id', $user->id)->where('status', 'unpaid')
-                ->where('expired_at', '>', now())->count(),
-            'invoiceQuota' => max(0, (int) config('h2h.tripay.max_active_invoices')),
+            'activeInvoices' => $count,
+            'invoiceQuota' => $quota,
+            'quotaFull' => $quota > 0 && $count >= $quota,
         ];
     }
 

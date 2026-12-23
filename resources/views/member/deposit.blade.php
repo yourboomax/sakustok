@@ -25,12 +25,14 @@
                     <h2 class="text-lg font-bold uppercase tracking-wide">Top-up saldo</h2>
                     <p class="text-sm text-slate-600">Saldo <strong class="tabular-nums text-[#0a1938]">Rp{{ number_format($balance, 0, ',', '.') }}</strong></p>
                 </div>
-                @if ($depositsEnabled)
-                    @if ($invoiceQuota > 0)
-                        <p class="mt-3 text-xs text-slate-600" role="note">Tagihan aktif: {{ $activeInvoices }} dari {{ $invoiceQuota }}. Tagihan yang belum dibayar memakai kuota sampai kedaluwarsa.</p>
-                    @endif
+                @if ($invoiceQuota > 0)
+                    <p class="mt-3 text-sm text-slate-600" role="note">Tagihan aktif: {{ $activeInvoices }} dari {{ $invoiceQuota }}. Tagihan yang belum lunas, termasuk yang sedang ditinjau, memakai kuota sampai ditutup atau kedaluwarsa.</p>
+                @endif
+                @if ($quotaFull)
+                    <p class="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">Kuota tagihan penuh. Periksa <a href="{{ route('deposits.history') }}" class="font-semibold underline">riwayat deposit</a>. Jika pembayaran sedang ditinjau, hubungi admin dan jangan membayar ulang.</p>
+                @elseif ($depositsEnabled)
                     <form method="POST" action="{{ route('deposits.store') }}" class="mt-4 space-y-4"
-                          x-data="{ group: @js($first), method: @js($method), amount: @js((int) old('amount', $minimum)), sent: false, groups: @js($methodGroups) }" @submit="sent = true">
+                          x-data="{ group: @js($first), method: @js($method), amount: @js((int) old('amount', $minimum)), sent: false, groups: @js($methodGroups) }" @submit="sent ? $event.preventDefault() : sent = true">
                         @csrf
                         <fieldset>
                             <legend class="mb-2 text-sm font-semibold">Pembayaran</legend>
@@ -54,7 +56,7 @@
                         <div class="flex flex-wrap gap-2" aria-label="Nominal cepat">
                             @foreach ([50000, 100000, 250000, 500000, 1000000] as $quick)
                                 @if ($quick >= $minimum)
-                                    <button type="button" @click="amount = {{ $quick }}" :class="amount === {{ $quick }} ? 'border-teal-600 bg-teal-50 text-teal-900' : 'border-slate-300'" class="min-h-10 rounded-lg border px-3 text-sm font-semibold tabular-nums">{{ number_format($quick / 1000, 0, ',', '.') }}rb</button>
+                                    <button type="button" @click="amount = {{ $quick }}" :class="amount === {{ $quick }} ? 'border-teal-600 bg-teal-50 text-teal-900' : 'border-slate-300'" class="min-h-10 rounded-lg border px-3 text-sm font-semibold tabular-nums">{{ number_format(intdiv($quick, 1000), 0, ',', '.') }}rb</button>
                                 @endif
                             @endforeach
                         </div>
@@ -71,7 +73,7 @@
             </section>
             <aside class="member-card space-y-4 text-sm leading-6">
                 <h2 class="text-lg font-bold">Informasi</h2>
-                @if ($methodGroups)
+                @if ($depositsEnabled && ! $quotaFull)
                     <div>
                         <p class="font-semibold">Langkah-langkah deposit</p>
                         <ul class="mt-1 list-disc space-y-1 pl-5 text-slate-700">
