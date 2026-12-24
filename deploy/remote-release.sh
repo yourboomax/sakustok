@@ -17,6 +17,7 @@ case "$APP" in "$HOME/sakustok") ;; *) fail "Target tidak valid" ;; esac
 [ -s "$APP/.env" ] || fail ".env tidak ditemukan; ini bukan instalasi yang sudah berjalan"
 cd "$APP"
 
+[ -f storage/app/deployed-sha.txt ] || fail "Berkas storage/app/deployed-sha.txt tidak ditemukan"
 read -r CURRENT < storage/app/deployed-sha.txt
 say "Versi saat ini: ${CURRENT:0:7}"
 if [ "$CURRENT" = "$SHA" ]; then
@@ -43,6 +44,8 @@ say "Produk sebelum rilis: $PRODUCTS_BEFORE"
 
 # 1. Kode dan dependensi. Arsip berisi public/build sehingga manifest dan aset baru tiba bersama.
 tar -xf "$RELEASE" -C "$APP"
+[ -f public/build/manifest.json ] && [ ! -L public/build/manifest.json ] && [ -s public/build/manifest.json ] \
+    || fail "Manifest Vite (public/build/manifest.json) hilang, berupa symlink, atau kosong setelah ekstraksi arsip"
 "$COMPOSER_BIN" install --no-dev --optimize-autoloader --no-interaction --no-progress --quiet
 say "Kode dan dependensi terpasang"
 
