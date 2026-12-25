@@ -6,12 +6,17 @@ use App\Models\Deposit;
 use App\Models\User;
 use App\Services\Deposits\DepositActivationService;
 use App\Services\Deposits\DepositMethods;
+use App\Services\Deposits\DepositService;
+use App\Services\Deposits\TripayDetail;
+use App\Services\Deposits\TripayDriver;
+use App\Services\H2hException;
 use App\Services\TradingMode;
 use App\Services\WalletService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
@@ -20,6 +25,7 @@ class TripayReconcileTest extends TestCase
     use RefreshDatabase;
 
     private Deposit $row;
+
     private array $detail;
 
     protected function setUp(): void
@@ -37,7 +43,7 @@ class TripayReconcileTest extends TestCase
         $this->row = Deposit::create(['user_id' => $user->id, 'merchant_ref' => 'DEP1', 'gateway_ref' => 'T1',
             'method' => 'QRIS', 'environment' => 'live', 'status' => 'unpaid', 'amount' => 50000,
             'fee' => 500, 'expired_at' => now()->addHour(), 'created_at' => now()->subMinutes(10)]);
-        $this->row->update(['invoice_mac' => app(\App\Services\Deposits\TripayDriver::class)->invoiceMac($this->row)]);
+        $this->row->update(['invoice_mac' => app(TripayDriver::class)->invoiceMac($this->row)]);
         $this->detail = ['reference' => 'T1', 'merchant_ref' => 'DEP1', 'payment_method' => 'QRIS',
             'amount' => 50500, 'fee_customer' => 500, 'fee_merchant' => 0, 'total_fee' => 500,
             'amount_received' => 50000, 'status' => 'PAID', 'paid_at' => (string) now()->timestamp,
@@ -142,7 +148,7 @@ class TripayReconcileTest extends TestCase
     public function test_changed_merchant_cannot_settle_or_reopen(): void
     {
         config(['h2h.tripay.merchant' => 'another']);
-        $this->assertFalse(app(\App\Services\Deposits\DepositService::class)->canReopen($this->row->user, $this->row));
+        $this->assertFalse(app(DepositService::class)->canReopen($this->row->user, $this->row));
         $this->sendCallback();
         $this->outcome('unpaid', true);
     }
@@ -182,7 +188,7 @@ class TripayReconcileTest extends TestCase
         $this->sendCallback('PAID', ['merchant_ref' => 'OLD-PAID', 'reference' => 'T2']);
         $this->assertSame($before, array_intersect_key($paid->refresh()->getAttributes(), $before));
         $this->travel(61)->minutes();
-        app(\App\Services\Deposits\DepositService::class)->expire();
+        app(DepositService::class)->expire();
         $this->sendCallback();
         $this->sendCallback();
         $this->assertSame('expired', $this->row->refresh()->status);
@@ -218,21 +224,31 @@ class TripayReconcileTest extends TestCase
     public function test_review_requires_admin_and_audits_without_credit(): void
     {
         $url = route('admin.deposits.update', $this->row);
-        $flag = ['action' => 'flag', 'reason' => 'Periksa tagihan ini'];
+        $flag = ['action' => 'flag', 'reason' => 'Periksa tagihan ini', 'password' => 'password', 'request_id' => (string) Str::uuid()];
         $this->actingAs($this->row->user)->post($url, $flag)->assertForbidden();
         $admin = User::factory()->create(['role' => 'admin']);
         $this->actingAs($admin)->post($url, $flag)->assertRedirect()->assertSessionHasNoErrors();
         $this->outcome('unpaid', true);
         $this->assertDatabaseHas('audit_logs', ['subject_id' => $this->row->id, 'actor_id' => $admin->id, 'action' => 'deposit.flag']);
-        $resolve = ['action' => 'resolve', 'reason' => 'Bukti diperiksa admin'];
-        $this->post($url, $resolve)->assertSessionHasErrors('h2h');
+        // Klik ganda ditolak.
+        $this->post($url, $flag)->assertSessionHasErrors('h2h');
+        $resolve = fn () => ['action' => 'resolve', 'reason' => 'Bukti diperiksa admin', 'password' => 'password',
+            'request_id' => (string) Str::uuid(), 'otp' => $this->otp($admin)];
+        $this->post($url, $resolve())->assertSessionHasErrors('h2h');
         $this->sendCallback();
         $this->outcome('unpaid', true);
         $this->travel(61)->minutes();
-        app(\App\Services\Deposits\DepositService::class)->expire();
-        $this->post($url, $resolve)->assertRedirect()->assertSessionHasNoErrors();
+        app(DepositService::class)->expire();
+        $this->post($url, $resolve())->assertRedirect()->assertSessionHasNoErrors();
+        // Satu admin tidak dapat menutup tinjauan. Pengaju juga tidak dapat menyetujui sendiri.
+        $this->outcome('expired', true);
+        $this->approvePendingAs($admin)->assertSessionHasErrors('h2h');
+        $this->outcome('expired', true);
+        $checker = User::factory()->create(['role' => 'admin']);
+        $this->approvePendingAs($checker)->assertSessionHasNoErrors();
         $this->outcome('expired');
-        $this->assertDatabaseHas('audit_logs', ['subject_id' => $this->row->id, 'actor_id' => $admin->id, 'action' => 'deposit.resolve']);
+        $after = json_decode(DB::table('audit_logs')->where('action', 'approval.approved')->where('actor_id', $checker->id)->value('after'), true);
+        $this->assertSame(['deposit.resolve', ['deposit', $this->row->id], $admin->id], [$after['type'], $after['target'], $after['maker_id']]);
     }
 
     public function test_exact_expiry_during_lookup_is_never_credited(): void
@@ -262,9 +278,9 @@ class TripayReconcileTest extends TestCase
             ]]);
         });
         try {
-            app(\App\Services\Deposits\DepositService::class)->create($this->row->user, ['amount' => 50000, 'method' => 'QRIS']);
+            app(DepositService::class)->create($this->row->user, ['amount' => 50000, 'method' => 'QRIS']);
             $this->fail('Duplicate accepted');
-        } catch (\App\Services\H2hException $error) {
+        } catch (H2hException $error) {
             $this->assertStringNotContainsString('T1', $error->getMessage());
         }
         $this->assertDatabaseHas('deposits', ['gateway_ref' => null, 'needs_review' => true]);
@@ -286,7 +302,7 @@ class TripayReconcileTest extends TestCase
                 'status' => 'UNPAID', 'paid_at' => null, 'checkout_url' => 'https://tripay.co.id/checkout/T2',
             ]]);
         });
-        $service = app(\App\Services\Deposits\DepositService::class);
+        $service = app(DepositService::class);
         $user = $this->row->user;
         $url = $service->create($user, ['amount' => 50000, 'method' => 'QRIS']);
         $this->row = Deposit::where('gateway_ref', 'T2')->firstOrFail();
@@ -303,9 +319,9 @@ class TripayReconcileTest extends TestCase
     {
         Http::fake(['*' => Http::failedConnection()]);
         try {
-            app(\App\Services\Deposits\DepositService::class)->create($this->row->user, ['amount' => 50000, 'method' => 'QRIS']);
+            app(DepositService::class)->create($this->row->user, ['amount' => 50000, 'method' => 'QRIS']);
             $this->fail('Timeout accepted');
-        } catch (\App\Services\H2hException $error) {
+        } catch (H2hException $error) {
             $this->assertStringNotContainsString('fake-secret', $error->getMessage());
             $this->assertDatabaseHas('deposits', ['gateway_ref' => null, 'needs_review' => true, 'checkout_url' => null]);
         }
@@ -318,7 +334,7 @@ class TripayReconcileTest extends TestCase
         Http::fake(['*' => Http::response(['success' => true, 'data' => $this->detail])]);
         $this->mock(WalletService::class)->shouldReceive('creditDeposit')->once()->andThrow(new \RuntimeException('rollback'));
         try {
-            app(\App\Services\Deposits\DepositService::class)->reconcile($this->row->refresh(), app(\App\Services\Deposits\TripayDetail::class), false);
+            app(DepositService::class)->reconcile($this->row->refresh(), app(TripayDetail::class), false);
             $this->fail('Missing rollback');
         } catch (\RuntimeException $error) {
             $this->assertSame('rollback', $error->getMessage());
@@ -331,8 +347,8 @@ class TripayReconcileTest extends TestCase
 
     public function test_two_readers_of_same_snapshot_cannot_double_credit(): void
     {
-        $service = app(\App\Services\Deposits\DepositService::class);
-        $driver = app(\App\Services\Deposits\TripayDetail::class);
+        $service = app(DepositService::class);
+        $driver = app(TripayDetail::class);
         $snapshot = $this->row->refresh();
         Http::fake(['*' => Http::response(['success' => true, 'data' => $this->detail])]);
         $this->assertSame('paid', $service->reconcile($snapshot, $driver, false));
@@ -350,9 +366,9 @@ class TripayReconcileTest extends TestCase
             ]]);
         });
         try {
-            app(\App\Services\Deposits\DepositService::class)->create($this->row->user, ['amount' => 50000, 'method' => 'QRIS']);
+            app(DepositService::class)->create($this->row->user, ['amount' => 50000, 'method' => 'QRIS']);
             $this->fail('Wrong channel accepted');
-        } catch (\App\Services\H2hException) {
+        } catch (H2hException) {
             $this->assertDatabaseHas('deposits', ['gateway_ref' => null, 'needs_review' => true]);
         }
         $this->outcome('unpaid');

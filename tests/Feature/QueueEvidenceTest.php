@@ -47,8 +47,9 @@ class QueueEvidenceTest extends TestCase
 
         $processor = $this->mock(TransactionProcessor::class);
         $processor->shouldReceive('process')->twice()->with(123, null);
+        $processor->shouldReceive('failoverReady')->with(123)->andReturnNull();
         $task = new ProcessTransaction(123);
-        $lock = Cache::lock($task->middleware()[0]->getLockKey($task), 90);
+        $lock = Cache::lock(ProcessTransaction::lockKey(123), ProcessTransaction::LOCK_SECONDS);
         $this->assertTrue($lock->get());
         $worker = app('queue.worker');
         try {

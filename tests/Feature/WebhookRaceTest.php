@@ -12,6 +12,7 @@ use App\Services\TransactionProcessor;
 use App\Services\TransactionService;
 use App\Services\WalletService;
 use App\Services\WebhookService;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -140,7 +141,7 @@ class WebhookRaceTest extends RaceTestCase
         $this->race->popWebhook()->fire();
         Http::assertSentCount(1);
         $this->assertDatabaseHas('webhook_deliveries', ['id' => $id, 'http_status' => 204]);
-        $this->actingAs(User::sole())->get('/integrasi')->assertOk()->assertSeeText('HTTP 204');
+        $this->actingAs(User::where('role', 'member')->sole())->get('/integrasi')->assertOk()->assertSeeText('HTTP 204');
     }
 
     public function test_serial_control(): void
@@ -167,14 +168,16 @@ class WebhookRaceTest extends RaceTestCase
         $this->assertSame(0, $this->worker(901, 503)[2]);
         $args = ['id' => $this->id, 'token' => $row->claim_token];
         $this->artisan('webhooks:recover', $args)->assertFailed();
+        $admin = User::factory()->create(['role' => 'admin']);
+        $args['--actor'] = $admin->id;
         $args['--sender-stopped'] = true;
         if ($sent) {
-            $this->artisan('webhooks:recover', $args)->assertFailed();
+            $this->artisan('webhooks:recover', $args)->expectsQuestion('Kode autentikator admin', $this->otp($admin))->assertFailed();
             $args[$received ? '--received' : '--retry-unknown'] = true;
         }
-        $this->artisan('webhooks:recover', [...$args, 'token' => 'stale'])->assertFailed();
-        $this->artisan('webhooks:recover', $args)->assertSuccessful();
-        $this->artisan('webhooks:recover', $args)->assertFailed();
+        $this->artisan('webhooks:recover', [...$args, 'token' => 'stale'])->expectsQuestion('Kode autentikator admin', $this->otp($admin))->assertFailed();
+        $this->artisan('webhooks:recover', $args)->expectsQuestion('Kode autentikator admin', $this->otp($admin))->assertSuccessful();
+        $this->artisan('webhooks:recover', $args)->expectsQuestion('Kode autentikator admin', $this->otp($admin))->assertFailed();
         $audit = DB::table('audit_logs')->where('action', 'webhook.sender_stopped')->sole();
         $this->assertSame($this->id, $audit->subject_id);
         $this->assertSame(['decision' => $sent ? ($received ? 'confirmed' : 'unknown') : 'unsent'], json_decode($audit->after, true));
@@ -182,8 +185,8 @@ class WebhookRaceTest extends RaceTestCase
             $this->assertDatabaseHas('webhook_deliveries', ['outcome' => 'confirmed', 'http_status' => null]);
             $confirmed = DB::table('webhook_deliveries')->sole();
             $this->assertNotNull($confirmed->delivered_at);
-            $wib = \Illuminate\Support\Carbon::parse($confirmed->delivered_at)->timezone('Asia/Jakarta')->format('d M Y, H:i').' WIB';
-            $this->actingAs(User::sole())->get('/integrasi')->assertOk()
+            $wib = Carbon::parse($confirmed->delivered_at)->timezone('Asia/Jakarta')->format('d M Y, H:i').' WIB';
+            $this->actingAs(User::where('role', 'member')->sole())->get('/integrasi')->assertOk()
                 ->assertSeeText('WEB-1')->assertSeeText('Penerimaan dikonfirmasi pada '.$wib)
                 ->assertDontSeeText('Menunggu');
             $this->assertNull($this->race->popWebhook());
@@ -206,7 +209,8 @@ class WebhookRaceTest extends RaceTestCase
 
     public function test_legacy_row_and_stale_retry_after_success(): void
     {
-        DB::table('webhook_deliveries')->update(['event_id' => null]);
+        // Baris lama dibuat sebelum event_id dan snapshot isi ada.
+        DB::table('webhook_deliveries')->update(['event_id' => null, 'payload' => null]);
         Http::fake(fn () => Http::response('', 200));
         $this->race->popWebhook()->fire();
         $first = DB::table('webhook_deliveries')->sole();

@@ -41,7 +41,7 @@ ORDER BY t.id, a.id
 
 1. Pastikan proses pengirim yang terkait telah **berhenti permanen** pada semua host terkait. Bila identitas pengirim tidak pasti, hentikan dan verifikasi seluruh pengirim sebelum melanjutkan. Flag CLI merupakan pernyataan operator. Usia antrean, timeout dan kehilangan koneksi DB tidak membuktikan proses mati.
 2. Cocokkan referensi, Buyer, tujuan, SKU, hasil pemasok, debit dan riwayat upaya. Bila bukti final belum tersimpan, tunggu callback sah atau eskalasi untuk rekonsiliasi manual. Jangan menghapus token, mengulang topup, atau mengubah saldo.
-3. Hanya sesudah verifikasi dan usia pesanan melewati 900 detik, operator dapat menjalankan `php artisan h2h:settle-stopped TRX_ID TOKEN --sender-stopped` untuk satu pesanan. Perintah menolak token usang, konflik, debit tidak cocok dan bukti belum final. Tidak ada POST ke pemasok atau failover. Setelah berhasil, cocokkan status akhir, mutasi, satu jadwal webhook bila dikonfigurasi dan audit `transaction.sender_stopped`.
+3. Hanya sesudah verifikasi dan usia pesanan melewati 900 detik, operator dapat menjalankan `php artisan h2h:settle-stopped TRX_ID TOKEN --sender-stopped --actor=ID_ADMIN --reason="..." --otp=KODE` untuk satu pesanan. Perintah menolak token usang, konflik, debit tidak cocok dan bukti belum final. Tidak ada POST ke pemasok atau failover. Setelah berhasil, cocokkan status akhir, mutasi, satu jadwal webhook bila dikonfigurasi dan audit `transaction.sender_stopped`.
 
 ## Konflik dan upaya lama
 

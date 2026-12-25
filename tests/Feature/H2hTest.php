@@ -35,7 +35,7 @@ class H2hTest extends TestCase
         Balance::query()->update(['amount' => 20001]);
         $admin = User::factory()->create(['role' => 'admin']);
         try {
-            app(WalletService::class)->adjust($admin, $this->user, -100, 'Koreksi uji');
+            $this->approvedAdjust($admin, $this->user, -100, 'Koreksi uji');
             $this->fail('Koreksi menggunakan saldo yang berbeda dari jurnal.');
         } catch (H2hException $error) {
             $this->assertSame(503, $error->http);
@@ -78,7 +78,9 @@ class H2hTest extends TestCase
     {
         $this->fund();
         $order = app(TransactionService::class)->create($this->user, $this->input);
-        app(WalletService::class)->refund($order);
+        // Jurnal rusak: refund tercatat walaupun pesanan masih pending. Tidak dapat terjadi lewat WalletService.
+        DB::table('balance_mutations')->insert(['user_id' => $this->user->id, 'type' => 'refund', 'amount' => $order->price, 'balance_after' => 0,
+            'reference_type' => 'transaction', 'reference_id' => $order->id, 'created_at' => now(), 'updated_at' => now()]);
         app(TransactionProcessor::class)->process($order->id);
         $this->assertDatabaseCount('transaction_attempts', 0);
         $this->assertTrue($order->refresh()->needs_review);
@@ -126,7 +128,7 @@ class H2hTest extends TestCase
             if ($path === 'panel') {
                 $processor->poll();
             } elseif ($path === 'admin') {
-                app(\App\Services\AdminTransactionService::class)->handle(User::factory()->create(['role' => 'admin']), $order, 'check', 'Antrean macet');
+                app(\App\Services\AdminTransactionService::class)->handle(User::factory()->create(['role' => 'admin']), $order, 'check', 'Antrean macet', (string) \Illuminate\Support\Str::uuid());
             }
             $processor->process($order->id);
             $processor->poll();
@@ -148,7 +150,7 @@ class H2hTest extends TestCase
         $processor->process($order->id);
         $attempt = $order->attempts()->firstOrFail();
         $this->travel(16)->minutes();
-        app(\App\Services\AdminTransactionService::class)->handle(User::factory()->create(['role' => 'admin']), $order, 'check', 'Periksa bukti');
+        app(\App\Services\AdminTransactionService::class)->handle(User::factory()->create(['role' => 'admin']), $order, 'check', 'Periksa bukti', (string) \Illuminate\Support\Str::uuid());
         Queue::assertPushed(ProcessTransaction::class, fn ($job) => $job->checkAttemptId === $attempt->id);
         $processor->process($order->id, $attempt->id);
         $this->assertDatabaseCount('transaction_attempts', 1);
@@ -399,7 +401,7 @@ class H2hTest extends TestCase
         $this->assertSame(500, Balance::first()->amount);
     }
 
-    public function test_sandbox_never_debits_and_stale_pending_is_held_for_review(): void
+    public function test_sandbox_never_debits_and_poller_leaves_sandbox_orders_alone(): void
     {
         $this->keys = app(CredentialService::class)->issue($this->user, 'sandbox', [], null);
         $this->api('products')->assertOk()->assertJsonCount(4, 'data');
@@ -415,7 +417,10 @@ class H2hTest extends TestCase
         }
         $this->travel(16)->minutes();
         $processor->poll();
-        $this->assertEquals(2, Transaction::where('needs_review', true)->count());
+        // Poller hanya memulihkan pesanan produksi. Skenario sandbox TEST-PENDING/TEST-TIMEOUT
+        // tetap pending tanpa menambah antrean tinjauan admin.
+        $this->assertEquals(0, Transaction::where('needs_review', true)->count());
+        $this->assertEquals(2, Transaction::where('mode', 'sandbox')->where('status', 'pending')->count());
         $this->assertDatabaseCount('balance_mutations', 0);
         Http::assertNothingSent();
     }
@@ -522,11 +527,12 @@ class H2hTest extends TestCase
     public function test_adjustment_requires_active_admin_reason_and_audit(): void
     {
         $admin = User::factory()->create(['role' => 'admin']);
-        $wallet = app(WalletService::class);
-        $wallet->adjust($admin, $this->user, 2000, 'Koreksi bukti transfer');
-        $this->assertDatabaseHas('audit_logs', ['actor_id' => $admin->id, 'action' => 'balance.adjusted']);
+        $checker = $this->approvedAdjust($admin, $this->user, 2000, 'Koreksi bukti transfer');
+        // Pelaksana adalah pemeriksa; pengaju tercatat di audit yang sama.
+        $this->assertDatabaseHas('audit_logs', ['actor_id' => $checker->id, 'action' => 'balance.adjusted']);
+        $this->assertSame($admin->id, json_decode(DB::table('audit_logs')->where('action', 'balance.adjusted')->value('after'), true)['maker_id']);
         $this->assertDatabaseHas('balance_mutations', ['type' => 'adjustment', 'balance_after' => 2000]);
         $this->expectException(H2hException::class);
-        $wallet->adjust($admin, $this->user, 2000, ' ');
+        $this->approvedAdjust($admin, $this->user, 2000, ' ');
     }
 }

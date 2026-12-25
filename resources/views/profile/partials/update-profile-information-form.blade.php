@@ -4,6 +4,12 @@
 
     <form method="post" action="{{ route('profile.update') }}" class="mt-5 flex flex-1 flex-col gap-4">
         @csrf
+        @if (auth()->user()->role === 'admin')
+            <label>Kata sandi saat ini <input type="password" name="current_password" autocomplete="current-password" required></label>
+            <label>Kode autentikator <input name="otp" inputmode="numeric" autocomplete="one-time-code" required></label>
+            <x-input-error :messages="$errors->get('otp')" />
+        @endif
+
         @method('patch')
         <div>
             <x-input-label for="name" value="Nama lengkap" />

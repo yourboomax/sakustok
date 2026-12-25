@@ -30,7 +30,7 @@
                         <div class="min-w-0 break-words"><a class="font-semibold hover:underline" href="{{ route('orders.show', $order) }}">{{ $order->product?->name ?? $order->sku }}</a><p class="break-all font-mono text-xs text-slate-600">{{ $order->ref_id }}</p></div>
                         <div class="min-w-0 break-all">
                             {{ $order->destination }}{{ $order->zone ? ' ('.$order->zone.')' : '' }}
-                            <p data-serial @if (!filled($order->sn))hidden @endif class="text-xs text-slate-600">@if (filled($order->sn))SN: {{ $order->sn }}@endif</p>
+                            <p data-serial @if (!filled($order->memberSn()))hidden @endif class="text-xs text-slate-600">@if (filled($order->memberSn()))SN: {{ $order->memberSn() }}@endif</p>
                         </div>
                         <strong class="tabular-nums md:text-right">Rp{{ number_format($order->price, 0, ',', '.') }}</strong>
                         <div>

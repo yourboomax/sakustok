@@ -61,7 +61,8 @@ class DepositMethodsTest extends TestCase
         } catch (H2hException $error) {
             $this->assertSame(403, $error->http);
         }
-        $this->assertDatabaseCount('settings', 0);
+        // evidence_baseline ditulis migrasi, bukan oleh pengaturan deposit.
+        $this->assertSame([], DB::table('settings')->where('key', '!=', 'evidence_baseline')->pluck('key')->all());
         $this->assertDatabaseCount('audit_logs', 0);
     }
 
@@ -74,7 +75,8 @@ class DepositMethodsTest extends TestCase
     {
         $this->actingAs($this->admin)->postJson(self::URL, ['methods' => $methods, 'password' => 'password'])
             ->assertUnprocessable();
-        $this->assertDatabaseCount('settings', 0);
+        // evidence_baseline ditulis migrasi, bukan oleh pengaturan deposit.
+        $this->assertSame([], DB::table('settings')->where('key', '!=', 'evidence_baseline')->pluck('key')->all());
         $this->assertDatabaseCount('audit_logs', 0);
     }
 
@@ -234,7 +236,8 @@ class DepositMethodsTest extends TestCase
         } catch (RuntimeException $error) {
             $this->assertSame($failure, $error);
         }
-        $this->assertDatabaseCount('settings', 0);
+        // evidence_baseline ditulis migrasi, bukan oleh pengaturan deposit.
+        $this->assertSame([], DB::table('settings')->where('key', '!=', 'evidence_baseline')->pluck('key')->all());
         $this->assertDatabaseCount('audit_logs', 0);
     }
 }

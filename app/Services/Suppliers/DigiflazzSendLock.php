@@ -74,7 +74,7 @@ final class DigiflazzSendLock
         $sql = $db->getDriverName() === 'pgsql'
             ? "select 1 from pg_locks where pid = pg_backend_pid() and locktype = 'advisory' and granted
                 and classid = ({$orderId}::bigint >> 32)::oid and objid = ({$orderId}::bigint & 4294967295)::oid and objsubid = 1"
-            : "select is_used_lock('sakustok.digiflazz.$orderId') = connection_id()";
+            : "select is_used_lock('".self::name($orderId)."') = connection_id()";
 
         try {
             return (int) $this->owner->query($sql)->fetchColumn() === 1;
@@ -101,9 +101,16 @@ final class DigiflazzSendLock
 
         $db->reconnectIfMissingConnection();
         $pdo = $db->getPdo();
-        $name = 'sakustok.digiflazz.'.$orderId;
+        $name = self::name($orderId);
         if ($db->getDriverName() === 'pgsql') {
-            $pdo->query("select pg_advisory_lock($orderId)")->closeCursor();
+            // Advisory lock PostgreSQL per basis data. Jangan menunggu tanpa batas: 20 detik seperti GET_LOCK.
+            $deadline = microtime(true) + 20;
+            while (! $pdo->query("select pg_try_advisory_lock($orderId)")->fetchColumn()) {
+                if (microtime(true) >= $deadline) {
+                    throw new H2hException('99', 'Kunci pengiriman tidak tersedia.', 503);
+                }
+                usleep(100_000);
+            }
             $this->unlock = static fn () => $pdo->query("select pg_advisory_unlock($orderId)")->fetchColumn();
         } elseif (in_array($db->getDriverName(), ['mysql', 'mariadb'], true)
             && (int) $pdo->query("select get_lock('$name', 20)")->fetchColumn() === 1) {
@@ -113,6 +120,17 @@ final class DigiflazzSendLock
             throw new H2hException('99', 'Kunci pengiriman tidak tersedia.', 503);
         }
         $this->owner = $pdo;
+    }
+
+    /**
+     * Nama GET_LOCK berlaku untuk seluruh server MySQL. Prefiks lingkungan aplikasi dan nama basis
+     * data mencegah staging dan produksi yang berbagi server saling mengunci. Maksimal 64 karakter.
+     */
+    public static function name(int $orderId): string
+    {
+        $scope = substr(hash('sha256', config('app.env').'|'.DB::connection()->getDatabaseName()), 0, 16);
+
+        return 'sakustok.'.$scope.'.dgf.'.$orderId;
     }
 
     public function release(): void

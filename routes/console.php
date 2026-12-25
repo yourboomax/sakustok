@@ -9,6 +9,7 @@ use App\Services\FraudMonitor;
 use App\Services\H2hException;
 use App\Services\ImportAllCatalogOffers;
 use App\Services\LogRetention;
+use App\Services\SellerScoring;
 use App\Services\TransactionProcessor;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
@@ -45,13 +46,21 @@ Artisan::command('h2h:import-all {--margin= : Margin rupiah per produk}', functi
     $this->info("{$result['created']} produk diimpor, {$result['skipped']} kode dilewati. {$result['pending_curation']} menunggu kurasi.");
 })->purpose('Impor penawaran Digiflazz yang tersedia dan tahan kategori tak dikenal untuk kurasi');
 
-Artisan::command('h2h:settle-stopped {trx_id} {token} {--sender-stopped}', function (TransactionProcessor $processor) {
-    if (! $this->option('sender-stopped') || ! $processor->settleStoppedSend($this->argument('trx_id'), $this->argument('token'))) {
-        $this->error('Periksa penghentian worker, token, tenggat dan bukti final. Pesanan tidak diubah.');
+Artisan::command('h2h:settle-stopped {trx_id} {token} {--sender-stopped} {--actor= : ID admin aktif yang bertanggung jawab} {--reason= : Alasan, 5 sampai 200 karakter} {--release-lease : Lepas izin worker mati tanpa menyelesaikan pesanan}', function (TransactionProcessor $processor) {
+    $actor = filter_var($this->option('actor'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    try {
+        $settled = $this->option('sender-stopped') && $actor !== false
+            && $processor->settleStoppedSend($this->argument('trx_id'), $this->argument('token'), $actor, (string) $this->option('reason'),
+                (string) $this->secret('Kode autentikator admin', false), (bool) $this->option('release-lease'));
+    } catch (H2hException) {
+        $settled = false;
+    }
+    if (! $settled) {
+        $this->error('Periksa admin aktif, kode autentikator, alasan, penghentian worker, token, tenggat dan bukti final. Pesanan tidak diubah.');
 
         return 1;
     }
-    $this->info('Pesanan diselesaikan dari bukti final yang tersimpan.');
+    $this->info($this->option('release-lease') ? 'Izin worker dilepas. Pesanan tetap pending untuk pemeriksaan bukti.' : 'Bukti final diproses. Periksa hasil dan status tinjauan.');
 })->purpose('Selesaikan satu pesanan setelah proses pengirim terbukti berhenti permanen');
 
 Artisan::command('h2h:monitor', function (FraudMonitor $monitor) {
@@ -59,7 +68,7 @@ Artisan::command('h2h:monitor', function (FraudMonitor $monitor) {
     $this->info("Pemindaian selesai: $count sinyal terdeteksi.");
 })->purpose('Periksa sinyal keamanan dan anomali saldo tanpa mengubah transaksi');
 
-Artisan::command('h2h:score-sellers', function (\App\Services\SellerScoring $scoring) {
+Artisan::command('h2h:score-sellers', function (SellerScoring $scoring) {
     $count = $scoring->scoreAll();
     $this->info("Skor diperbarui untuk $count seller.");
 })->purpose('Hitung skor seller dari riwayat upaya transaksi nyata tanpa mengubah urutan');

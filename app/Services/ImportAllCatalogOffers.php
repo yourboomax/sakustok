@@ -52,9 +52,14 @@ class ImportAllCatalogOffers
             ->whereNotExists(fn ($q) => $q->from('supplier_products as s')
                 ->whereColumn('s.buyer_sku_code', 'o.buyer_sku_code')->whereColumn('s.supplier', 'o.source'));
         (clone $eligible)->select('o.id')->orderBy('o.id')
-            ->chunkById(200, function ($batch) use ($eligible, $mode, $source, $margin, &$stats) {
+            ->chunkById(200, function ($batch) use ($actor, $eligible, $mode, $source, $margin, &$stats) {
                 $used = $this->usedSkus;
-                $stats = DB::transaction(function () use ($batch, $eligible, $mode, $source, $margin, $stats, $used) {
+                $stats = DB::transaction(function () use ($actor, $batch, $eligible, $mode, $source, $margin, $stats, $used) {
+                    // Kewenangan admin dibaca ulang di setiap batch sebelum produk dibuat.
+                    if ($actor) {
+                        AdminAudit::authorize($actor);
+                    }
+                    $before = $stats;
                     // Sinkronisasi dapat mengganti kategori dan modal sejak pemilihan batch.
                     $offers = (clone $eligible)->whereIn('o.id', $batch->pluck('id'))->orderBy('o.id')->lockForUpdate()->get();
                     $this->categoryCache = Category::orderBy('id')->sharedLock()->get()->keyBy('slug')->all();
@@ -91,22 +96,25 @@ class ImportAllCatalogOffers
                             $stats['pending_curation']++;
                         }
                     }
+                    // Setiap batch membawa auditnya sendiri. Bila proses berhenti di tengah, produk yang
+                    // sudah dibuat tetap tercatat pelaksananya; batch yang auditnya gagal dibatalkan.
+                    $done = array_map(fn ($after, $was) => $after - $was, $stats, $before);
+                    $this->audit($actor, 'catalog.import_batch', ['source' => $source, 'margin' => $margin,
+                        'offers' => [(int) $batch->first()->id, (int) $batch->last()->id], ...array_combine(array_keys($stats), $done)]);
 
                     return $stats;
                 }, 3);
             }, 'o.id', 'id');
 
-        $after = ['source' => $source, 'margin' => $margin, ...$stats];
-        if ($actor) {
-            AdminAudit::record($actor, 'catalog.imported_all', 'catalog', 0, [], $after);
-        } else {
-            DB::table('audit_logs')->insert([
-                'action' => 'catalog.imported_all', 'subject_type' => 'catalog', 'subject_id' => 0,
-                'after' => json_encode([...$after, 'via' => 'cli'], JSON_THROW_ON_ERROR), 'created_at' => now(),
-            ]);
-        }
+        DB::transaction(fn () => $this->audit($actor, 'catalog.imported_all', ['source' => $source, 'margin' => $margin, ...$stats]));
 
         return $stats;
+    }
+
+    private function audit(?User $actor, string $action, array $after): void
+    {
+        $actor ? AdminAudit::record($actor, $action, 'catalog', 0, [], $after)
+            : AdminAudit::note(null, $action, 'catalog', 0, [...$after, 'via' => 'cli']);
     }
 
     private function sku(string $code): ?string

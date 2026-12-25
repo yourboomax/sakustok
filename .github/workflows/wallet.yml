@@ -14,10 +14,53 @@ concurrency:
     cancel-in-progress: true
 
 jobs:
-    wallet:
-        name: MySQL 8.4 InnoDB race tests
+    race:
+        # Setiap suite berjalan di job dan kontainer MySQL 8.4 sendiri: kegagalan atau kebuntuan satu
+        # suite tidak menyembunyikan hasil suite lain, dan durasi setiap suite terlihat terpisah.
+        strategy:
+            fail-fast: false
+            matrix:
+                php: ['8.2', '8.4']
+                suite:
+                    - key: wallet-tripay-webhook
+                      name: Wallet, Tripay dan Webhook
+                      files: tests/Feature/WalletRaceTest.php tests/Feature/TripayRaceTest.php tests/Feature/WebhookRaceTest.php
+                      timeout: 15
+                    - key: transaction-concurrency
+                      name: TransactionConcurrencyTest (proses OS terpisah)
+                      files: tests/Feature/TransactionConcurrencyTest.php
+                      timeout: 20
+                    - key: hardening-queue
+                      name: Hardening, antrean, bukti, persetujuan, 2FA dan webhook
+                      files: tests/Feature/QueueEvidenceTest.php tests/Feature/ConsolidatedRemediationTest.php tests/Feature/DualControlTest.php tests/Feature/WebhookEventTest.php tests/Feature/EvidenceIntegrityTest.php tests/Feature/RefundAuthorizationTest.php tests/Feature/AdminBatchAtomicityTest.php tests/Feature/AdminTwoFactorTest.php
+                      timeout: 20
+                    - key: transaction-hardening
+                      name: TransactionHardeningTest
+                      files: tests/Feature/TransactionHardeningTest.php
+                      timeout: 20
+                    - key: supplier-0
+                      name: SupplierRaceTest 1/4
+                      files: tests/Feature/SupplierRaceTest.php
+                      shard: 0
+                      timeout: 20
+                    - key: supplier-1
+                      name: SupplierRaceTest 2/4
+                      files: tests/Feature/SupplierRaceTest.php
+                      shard: 1
+                      timeout: 20
+                    - key: supplier-2
+                      name: SupplierRaceTest 3/4
+                      files: tests/Feature/SupplierRaceTest.php
+                      shard: 2
+                      timeout: 20
+                    - key: supplier-3
+                      name: SupplierRaceTest 4/4
+                      files: tests/Feature/SupplierRaceTest.php
+                      shard: 3
+                      timeout: 20
+        name: MySQL 8.4 InnoDB / PHP ${{ matrix.php }} / ${{ matrix.suite.name }}
         runs-on: ubuntu-latest
-        timeout-minutes: 15
+        timeout-minutes: ${{ matrix.suite.timeout }}
         env:
             APP_ENV: testing
             DB_CONNECTION: mysql
@@ -31,7 +74,8 @@ jobs:
             mysql:
                 image: mysql:8.4
                 env:
-                    MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+                    # Hanya untuk kontainer uji sekali pakai di runner ini. Bukan rahasia.
+                    MYSQL_ROOT_PASSWORD: local_ci_root_only
                     MYSQL_DATABASE: sakustok_ci_test
                     MYSQL_USER: sakustok_ci
                     MYSQL_PASSWORD: local_ci_only
@@ -45,11 +89,14 @@ jobs:
                   persist-credentials: false
             - uses: shivammathur/setup-php@v2
               with:
-                  php-version: '8.2'
+                  php-version: ${{ matrix.php }}
                   # pdo_sqlite dibutuhkan WebhookRaceTest::test_refuses_a_different_physical_database_before_pop
                   extensions: mbstring, pdo_mysql, pdo_sqlite, curl, dom, xml
                   coverage: none
                   tools: composer:2.11.4
+            - name: Verifikasi versi PHP
+              run: |
+                  php -r 'echo PHP_VERSION, "\n"; exit(PHP_MAJOR_VERSION.".".PHP_MINOR_VERSION === "${{ matrix.php }}" ? 0 : 1);'
             - uses: actions/setup-node@v4
               with:
                   node-version: 22
@@ -63,7 +110,7 @@ jobs:
                   printf 'APP_ENV=testing\nAPP_KEY=\n' > .env
                   php artisan package:discover --no-interaction
                   php artisan key:generate --no-interaction
-            - name: Tunggu MySQL 8.4 siap dan verifikasi mesin InnoDB
+            - name: Tunggu MySQL 8.4 siap, verifikasi InnoDB dan catat isolation level
               run: |
                   php <<'PHP'
                   <?php
@@ -81,12 +128,22 @@ jobs:
                       fwrite(STDERR, "MySQL tidak siap.\n");
                       exit(1);
                   }
-                  $row = $pdo->query('SELECT VERSION() AS version, @@default_storage_engine AS engine, DATABASE() AS db')->fetch(PDO::FETCH_ASSOC);
-                  echo 'MySQL '.$row['version'].' | engine='.$row['engine'].' | db='.$row['db']."\n";
-                  if (! str_starts_with($row['version'], '8.4.') || $row['engine'] !== 'InnoDB' || $row['db'] !== getenv('DB_DATABASE')) {
-                      fwrite(STDERR, "Versi, engine, atau database tidak sesuai.\n");
+                  $row = $pdo->query('SELECT VERSION() AS version, @@default_storage_engine AS engine, DATABASE() AS db, @@transaction_isolation AS isolation, @@global.transaction_isolation AS global_isolation')->fetch(PDO::FETCH_ASSOC);
+                  echo 'MySQL '.$row['version'].' | engine='.$row['engine'].' | db='.$row['db'].' | isolation='.$row['isolation'].' | global_isolation='.$row['global_isolation']."\n";
+                  if (! str_starts_with($row['version'], '8.4.') || $row['engine'] !== 'InnoDB' || $row['db'] !== getenv('DB_DATABASE')
+                      || $row['isolation'] !== 'REPEATABLE-READ' || $row['global_isolation'] !== 'REPEATABLE-READ') {
+                      fwrite(STDERR, "Versi, engine, isolation level, atau database tidak sesuai.\n");
                       exit(1);
                   }
+                  PHP
+            - name: Izinkan akun uji membuat trigger append-only
+              # Binary log aktif secara bawaan. Akun aplikasi tetap tanpa SUPER, seperti di produksi.
+              run: |
+                  php <<'PHP'
+                  <?php
+                  $pdo = new PDO('mysql:host='.getenv('DB_HOST').';port='.getenv('DB_PORT'), 'root', 'local_ci_root_only', [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+                  $pdo->exec('SET GLOBAL log_bin_trust_function_creators = 1');
+                  echo 'log_bin='.$pdo->query('SELECT @@log_bin')->fetchColumn().' trust='.$pdo->query('SELECT @@log_bin_trust_function_creators')->fetchColumn()."\n";
                   PHP
             - name: Verifikasi migrasi maju dan engine tabel InnoDB
               run: |
@@ -108,12 +165,42 @@ jobs:
                       }
                   }
                   echo 'Terverifikasi '.count($rows)." tabel menggunakan InnoDB.\n";
+                  $triggers = $pdo->query('SELECT COUNT(*) FROM information_schema.triggers WHERE trigger_schema = DATABASE()')->fetchColumn();
+                  if ((int) $triggers !== 13) {
+                      fwrite(STDERR, "Trigger append-only tidak lengkap: {$triggers} dari 13.\n");
+                      exit(1);
+                  }
                   PHP
-            - name: Jalankan WalletRaceTest (serial, MySQL 8.4 InnoDB)
-              run: vendor/bin/phpunit --testdox --fail-on-skipped --fail-on-incomplete --fail-on-warning tests/Feature/WalletRaceTest.php
-            - name: Jalankan TripayRaceTest (serial, MySQL 8.4 InnoDB)
-              run: vendor/bin/phpunit --testdox --fail-on-skipped --fail-on-incomplete --fail-on-warning tests/Feature/TripayRaceTest.php
-            - name: Jalankan SupplierRaceTest (serial, MySQL 8.4 InnoDB)
-              run: vendor/bin/phpunit --testdox --fail-on-skipped --fail-on-incomplete --fail-on-warning tests/Feature/SupplierRaceTest.php
-            - name: Jalankan WebhookRaceTest (serial, MySQL 8.4 InnoDB)
-              run: vendor/bin/phpunit --testdox --fail-on-skipped --fail-on-incomplete --fail-on-warning tests/Feature/WebhookRaceTest.php
+            - name: Jalankan ${{ matrix.suite.name }} (serial, MySQL 8.4 InnoDB)
+              run: |
+                  mkdir -p build/junit
+                  start=$(date +%s)
+                  extra=()
+                  if [[ '${{ matrix.suite.key }}' == supplier-* ]]; then
+                      filter=$(php -r '
+                          require "vendor/autoload.php";
+                          $tests = [];
+                          foreach ((new ReflectionClass(Tests\Feature\SupplierRaceTest::class))->getMethods() as $method) {
+                              if (str_starts_with($method->name, "test_")) $tests[] = $method->name;
+                          }
+                          $selected = array_filter($tests, fn($i) => $i % 4 === (int) $argv[1], ARRAY_FILTER_USE_KEY);
+                          if (!$selected) exit(1);
+                          echo "::(".implode("|", $selected).")(?: |$)";
+                      ' '${{ matrix.suite.shard }}')
+                      extra=(--filter "$filter")
+                  fi
+                  set +e
+                  vendor/bin/phpunit "${extra[@]}" --fail-on-empty-test-suite --testdox --fail-on-skipped --fail-on-incomplete --fail-on-warning \
+                      --log-junit build/junit/${{ matrix.suite.key }}.xml ${{ matrix.suite.files }}
+                  code=$?
+                  set -e
+                  echo "Durasi suite: $(( $(date +%s) - start )) detik, exit $code"
+                  exit $code
+            - name: Unggah hasil JUnit
+              if: always()
+              uses: actions/upload-artifact@v4
+              with:
+                  name: junit-mysql-${{ matrix.php }}-${{ matrix.suite.key }}
+                  path: build/junit/
+                  if-no-files-found: error
+                  retention-days: 14

@@ -6,6 +6,7 @@ use App\Models\Balance;
 use App\Models\BalanceMutation;
 use App\Models\Transaction;
 use App\Models\User;
+use App\Services\Suppliers\AttemptEvidence;
 use Illuminate\Database\DeadlockException;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -25,12 +26,57 @@ class WalletService
         $this->change($transaction->user_id, -$transaction->price, 'purchase', 'transaction', $transaction->id);
     }
 
-    public function refund(Transaction $transaction): void
+    /**
+     * Refund otomatis. Perubahan pending -> failed dan pengembalian dana tidak dapat dipisahkan:
+     * tidak ada cara mengembalikan dana tanpa finalisasi, atau pada pesanan yang sudah final.
+     * Seluruh syarat bukti diperiksa ulang di sini, di bawah kunci baris pesanan.
+     *
+     * @param  array{message: string, cost: int, needs_review: bool, finalized_at: mixed}  $values
+     */
+    public function failAndRefund(Transaction $transaction, array $values): bool
     {
-        if ($transaction->price <= 0) {
+        return DB::transaction(function () use ($transaction, $values) {
+            $order = Transaction::lockForUpdate()->findOrFail($transaction->id);
+            if ($order->status !== 'pending') {
+                return false;
+            }
+            $this->ensureRefundable($order);
+            $values = array_intersect_key($values, array_flip(['message', 'cost', 'needs_review', 'finalized_at']));
+            if (Transaction::whereKey($order->id)->where('status', 'pending')->whereNull('send_token')
+                ->update(['status' => 'failed', 'sn' => null] + $values) !== 1) {
+                return false;
+            }
+            $this->change($order->user_id, $order->price, 'refund', 'transaction', $order->id);
+
+            return true;
+        }, DB::transactionLevel() === 0 ? 3 : 1);
+    }
+
+    /**
+     * Refund manual untuk pesanan yang sudah gagal. Memakai satu persetujuan dua admin yang sah
+     * tepat satu kali, lalu memeriksa syarat bukti yang sama dengan refund otomatis.
+     */
+    public function refund(Transaction $transaction, int $approvalId): void
+    {
+        DB::transaction(function () use ($transaction, $approvalId) {
+            $approval = ApprovalGrant::consume($approvalId, 'transaction.refund', $transaction->id);
+            $order = Transaction::lockForUpdate()->findOrFail($transaction->id);
+            if ($order->status !== 'failed' || ($approval->data['price'] ?? null) !== $order->price) {
+                throw new H2hException('22', 'Refund manual hanya untuk pesanan gagal yang sesuai pengajuan.');
+            }
+            $this->ensureRefundable($order);
+            $this->change($order->user_id, $order->price, 'refund', 'transaction', $order->id);
+        }, DB::transactionLevel() === 0 ? 3 : 1);
+    }
+
+    private function ensureRefundable(Transaction $order): void
+    {
+        if ($order->price <= 0) {
             throw new InvalidArgumentException('Harga transaksi harus positif.');
         }
-        $this->change($transaction->user_id, $transaction->price, 'refund', 'transaction', $transaction->id);
+        if (($reason = AttemptEvidence::refundBlock($order)) !== null) {
+            throw new H2hException('24', "Dana belum boleh dikembalikan: {$reason}.", 409);
+        }
     }
 
     public function creditDeposit(int $userId, int $depositId, int $amount): void
@@ -41,25 +87,37 @@ class WalletService
         $this->change($userId, $amount, 'deposit', 'deposit', $depositId);
     }
 
-    public function adjust(User $actor, User $member, int $amount, string $reason, ?string $requestId = null): void
+    /**
+     * Koreksi saldo manual. Hanya dijalankan ApprovalService saat admin kedua menyetujui pengajuan
+     * balance.adjust. $actor adalah pemeriksa. ApprovalGrant memeriksa tanda tangan persetujuan,
+     * target, pemeriksa dan pemakaian satu kali.
+     */
+    public function adjust(User $actor, User $member, int $amount, string $reason, ?string $requestId = null, ?int $approvalId = null): void
     {
         if (! $actor->isAdmin() || $actor->id === $member->id || ($member->role ?? 'member') !== 'member' || trim($reason) === '' || mb_strlen($reason) > 200) {
             throw new H2hException('13', 'Koreksi memerlukan admin aktif dan alasan.', 403);
         }
-        DB::transaction(function () use ($actor, $member, $amount, $reason, $requestId) {
+        if ($approvalId === null) {
+            throw new H2hException('13', 'Koreksi saldo memerlukan persetujuan dua admin.', 403);
+        }
+        DB::transaction(function () use ($actor, $member, $amount, $reason, $requestId, $approvalId) {
             // Sesi dapat memuat status admin lama. Kunci akun pelaksana sebelum penerima dan saldo.
             $actor = ActiveAccount::lock($actor->id);
             if (! $actor->isAdmin()) {
                 throw new H2hException('13', 'Koreksi memerlukan admin aktif.', 403);
             }
-            User::where('role', 'member')->lockForUpdate()->findOrFail($member->id);
-            if ($requestId && DB::table('audit_logs')->where('request_id', $requestId)->exists()) {
-                throw new H2hException('24', 'Koreksi sudah diproses. Muat ulang halaman.', 409);
+            $approval = ApprovalGrant::consume($approvalId, 'balance.adjust', $member->id, $actor->id);
+            if (($approval->data['amount'] ?? null) !== $amount || $approval->request_id !== $requestId || $approval->reason !== $reason) {
+                throw new H2hException('13', 'Koreksi saldo tidak sesuai persetujuan dua admin.', 403);
             }
+            User::where('role', 'member')->lockForUpdate()->findOrFail($member->id);
             $id = DB::table('audit_logs')->insertGetId([
-                'request_id' => $requestId,
+                'request_id' => null,
                 'actor_id' => $actor->id, 'action' => 'balance.adjusted', 'subject_type' => 'user',
-                'subject_id' => $member->id, 'after' => json_encode(compact('amount', 'reason'), JSON_THROW_ON_ERROR),
+                'subject_id' => $member->id, 'after' => json_encode([
+                    'amount' => $amount, 'reason' => $reason, 'approval_id' => $approvalId,
+                    'maker_id' => (int) $approval->maker_id, 'request_id' => $requestId,
+                ], JSON_THROW_ON_ERROR),
                 'ip' => request()->ip(), 'created_at' => now(),
             ]);
             $this->change($member->id, $amount, 'adjustment', 'audit', $id, $reason);

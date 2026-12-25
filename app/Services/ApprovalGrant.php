@@ -1,0 +1,123 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\Transaction;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Keaslian dan pemakaian satu kali persetujuan dua admin.
+ *
+ * Seluruh kolom pengajuan dan keputusan ditandatangani HMAC (kunci di luar basis data) dan
+ * dicocokkan dengan audit pengajuan. Mengubah payload beserta hash-nya langsung di basis data
+ * tidak menghasilkan persetujuan yang sah.
+ */
+final class ApprovalGrant
+{
+    /** Isi pengajuan yang ditandatangani saat diajukan. */
+    public static function requestFields(object $row): array
+    {
+        return self::strings($row, ['request_id', 'action_type', 'target_type', 'target_id', 'payload_hash', 'evidence_hash',
+            'reason', 'maker_id', 'expires_at', 'created_at', 'input_mac']);
+    }
+
+    public static function decisionFields(object $row): array
+    {
+        $check = $row->decision_check;
+
+        return self::strings($row, ['request_mac', 'status', 'approver_id', 'decision_request_id', 'decision_reason', 'approved_at', 'decided_at'])
+            + ['check' => is_string($check) ? json_decode($check, true) : $check];
+    }
+
+    /** Payload pengajuan bila seluruh tanda tangan dan audit pengajuan cocok, selain itu null. */
+    public static function payload(object $row): ?array
+    {
+        $payload = json_decode($row->payload, true);
+        if (! is_array($payload) || ! IntegrityKey::verify('approval.payload', $payload, $row->payload_hash)
+            || ! IntegrityKey::verify('approval.request', self::requestFields($row), $row->request_mac)) {
+            return null;
+        }
+        $audit = DB::table('audit_logs')->useWritePdo()->where('request_id', $row->request_id)->first(['actor_id', 'action', 'subject_id', 'after']);
+        $after = $audit ? json_decode($audit->after, true) : null;
+
+        return $audit && $audit->action === 'approval.proposed' && (int) $audit->subject_id === (int) $row->id
+            && (int) $audit->actor_id === (int) $row->maker_id && is_array($after)
+            && ($after['type'] ?? null) === $row->action_type && ($after['target'] ?? null) === [$row->target_type, (int) $row->target_id]
+            && ($after['payload_hash'] ?? null) === $row->payload_hash
+            && ($after['evidence_hash'] ?? null) === $row->evidence_hash ? $payload : null;
+    }
+
+    /**
+     * Pakai persetujuan tepat satu kali, di dalam transaksi yang menjalankan tindakannya.
+     * Baris persetujuan dikunci sebelum target.
+     */
+    public static function consume(?int $approvalId, string $type, int $targetId, ?int $checkerId = null): object
+    {
+        if (DB::transactionLevel() === 0) {
+            throw new H2hException('13', 'Persetujuan wajib dipakai dalam transaksi.', 403);
+        }
+        $row = $approvalId === null ? null : DB::table('approval_requests')->where('id', $approvalId)->lockForUpdate()->first();
+        if (! $row || ($payload = self::approved($row, $type, $targetId)) === null
+            || ($checkerId !== null && (int) $row->approver_id !== $checkerId)) {
+            throw new H2hException('13', 'Tindakan ini memerlukan persetujuan dua admin yang sah.', 403);
+        }
+        if ($row->executed_at !== null) {
+            throw new H2hException('24', 'Persetujuan sudah dijalankan. Muat ulang halaman.', 409);
+        }
+        if (now()->gte($row->expires_at)) {
+            throw new H2hException('24', 'Persetujuan sudah kedaluwarsa. Ajukan ulang.', 409);
+        }
+        if (DB::table('approval_requests')->where('id', $row->id)->whereNull('executed_at')->update(['executed_at' => now()]) !== 1) {
+            throw new H2hException('24', 'Persetujuan sudah dijalankan. Muat ulang halaman.', 409);
+        }
+        $row->executed_at = DB::table('approval_requests')->where('id', $row->id)->value('executed_at');
+        $row->data = $payload;
+
+        return $row;
+    }
+
+    /** Benar bila persetujuan sah untuk target ini sudah dijalankan. */
+    public static function executed(int $approvalId, string $type, int $targetId): bool
+    {
+        $row = DB::table('approval_requests')->useWritePdo()->where('id', $approvalId)->first();
+
+        return $row && $row->executed_at !== null && self::approved($row, $type, $targetId) !== null;
+    }
+
+    public static function releaseFields(object $grant, string $sn): array
+    {
+        return [$grant->action_type, (int) $grant->target_id, $grant->data['attempt_id'], $sn,
+            (int) $grant->id, (int) $grant->approver_id, $grant->executed_at];
+    }
+
+    public static function serialReleased(Transaction $order, string $sn): bool
+    {
+        if (! $order->sn_release_hash || ! $order->sn_approval_id || $order->status !== 'success') {
+            return false;
+        }
+        $row = DB::table('approval_requests')->useWritePdo()->find($order->sn_approval_id);
+        if (! $row || ! $row->executed_at || ! ($row->data = self::approved($row, 'transaction.release_sn', $order->id))) {
+            return false;
+        }
+
+        return IntegrityKey::verify('sn.release.v2', self::releaseFields($row, $sn), $order->sn_release_hash);
+    }
+
+    private static function approved(object $row, string $type, int $targetId): ?array
+    {
+        return $row->action_type === $type && (int) $row->target_id === $targetId && $row->status === 'approved'
+            && $row->approver_id !== null && (int) $row->approver_id !== (int) $row->maker_id
+            && IntegrityKey::verify('approval.decision', self::decisionFields($row), $row->decision_mac)
+            ? self::payload($row) : null;
+    }
+
+    private static function strings(object $row, array $names): array
+    {
+        $fields = [];
+        foreach ($names as $name) {
+            $fields[$name] = $row->{$name} === null ? null : (string) $row->{$name};
+        }
+
+        return $fields;
+    }
+}

@@ -33,6 +33,10 @@ class FraudMonitor
             throw new H2hException('29', 'Pemindaian lain masih berjalan.', 409);
         }
         try {
+            // Kewenangan dibaca ulang setelah kunci pemindaian diperoleh, sebelum sinyal ditulis.
+            if ($actor) {
+                abort_unless(DB::transaction(fn () => ActiveAccount::lock($actor->id)->isAdmin()), 403);
+            }
             $now = now();
             $since = $now->copy()->subMinutes(5);
             $found = 0;
@@ -53,7 +57,7 @@ class FraudMonitor
                         'subject_type' => $rule === 'api' ? 'api' : 'security', 'user_id' => null, 'ip' => $row->ip,
                     ];
                 }
-                $found += $this->signalMany($rule, $signals);
+                $found += $this->signalMany($actor, $rule, $signals);
             }
 
             $orders = DB::table('transactions')->where('mode', 'production')->where('environment', TradingMode::current());
@@ -67,7 +71,7 @@ class FraudMonitor
                     'user_id' => (int) $row->user_id, 'ip' => null,
                 ];
             }
-            $found += $this->signalMany('velocity', $signals);
+            $found += $this->signalMany($actor, 'velocity', $signals);
             $shared = (clone $orders)->where('created_at', '>=', $now->copy()->subMinutes(15))->groupBy('sku', 'destination', 'zone')
                 ->selectRaw('sku, destination, zone, COUNT(DISTINCT user_id) AS members, MAX(id) AS last_id')
                 ->havingRaw('COUNT(DISTINCT user_id) >= 3')->get();
@@ -80,7 +84,7 @@ class FraudMonitor
                     'subject_type' => 'transaction', 'user_id' => null, 'ip' => null,
                 ];
             }
-            $found += $this->signalMany('destination', $signals);
+            $found += $this->signalMany($actor, 'destination', $signals);
             $missingRefunds = (clone $orders)->where('status', 'failed')
                 ->whereExists(fn ($q) => $q->from('balance_mutations as debit')->where('debit.reference_type', 'transaction')
                     ->where('debit.type', 'purchase')->whereColumn('debit.reference_id', 'transactions.id')
@@ -89,7 +93,7 @@ class FraudMonitor
                     ->where('credit.type', 'refund')->whereColumn('credit.reference_id', 'transactions.id')
                     ->whereColumn('credit.user_id', 'transactions.user_id')->whereColumn('credit.amount', 'transactions.price'));
             foreach ($this->batched($missingRefunds->select('id', 'price', 'user_id')) as $rows) {
-                $found += $this->signalMany('refund', $rows->mapWithKeys(fn ($row) => [(string) $row->id => [
+                $found += $this->signalMany($actor, 'refund', $rows->mapWithKeys(fn ($row) => [(string) $row->id => [
                     'subject_id' => (int) $row->id, 'summary' => 'Periksa refund transaksi #'.$row->id,
                     'evidence' => ['rupiah' => (int) $row->price], 'subject_type' => 'transaction',
                     'user_id' => (int) $row->user_id, 'ip' => null,
@@ -97,7 +101,7 @@ class FraudMonitor
             }
             $deposits = DB::table('deposits')->where('needs_review', true)->where('environment', TradingMode::current());
             foreach ($this->batched($deposits->select('id', 'user_id', 'status', 'amount', 'updated_at')) as $rows) {
-                $found += $this->signalMany('deposit', $rows->mapWithKeys(fn ($row) => [(string) $row->id => [
+                $found += $this->signalMany($actor, 'deposit', $rows->mapWithKeys(fn ($row) => [(string) $row->id => [
                     'subject_id' => (int) $row->id, 'summary' => 'Periksa pembayaran #'.$row->id,
                     'evidence' => ['status' => $row->status, 'rupiah' => $row->amount, 'versi' => $row->updated_at],
                     'subject_type' => 'deposit', 'user_id' => (int) $row->user_id, 'ip' => null,
@@ -105,13 +109,13 @@ class FraudMonitor
             }
             $conflicts = DB::table('audit_logs')->where('action', 'transaction.conflict')->where('created_at', '>=', $now->copy()->subDay())
                 ->selectRaw('subject_id, MAX(id) AS last_id, COUNT(*) AS hits')->groupBy('subject_id')->get();
-            $found += $this->signalMany('conflict', $conflicts->mapWithKeys(fn ($row) => [(string) $row->subject_id => [
+            $found += $this->signalMany($actor, 'conflict', $conflicts->mapWithKeys(fn ($row) => [(string) $row->subject_id => [
                 'subject_id' => (int) $row->subject_id, 'summary' => 'Konflik status transaksi #'.$row->subject_id,
                 'evidence' => ['jumlah' => $row->hits, 'audit' => $row->last_id], 'subject_type' => 'transaction',
                 'user_id' => null, 'ip' => null,
             ]])->all());
             foreach ($this->batched($this->reconciliation->discrepancies(), 200, 'u.id') as $rows) {
-                $found += $this->signalMany('wallet', $rows->mapWithKeys(fn ($row) => [(string) $row->id => [
+                $found += $this->signalMany($actor, 'wallet', $rows->mapWithKeys(fn ($row) => [(string) $row->id => [
                     'subject_id' => (int) $row->id, 'summary' => 'Selisih saldo akun #'.$row->id,
                     'evidence' => ['saldo' => (int) $row->balance, 'mutasi' => (int) $row->ledger, 'selisih' => (int) $row->balance - (int) $row->ledger],
                     'subject_type' => 'member', 'user_id' => (int) $row->id, 'ip' => null,
@@ -146,31 +150,43 @@ class FraudMonitor
     }
 
     /**
-     * Simpan banyak sinyal untuk satu aturan dalam beberapa query tetap: satu baca kunci yang sudah ada,
-     * satu upsert massal, tanpa transaksi per sinyal.
+     * Simpan banyak sinyal untuk satu aturan dalam potongan tetap, tanpa transaksi per sinyal.
      *
      * @param  array<string, array{subject_id:int, summary:string, evidence:array, subject_type:string, user_id:?int, ip:?string}>  $signals
      */
-    private function signalMany(string $rule, array $signals): int
+    private function signalMany(?User $actor, string $rule, array $signals): int
     {
         if (! $signals) {
             return 0;
         }
-        $now = now();
         $fingerprints = [];
         foreach (array_keys($signals) as $scope) {
-            $fingerprints[hash('sha256', $rule.':'.$scope)] = (string) $scope;
+            $fingerprints[hash('sha256', $rule.':'.$scope)] = $signals[$scope];
         }
-        $existing = [];
-        foreach (array_chunk(array_keys($fingerprints), 500) as $chunk) {
-            foreach (DB::table('fraud_alerts')->whereIn('fingerprint', $chunk)->get(['fingerprint', 'subject_id', 'evidence', 'state', 'reviewer_id', 'note', 'created_at']) as $row) {
-                $existing[$row->fingerprint] = $row;
-            }
+        foreach (array_chunk($fingerprints, 100, true) as $batch) {
+            DB::transaction(fn () => $this->storeSignals($actor, $rule, $batch), 3);
         }
+
+        // Hitungan tetap jumlah sinyal yang terdeteksi (perilaku lama), walau hanya $changed yang ditulis.
+        return count($signals);
+    }
+
+    /**
+     * Satu potongan maksimal 100 alert: baca, tulis dan audit dalam satu transaksi. Alert dikunci saat
+     * dibaca, sehingga keputusan pemeriksa yang berjalan bersamaan tidak tertimpa. Bila akses pelaksana
+     * dicabut di tengah pemindaian, potongan berikutnya batal dan yang sudah tersimpan tetap teraudit.
+     */
+    private function storeSignals(?User $actor, string $rule, array $batch): void
+    {
+        if ($actor) {
+            AdminAudit::authorize($actor);
+        }
+        $now = now();
+        $existing = DB::table('fraud_alerts')->whereIn('fingerprint', array_keys($batch))->orderBy('id')->lockForUpdate()
+            ->get(['fingerprint', 'subject_id', 'evidence', 'state', 'reviewer_id', 'note', 'created_at'])->keyBy('fingerprint');
         // Upsert menyusun daftar kolom dari baris pertama, jadi setiap baris dalam satu batch wajib punya kunci yang sama.
         $records = [];
-        foreach ($fingerprints as $fingerprint => $scope) {
-            $signal = $signals[$scope];
+        foreach ($batch as $fingerprint => $signal) {
             $evidence = json_encode($signal['evidence'], JSON_THROW_ON_ERROR);
             $old = $existing[$fingerprint] ?? null;
             $reopen = $old && in_array($old->state, ['resolved', 'dismissed'], true);
@@ -196,30 +212,61 @@ class FraudMonitor
                 'created_at' => $old->created_at ?? $now,
             ];
         }
-        foreach (array_chunk($records, 100) as $batch) {
-            DB::table('fraud_alerts')->upsert($batch, ['fingerprint'],
-                ['subject_id', 'summary', 'evidence', 'last_seen_at', 'updated_at', 'state', 'reviewer_id', 'note']);
+        if (! $records) {
+            return;
         }
-
-        // Hitungan tetap jumlah sinyal yang terdeteksi (perilaku lama), walau hanya $changed yang ditulis.
-        return count($signals);
+        DB::table('fraud_alerts')->upsert($records, ['fingerprint'],
+            ['subject_id', 'summary', 'evidence', 'last_seen_at', 'updated_at', 'state', 'reviewer_id', 'note']);
+        if ($actor) {
+            AdminAudit::record($actor, 'monitor.scan_batch', 'monitor', 0, [], ['rule' => $rule, 'alerts' => count($records)]);
+        }
     }
+
+    // Alert finansial. Penutupan (selesai atau bukan fraud) memerlukan persetujuan dua admin.
+    public const FINANCIAL = ['deposit', 'conflict', 'wallet', 'refund'];
+
+    public const CLOSED = ['resolved', 'dismissed'];
 
     public function review(User $actor, int $id, array $input): void
     {
         abort_unless($actor->isAdmin(), 403);
         DB::transaction(function () use ($actor, $id, $input) {
+            // Status admin di sesi bisa tertinggal. Kunci akun pelaksana sebelum alert.
+            $actor = ActiveAccount::lock($actor->id);
+            if (! $actor->isAdmin()) {
+                throw new H2hException('13', 'Tindakan ini memerlukan admin aktif.', 403);
+            }
             $query = DB::table('fraud_alerts')->where('id', $id);
             $case = $query->lockForUpdate()->first();
             abort_unless($case, 404);
             if (! hash_equals(self::version($case), $input['version'])) {
                 throw new H2hException('24', 'Bukti atau status berubah. Periksa ulang sebelum menyimpan.', 409);
             }
+            if (in_array($case->rule, self::FINANCIAL, true) && in_array($input['state'], self::CLOSED, true)) {
+                throw new H2hException('22', 'Penutupan alert finansial memerlukan persetujuan dua admin. Ajukan lewat persetujuan.');
+            }
             $change = ['state' => $input['state'], 'note' => $input['note'], 'reviewer_id' => $actor->id];
             $query->update([...$change, 'updated_at' => now()]);
             AdminAudit::record($actor, 'fraud.reviewed', 'fraud_alert', $id,
                 ['state' => $case->state, 'note' => $case->note, 'rule' => $case->rule, 'source' => $case->subject_id], $change);
         }, 3);
+    }
+
+    // Dijalankan ApprovalService di dalam transaksi persetujuan. $checker sudah dikunci dan aktif.
+    public function closeApproved(User $checker, int $alertId, int $approvalId): void
+    {
+        $grant = ApprovalGrant::consume($approvalId, 'fraud.close', $alertId, $checker->id);
+        $payload = $grant->data;
+        $query = DB::table('fraud_alerts')->where('id', $payload['alert_id']);
+        $case = $query->lockForUpdate()->first();
+        if (! $case || ! hash_equals(self::version($case), $payload['version'])) {
+            throw new H2hException('24', 'Alert berubah sejak pengajuan. Ajukan ulang.', 409);
+        }
+        $change = ['state' => $payload['state'], 'note' => $payload['note'], 'reviewer_id' => $checker->id];
+        $query->update([...$change, 'updated_at' => now()]);
+        AdminAudit::record($checker, 'fraud.reviewed', 'fraud_alert', (int) $case->id,
+            ['state' => $case->state, 'note' => $case->note, 'rule' => $case->rule, 'source' => $case->subject_id],
+            [...$change, 'maker_id' => (int) $grant->maker_id, 'approval_id' => $approvalId]);
     }
 
     public static function version(object $case): string

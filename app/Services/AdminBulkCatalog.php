@@ -43,6 +43,7 @@ class AdminBulkCatalog
         abort_unless($actor->isAdmin(), 403);
 
         return DB::transaction(function () use ($actor, $input) {
+            AdminAudit::authorize($actor);
             $products = $this->load($input['product_ids'], lock: true);
             $rows = $this->rows($products, $input);
             $violations = $rows->where('violation', true);

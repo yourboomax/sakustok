@@ -14,14 +14,21 @@ use App\Services\CredentialService;
 use App\Services\TransactionProcessor;
 use App\Services\TransactionService;
 use App\Services\WalletService;
+use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Database\Events\TransactionCommitted;
 use Illuminate\Database\Events\TransactionRolledBack;
 use Illuminate\Http\Client\Events\RequestSending;
 use Illuminate\Http\Client\Request;
+use Illuminate\Queue\Events\JobQueued;
+use Illuminate\Queue\Worker;
+use Illuminate\Queue\WorkerOptions;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Str;
 use PDOException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
@@ -55,6 +62,14 @@ class SupplierRaceTest extends RaceTestCase
         $this->order->update(['environment' => 'live']);
         $this->processor = app(TransactionProcessor::class);
         $this->atSecond(0);
+    }
+
+    private ?int $operatorId = null;
+
+    // Admin aktif yang menjalankan h2h:settle-stopped.
+    private function operator(): int
+    {
+        return $this->operatorId ??= User::factory()->create(['role' => 'admin'])->id;
     }
 
     private function atSecond(int $seconds): void
@@ -205,7 +220,7 @@ class SupplierRaceTest extends RaceTestCase
         $this->atSecond($path === 'admin' ? 901 : 60);
         Queue::fake();
         if ($path === 'admin') {
-            app(AdminTransactionService::class)->handle(User::factory()->create(['role' => 'admin']), $this->order, 'check', 'Periksa');
+            app(AdminTransactionService::class)->handle(User::factory()->create(['role' => 'admin']), $this->order, 'check', 'Periksa', (string) Str::uuid());
         } else {
             $this->processor->poll();
         }
@@ -295,7 +310,7 @@ class SupplierRaceTest extends RaceTestCase
         $this->atSecond($path === 'admin' ? 901 : 60);
         Queue::fake();
         if ($path === 'admin') {
-            app(AdminTransactionService::class)->handle(User::factory()->create(['role' => 'admin']), $this->order, 'check', 'Periksa');
+            app(AdminTransactionService::class)->handle(User::factory()->create(['role' => 'admin']), $this->order, 'check', 'Periksa', (string) Str::uuid());
         } else {
             $this->processor->poll();
         }
@@ -348,7 +363,7 @@ class SupplierRaceTest extends RaceTestCase
     private function adminCheck(): void
     {
         Queue::fake();
-        app(AdminTransactionService::class)->handle(User::factory()->create(['role' => 'admin']), $this->order, 'check', 'Periksa');
+        app(AdminTransactionService::class)->handle(User::factory()->create(['role' => 'admin']), $this->order, 'check', 'Periksa', (string) Str::uuid());
         Queue::pushed(ProcessTransaction::class)->sole()->handle($this->processor);
     }
 
@@ -444,7 +459,7 @@ class SupplierRaceTest extends RaceTestCase
         $this->supplier(fn ($n, $request) => [...$request, 'status' => 'Pending', 'rc' => '03']);
         $this->processor->process($this->order->id);
         $attempt = $this->order->attempts()->sole();
-        BalanceMutation::where('type', 'purchase')->delete();
+        $this->journalFixture('delete', fn () => BalanceMutation::where('type', 'purchase')->delete());
         $this->sendCallback($attempt->request, '00');
         $this->assertSame('success', $attempt->refresh()->result);
         $this->assertSame('pending', $this->order->refresh()->status);
@@ -592,7 +607,7 @@ class SupplierRaceTest extends RaceTestCase
         $this->sendCallback([...$attempt->request, 'message' => 'Ulang'], '03');
         $this->travelTo($base->copy()->addMilliseconds(961100));
         Queue::fake();
-        app(AdminTransactionService::class)->handle(User::factory()->create(['role' => 'admin']), $this->order, 'check', 'Periksa');
+        app(AdminTransactionService::class)->handle(User::factory()->create(['role' => 'admin']), $this->order, 'check', 'Periksa', (string) Str::uuid());
         Queue::assertNotPushed(ProcessTransaction::class);
         $this->processor->process($this->order->id, $attempt->id);
         $this->outcome('pending', 2);
@@ -687,7 +702,18 @@ class SupplierRaceTest extends RaceTestCase
         $this->outcome('pending', 1);
         $this->assertNull($this->order->send_token);
         $this->sendCallback($this->order->attempts()->sole()->request, '00');
-        $this->outcome('success', 1);
+        if ($send < 89 * 86400) {
+            $this->outcome('success', 1);
+
+            return;
+        }
+        // Callback untuk pesanan berumur 89 hari atau lebih tidak memfinalkan pesanan. Bukti
+        // disimpan, pesanan ditinjau, uang dan webhook tidak bergerak.
+        $this->outcome('pending', 1);
+        $this->assertTrue($this->order->refresh()->needs_review);
+        $this->assertSame(1, DB::table('audit_logs')->where('action', 'transaction.callback_held')
+            ->where('after', 'like', '%expired%')->count());
+        $this->assertSame('expired', DB::table('supplier_evidence')->latest('id')->value('classification'));
     }
 
     public function test_rejection_alone_cannot_reverse_an_acknowledged_purchase(): void
@@ -779,7 +805,7 @@ class SupplierRaceTest extends RaceTestCase
             $this->atSecond(901);
             $this->processor->process($this->order->id, $attempt->id);
             $this->outcome('pending', 1);
-            $this->assertTrue($this->processor->settleStoppedSend($this->order->trx_id, $token));
+            $this->assertTrue($this->processor->settleStoppedSend($this->order->trx_id, $token, $this->operator(), 'Worker berhenti permanen', $this->otp(User::findOrFail($this->operator()))));
             $this->outcome('failed', 1);
         } else {
             try {
@@ -840,26 +866,42 @@ class SupplierRaceTest extends RaceTestCase
         $posts = $when === 'before' ? 1 : 2;
         $this->outcome('pending', $posts);
         $args = ['trx_id' => $this->order->trx_id, 'token' => $this->order->send_token];
-        $confirmed = [...$args, '--sender-stopped' => true];
+        $confirmed = [...$args, '--sender-stopped' => true, '--actor' => (string) $this->operator(), '--reason' => 'Worker berhenti permanen'];
+        // Kode autentikator baru untuk setiap perintah.
+        $settle = function (array $input) {
+            $command = $this->artisan('h2h:settle-stopped', $input);
+
+            return isset($input['--actor'], $input['--sender-stopped'])
+                ? $command->expectsQuestion('Kode autentikator admin', $this->otp(User::findOrFail($this->operator())))
+                : $command;
+        };
         $this->assertNotNull($args['token']);
         $this->atSecond(901);
         $this->processor->poll();
         $this->processor->process($this->order->id, $attempt->id);
         $this->outcome('pending', $posts);
         if (! $stored) {
-            $this->artisan('h2h:settle-stopped', $confirmed)->assertFailed();
+            $settle($confirmed)->assertFailed();
             $this->sendCallback($attempt->request, $rc);
         }
-        $this->artisan('h2h:settle-stopped', $args)->assertFailed();
-        $this->artisan('h2h:settle-stopped', [...$confirmed, 'token' => 'stale'])->assertFailed();
+        $settle($args)->assertFailed();
+        $settle([...$confirmed, 'token' => 'stale'])->assertFailed();
+        // Operator wajib admin aktif dengan alasan. Member, admin beku atau tanpa alasan ditolak.
+        $settle([...$confirmed, '--actor' => (string) User::factory()->create()->id])->assertFailed();
+        $settle([...$confirmed, '--actor' => (string) User::factory()->create(['role' => 'admin', 'status' => 'frozen'])->id])->assertFailed();
+        $settle([...$confirmed, '--reason' => ''])->assertFailed();
+        $settle(array_diff_key($confirmed, ['--actor' => 1]))->assertFailed();
+        // Kode salah ditolak walaupun ID admin, alasan dan token benar.
+        $this->artisan('h2h:settle-stopped', $confirmed)->expectsQuestion('Kode autentikator admin', '000000')->assertFailed();
+        RateLimiter::clear('2fa:user:'.$this->operator());
         $this->outcome('pending', $posts);
         Queue::fake();
-        $this->artisan('h2h:settle-stopped', $confirmed)->assertSuccessful();
-        $this->artisan('h2h:settle-stopped', $confirmed)->assertFailed();
+        $settle($confirmed)->assertSuccessful();
+        $settle($confirmed)->assertFailed();
         $this->sendCallback($attempt->request, $rc);
         $this->processor->poll();
         $this->outcome($rc === '00' ? 'success' : 'failed', $posts);
-        $this->assertDatabaseHas('audit_logs', ['action' => 'transaction.sender_stopped']);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'transaction.sender_stopped', 'actor_id' => $this->operator()]);
         Queue::assertNotPushed(ProcessTransaction::class);
     }
 
@@ -937,6 +979,165 @@ class SupplierRaceTest extends RaceTestCase
         $this->outcome('failed', 1);
     }
 
+    private function backupSeller(): void
+    {
+        Product::where('sku', 'ML86')->firstOrFail()->sellers()->create([
+            'buyer_sku_code' => 'BACKUP', 'priority' => 999, 'cost' => 18500,
+        ]);
+    }
+
+    private function failThenBackupSucceeds(): void
+    {
+        $this->supplier(function ($n, $request) {
+            if ($n === 1) {
+                $this->assertNotSame('BACKUP', $request['buyer_sku_code']);
+
+                return [...$request, 'status' => 'Gagal', 'rc' => '02'];
+            }
+            $this->assertSame('BACKUP', $request['buyer_sku_code']);
+
+            return [...$request, 'status' => 'Sukses', 'rc' => '00', 'sn' => 'OK'];
+        });
+    }
+
+    private function realJobs(string $connection): Worker
+    {
+        // Hanya ProcessTransaction yang masuk antrean nyata. Webhook member tetap dipalsukan.
+        $fake = Queue::fake()->except([ProcessTransaction::class]);
+        config(['queue.default' => $connection, 'queue.failed.database' => DB::getDefaultConnection()]);
+
+        return new Worker($fake->queue, app('events'), app(ExceptionHandler::class), fn () => false);
+    }
+
+    private function assertJobLockFree(): void
+    {
+        $lock = Cache::lock(ProcessTransaction::lockKey($this->order->id), 1);
+        $this->assertTrue($lock->get(), 'Kunci job harus dilepas.');
+        $lock->release();
+    }
+
+    // Sebelum perbaikan: job failover dari dalam job pertama bertemu WithoutOverlapping dan dibuang.
+    public function test_failover_runs_on_sync_queue_even_though_first_job_still_holds_the_lock(): void
+    {
+        $this->backupSeller();
+        $this->realJobs('sync');
+        $this->failThenBackupSucceeds();
+        ProcessTransaction::dispatch($this->order->id)->onQueue('transactions');
+        $this->outcome('success', 2);
+        $this->assertCount(2, array_unique($this->posts));
+        $this->assertSame(['failed', 'success'], $this->order->attempts()->oldest('id')->pluck('result')->all());
+        $this->assertJobLockFree();
+    }
+
+    // Worker lain mengambil job failover selagi job pertama masih memegang kunci.
+    public function test_failover_job_taken_by_another_worker_during_the_lock_is_not_lost(): void
+    {
+        $this->backupSeller();
+        $worker = $this->realJobs('database');
+        $this->failThenBackupSucceeds();
+        $stolen = 0;
+        Event::listen(JobQueued::class, function (JobQueued $event) use ($worker, &$stolen) {
+            if (! $event->job instanceof ProcessTransaction || count($this->posts) !== 1 || $stolen++ > 0) {
+                return;
+            }
+            $probe = Cache::lock(ProcessTransaction::lockKey($this->order->id), 1);
+            $this->assertFalse($probe->get(), 'Job pertama masih memegang kunci.');
+            $worker->runNextJob('database', 'transactions', new WorkerOptions);
+            // Worker kedua tidak mengirim dan tidak mengembalikan job ke antrean.
+            $this->assertCount(1, $this->posts);
+            // Hanya baris job pertama yang sedang berjalan (reserved) yang tersisa.
+            $this->assertSame(['transactions'], DB::table('jobs')->whereNotNull('reserved_at')->pluck('queue')->all());
+            $this->assertDatabaseCount('jobs', 1);
+        });
+        ProcessTransaction::dispatch($this->order->id)->onQueue('transactions');
+        $worker->runNextJob('database', 'transactions', new WorkerOptions);
+        $this->assertSame(1, $stolen);
+        $this->outcome('success', 2);
+        $this->assertDatabaseCount('jobs', 0);
+        $this->assertDatabaseCount('failed_jobs', 0);
+        $this->assertJobLockFree();
+    }
+
+    public function test_second_worker_never_sends_while_the_first_is_sending(): void
+    {
+        $worker = $this->realJobs('database');
+        $this->supplier(function ($n, $request) use ($worker) {
+            if ($n === 1) {
+                // Job duplikat dari poller diambil worker lain selama HTTP berjalan.
+                ProcessTransaction::dispatch($this->order->id)->onQueue('poller');
+                $worker->runNextJob('database', 'poller', new WorkerOptions);
+                // Job poller dibuang tanpa mengirim. Yang tersisa hanya job pertama yang sedang berjalan.
+                $this->assertSame(['transactions'], DB::table('jobs')->pluck('queue')->all());
+                // Tanpa kunci job, send_token tetap menolak pengiriman kedua.
+                $this->processor->process($this->order->id);
+            }
+
+            return [...$request, 'status' => 'Sukses', 'rc' => '00', 'sn' => 'OK'];
+        });
+        ProcessTransaction::dispatch($this->order->id)->onQueue('transactions');
+        $worker->runNextJob('database', 'transactions', new WorkerOptions);
+        $this->outcome('success', 1);
+        $this->assertDatabaseCount('failed_jobs', 0);
+        $this->assertJobLockFree();
+    }
+
+    public function test_job_releases_the_lock_on_error_and_never_resends_a_started_request(): void
+    {
+        $this->realJobs('sync');
+        $this->supplier(function ($n, $request) {
+            if ($n === 1) {
+                throw new \RuntimeException('worker berhenti');
+            }
+
+            return [...$request, 'status' => 'Sukses', 'rc' => '00', 'sn' => 'OK'];
+        });
+        try {
+            (new ProcessTransaction($this->order->id))->handle($this->processor);
+            $this->fail('Galat transport harus diteruskan ke antrean untuk dicoba ulang.');
+        } catch (\RuntimeException $error) {
+            $this->assertSame('worker berhenti', $error->getMessage());
+        }
+        $this->assertJobLockFree();
+        $this->outcome('pending', 1);
+        // Galat terjadi sesudah klaim kirim: permintaan mungkin sudah diterima pemasok. Referensi
+        // yang sama bukan bukti pemasok belum memproses, jadi tidak ada POST ulang otomatis.
+        $attempt = $this->order->attempts()->sole();
+        $this->assertSame(['started', 'pending'], [$attempt->send_state, $attempt->result]);
+        (new ProcessTransaction($this->order->id))->handle($this->processor);
+        $this->outcome('pending', 1);
+        $this->atSecond(61);
+        (new ProcessTransaction($this->order->id))->handle($this->processor);
+        (new ProcessTransaction($this->order->id))->handle($this->processor);
+        $this->outcome('pending', 1);
+        $this->assertTrue($this->order->refresh()->needs_review);
+        // Bukti final pemasok (callback bertanda tangan) tetap menyelesaikan pesanan.
+        $this->sendCallback($attempt->request, '00');
+        $this->outcome('success', 1);
+        $this->assertCount(1, $this->order->attempts()->get());
+        $this->assertJobLockFree();
+    }
+
+    public function test_callback_failure_triggers_failover_once_and_poller_does_not_resend(): void
+    {
+        $this->backupSeller();
+        $this->realJobs('sync');
+        $this->supplier(fn ($n, $request) => $n === 1
+            ? [...$request, 'status' => 'Pending', 'rc' => '03']
+            : [...$request, 'status' => 'Sukses', 'rc' => '00', 'sn' => 'OK']);
+        (new ProcessTransaction($this->order->id))->handle($this->processor);
+        $first = $this->order->attempts()->sole();
+        $this->atSecond(30);
+        // Callback gagal definitif memicu job failover dari jalur callback.
+        $this->sendCallback($first->request, '02');
+        $this->outcome('success', 2);
+        $this->atSecond(120);
+        $this->processor->poll();
+        $this->sendCallback($first->request, '02');
+        $this->outcome('success', 2);
+        $this->assertDatabaseMissing('audit_logs', ['action' => 'transaction.conflict']);
+        $this->assertJobLockFree();
+    }
+
     public function test_legacy_attempt_without_buyer_identity_is_not_replayed(): void
     {
         $this->supplier(fn ($n, $request) => [...$request, 'status' => 'Pending', 'rc' => '03']);
@@ -948,5 +1149,49 @@ class SupplierRaceTest extends RaceTestCase
         $this->processor->process($this->order->id, $this->order->attempts()->firstOrFail()->id);
         $this->outcome('pending', 1);
         $this->assertTrue($this->order->needs_review);
+    }
+
+    // Remediasi M1: 12 seller gagal. Setiap job failover yang masuk antrean selagi job pertama memegang
+    // kunci diambil worker lain lalu ditolak kunci. Sesudah 10 putaran, failover tetap berlanjut lewat
+    // job lanjutan yang didorong sesudah kunci dilepas, sampai semua seller dicoba.
+    public function test_failover_beyond_the_round_limit_survives_jobs_rejected_by_the_lock(): void
+    {
+        $product = Product::where('sku', 'ML86')->firstOrFail();
+        for ($i = 1; $i <= 11; $i++) {
+            $product->sellers()->create(['buyer_sku_code' => 'BACKUP-'.$i, 'priority' => 100 + $i, 'cost' => 18500]);
+        }
+        $worker = $this->realJobs('database');
+        $this->supplier(fn ($n, $request) => [...$request, 'status' => 'Gagal', 'rc' => '02']);
+        $stolen = 0;
+        $kept = 0;
+        Event::listen(JobQueued::class, function (JobQueued $event) use ($worker, &$stolen, &$kept) {
+            if (! $event->job instanceof ProcessTransaction || count($this->posts) === 0) {
+                return;
+            }
+            $probe = Cache::lock(ProcessTransaction::lockKey($this->order->id), 1);
+            if ($probe->get()) {
+                $probe->release();
+                $kept++;
+
+                return;
+            }
+            $stolen++;
+            $posts = count($this->posts);
+            $worker->runNextJob('database', 'transactions', new WorkerOptions);
+            $this->assertCount($posts, $this->posts, 'Job yang ditolak kunci tidak mengirim.');
+        });
+        ProcessTransaction::dispatch($this->order->id)->onQueue('transactions');
+        $worker->runNextJob('database', 'transactions', new WorkerOptions);
+        $this->assertSame([ProcessTransaction::MAX_ROUNDS, ProcessTransaction::MAX_ROUNDS, 1], [count($this->posts), $stolen, $kept]);
+        $this->outcome('pending', ProcessTransaction::MAX_ROUNDS);
+        $this->assertDatabaseCount('jobs', 1);
+        while (DB::table('jobs')->exists()) {
+            $worker->runNextJob('database', 'transactions', new WorkerOptions);
+        }
+        $this->outcome('failed', 12);
+        $this->assertCount(12, array_unique($this->posts));
+        $this->assertSame(12, $this->order->attempts()->count());
+        $this->assertDatabaseCount('failed_jobs', 0);
+        $this->assertJobLockFree();
     }
 }

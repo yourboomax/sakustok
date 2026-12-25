@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Jobs\DispatchMemberWebhook;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Services\TransactionService;
@@ -25,6 +26,8 @@ class AdminWebhookHistoryTest extends TestCase
 
     private string $url;
 
+    private string $event;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -34,6 +37,7 @@ class AdminWebhookHistoryTest extends TestCase
         $this->admin = User::factory()->create(['role' => 'admin']);
         $this->member = User::factory()->create();
         $this->order = $this->order('WEBHOOK-A');
+        $this->event = (string) Str::uuid();
         $this->url = route('admin.transactions.show', $this->order);
     }
 
@@ -48,7 +52,7 @@ class AdminWebhookHistoryTest extends TestCase
     {
         DB::table('webhook_deliveries')->insert($fields + [
             'transaction_id' => $this->order->id, 'attempt' => $number,
-            'url' => 'https://private.example.test/do-not-display', 'event_id' => (string) Str::uuid(),
+            'url' => 'https://private.example.test/do-not-display', 'event_id' => $this->event,
         ]);
     }
 
@@ -66,7 +70,7 @@ class AdminWebhookHistoryTest extends TestCase
         $this->actingAs(User::factory()->unverified()->create(['role' => 'admin']))->get($this->url)
             ->assertRedirect(route('verification.notice'));
         $response = $this->actingAs($this->admin)->get($this->url)->assertOk()
-            ->assertSee(['ID event', 'Hasil', 'POST dimulai', 'Diterima', 'Jadwal kirim', 'Token klaim', 'Perlu kirim ulang',
+            ->assertSee(['Event 1', 'Event 2', 'ID event', 'Hasil', 'POST dimulai', 'Diterima', 'Jadwal kirim', 'Token klaim', 'Perlu kirim ulang',
                 $event, 'HTTP 503', 'failed', 'HTTP 204', 'delivered', substr($token, 0, 8).'…',
                 '19/12/2026 01:02:03 WIB', '19/12/2026 01:03:03 WIB', '19/12/2026 01:04:03 WIB'])
             ->assertDontSee([$other, $token, substr($token, -12), 'private.example.test', 'do-not-display']);
@@ -87,7 +91,7 @@ class AdminWebhookHistoryTest extends TestCase
             ->assertDontSee('HTTP 500')->assertViewHas('webhooks', fn ($rows) => $rows->count() === 1);
         $this->get($this->url.'?retry_only=0')->assertSeeInOrder(['HTTP 500', 'HTTP 503']);
         $this->assertDatabaseCount('webhook_deliveries', 2);
-        Queue::assertNotPushed(\App\Jobs\DispatchMemberWebhook::class);
+        Queue::assertNotPushed(DispatchMemberWebhook::class);
         Http::assertNothingSent();
     }
 

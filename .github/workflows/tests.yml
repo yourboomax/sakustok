@@ -59,6 +59,15 @@ jobs:
               run: |
                   printf 'APP_ENV=testing\nAPP_KEY=\n' > .env
                   php artisan key:generate --no-interaction
-                  php artisan test
+                  mkdir -p build/junit
+                  vendor/bin/phpunit --fail-on-incomplete --fail-on-warning --log-junit build/junit/sqlite.xml
+            - name: Unggah hasil SQLite
+              if: always()
+              uses: actions/upload-artifact@v4
+              with:
+                  name: junit-sqlite-${{ matrix.php }}
+                  path: build/junit/sqlite.xml
+                  if-no-files-found: error
+                  retention-days: 14
             - name: Uji arsip rilis deterministik dan keamanan deploy
               run: bash deploy/test-release.sh

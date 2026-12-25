@@ -29,10 +29,15 @@ class TwoFactorAndAccountTest extends TestCase
         $secret = $service->base32Encode('12345678901234567890');
         $this->assertSame('287082', $service->code($secret, intdiv(59, 30)));
         $this->assertSame('081804', $service->code($secret, intdiv(1111111109, 30)));
-        $this->assertTrue($service->verify($secret, '287082', 59));
-        $this->assertTrue($service->verify($secret, '081804', 1111111111));
-        $this->assertFalse($service->verify($secret, '000000', 59));
-        $this->assertFalse($service->verify($secret, 'abc', 59));
+        $this->travelTo(now()->setTimestamp(59));
+        $this->assertSame(1, $service->step($secret, '287082'));
+        // Langkah yang sudah dipakai, atau lebih lama, tidak pernah diterima lagi.
+        $this->assertNull($service->step($secret, '287082', 1));
+        $this->assertNull($service->step($secret, '287082', 2));
+        $this->assertNull($service->step($secret, '000000'));
+        $this->assertNull($service->step($secret, 'abc'));
+        $this->travelTo(now()->setTimestamp(1111111111));
+        $this->assertSame(intdiv(1111111109, 30), $service->step($secret, '081804'));
     }
 
     public function test_enable_flow_then_login_code(): void
@@ -43,7 +48,7 @@ class TwoFactorAndAccountTest extends TestCase
 
         $this->actingAs($this->user)->post('/profile/dua-langkah', ['code' => '000000'])->assertSessionHasErrors('code');
         $this->actingAs($this->user)->post('/profile/dua-langkah', ['code' => $twoFactor->code($secret, intdiv(time(), 30))])
-            ->assertSessionHas('notice')->assertSessionHas('recovery_codes');
+            ->assertOk()->assertSessionMissing('recovery_codes')->assertViewHas('codes');
         $this->user->refresh();
         $this->assertTrue($this->user->hasTwoFactor());
         $this->assertCount(8, $this->user->two_factor_recovery_codes);
@@ -58,7 +63,10 @@ class TwoFactorAndAccountTest extends TestCase
 
         $this->post('/two-factor-challenge', ['code' => '111111'])->assertSessionHasErrors('code');
         $this->assertGuest();
-        $this->post('/two-factor-challenge', ['code' => $twoFactor->code($secret, intdiv(time(), 30))])
+        // Kode aktivasi sudah terpakai. Tunggu langkah berikutnya.
+        $this->post('/two-factor-challenge', ['code' => $twoFactor->code($secret, intdiv(time(), 30))])->assertSessionHasErrors('code');
+        $this->travel(30)->seconds();
+        $this->post('/two-factor-challenge', ['code' => $twoFactor->code($secret, intdiv(now()->getTimestamp(), 30))])
             ->assertRedirect('/dashboard');
         $this->assertAuthenticatedAs($this->user);
     }
@@ -120,4 +128,3 @@ class TwoFactorAndAccountTest extends TestCase
             ->assertSessionHasErrors('whatsapp');
     }
 }
-

@@ -3,10 +3,11 @@
     $menu = [
         'index' => ['Ringkasan', 'panel'], 'monitor.index' => ['Monitoring', 'sandi'],
         'monitor.alerts' => ['Anti-fraud', 'kunci'], 'monitor.logs' => ['Semua log', 'panduan'],
-        'transactions.index' => ['Transaksi', 'panel'],
+        'transactions.index' => ['Transaksi', 'panel'], 'approvals.index' => ['Persetujuan', 'kunci'],
         'deposits.index' => ['Deposit', 'saldo'], 'members.index' => ['Member', 'daftar'],
         'products.index' => ['Produk dan harga', 'panduan'], 'catalog.index' => ['Katalog pemasok', 'panel'],
         'reconciliation' => ['Rekonsiliasi', 'saldo'],
+        'announcements.index' => ['Pengumuman', 'panduan'],
         'inbox' => ['Company', 'panduan'], 'settings' => ['Pengaturan', 'kunci'], 'audit' => ['Log audit', 'panduan'],
     ];
 @endphp

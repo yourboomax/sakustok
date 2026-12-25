@@ -54,6 +54,11 @@
                     <input type="hidden" name="version" value="{{ \App\Services\FraudMonitor::version($case) }}">
                     <x-admin.field name="state" label="Status kasus" :options="$states" :value="$case->state" />
                     <x-admin.field name="note" label="Catatan (tanpa data rahasia)" minlength="5" maxlength="200" />
+                    @if (in_array($case->rule, \App\Services\FraudMonitor::FINANCIAL, true))
+                        <input type="hidden" name="request_id" value="{{ Str::uuid() }}">
+                        <x-admin.field type="password" name="password" label="Kata sandi (penutupan perlu admin kedua)" :required="false" />
+                        <x-admin.field name="otp" label="Kode autentikator (wajib untuk menutup alert finansial)" :required="false" inputmode="numeric" />
+                    @endif
                     <x-admin.button>Simpan</x-admin.button>
                 </form>
             </details>

@@ -3,11 +3,15 @@
 namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\RequireAdminTwoFactor;
 use App\Models\User;
-use App\Services\TwoFactorService;
+use App\Services\H2hException;
+use App\Services\TwoFactorFailed;
+use App\Services\TwoFactorGate;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
@@ -18,7 +22,7 @@ class TwoFactorChallengeController extends Controller
         return $this->pending($request) ? view('auth.two-factor-challenge') : redirect()->route('login');
     }
 
-    public function store(Request $request, TwoFactorService $twoFactor): RedirectResponse
+    public function store(Request $request, TwoFactorGate $gate): RedirectResponse
     {
         $request->validate(['code' => ['required', 'string', 'max:20']]);
         $user = $this->pending($request);
@@ -27,22 +31,28 @@ class TwoFactorChallengeController extends Controller
         }
 
         $code = preg_replace('/\s+/', '', (string) $request->input('code'));
-        $recovery = collect($user->two_factor_recovery_codes ?? []);
-        $index = $recovery->search(fn (string $hash) => hash_equals($hash, hash('sha256', strtoupper($code))));
-        if ($index === false && ! $twoFactor->verify((string) $user->two_factor_secret, $code)) {
-            throw ValidationException::withMessages(['code' => 'Kode tidak cocok. Periksa aplikasi autentikator lalu coba lagi.']);
-        }
-        if ($index !== false) {
-            // Kode pemulihan hanya sekali pakai.
-            $recovery->forget($index);
-            $user->forceFill(['two_factor_recovery_codes' => $recovery->values()->all()])->save();
+        try {
+            // Kode TOTP dan kode pemulihan dipakai di bawah kunci akun, tepat satu kali.
+            $recovered = $gate->transaction($user->id, 'login', function () use ($gate, $user, $code) {
+                if ($gate->consumeRecovery($user->id, $code)) {
+                    return true;
+                }
+                $gate->consume($user->id, $code);
+
+                return false;
+            });
+        } catch (TwoFactorFailed) {
+            throw ValidationException::withMessages(['code' => 'Kode tidak cocok atau sudah dipakai. Tunggu kode baru di aplikasi autentikator lalu coba lagi.']);
+        } catch (H2hException $error) {
+            throw ValidationException::withMessages(['code' => $error->getMessage()]);
         }
 
         $request->session()->forget(['2fa.pending', '2fa.expires', '2fa.role']);
         $request->session()->regenerate();
         Auth::login($user);
-        \Illuminate\Support\Facades\DB::table('security_events')->insert([
-            'event' => 'auth.two_factor_passed', 'user_id' => $user->id, 'ip' => $request->ip(),
+        $request->session()->put(RequireAdminTwoFactor::SESSION_KEY, RequireAdminTwoFactor::proof($user));
+        DB::table('security_events')->insert([
+            'event' => $recovered ? 'auth.two_factor_recovery_used' : 'auth.two_factor_passed', 'user_id' => $user->id, 'ip' => $request->ip(),
             'http_status' => 200, 'created_at' => now(),
         ]);
 

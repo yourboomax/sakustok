@@ -19,6 +19,7 @@ class ImportCatalogOffer
         $source = CatalogSyncService::source();
         try {
             return DB::transaction(function () use ($actor, $offerId, $input, $mode, $source) {
+                AdminAudit::authorize($actor);
                 $offer = DB::table('catalog_offers')->where('source', $source)->where('environment', $mode)
                     ->where('id', $offerId)->lockForUpdate()->first();
                 abort_unless($offer, 404);

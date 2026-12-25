@@ -47,15 +47,32 @@ class CatalogSyncService
                 ->where('created_at', '>', now()->subMinutes(5))->exists()) {
                 throw new H2hException('29', 'Tunggu lima menit sejak permintaan Digiflazz terakhir.', 429);
             }
-            $id = DB::table('catalog_syncs')->insertGetId([
-                'source' => $source, 'environment' => $mode, 'actor_id' => $actor?->id,
-                'status' => 'running', 'created_at' => now(), 'updated_at' => now(),
-            ]);
+            // Kewenangan, baris sinkronisasi dan auditnya satu transaksi. Tidak ada permintaan ke pemasok
+            // tanpa jejak siapa yang memulainya.
+            $id = DB::transaction(function () use ($actor, $source, $mode) {
+                if ($actor) {
+                    AdminAudit::authorize($actor);
+                }
+                $id = DB::table('catalog_syncs')->insertGetId([
+                    'source' => $source, 'environment' => $mode, 'actor_id' => $actor?->id,
+                    'status' => 'running', 'created_at' => now(), 'updated_at' => now(),
+                ]);
+                if ($actor) {
+                    AdminAudit::record($actor, 'catalog.sync_started', 'catalog_sync', $id, [], ['source' => $source]);
+                }
+
+                return $id;
+            }, 3);
             try {
                 $driver = $source === config('h2h.driver') ? app(SupplierDriver::class) : app(DigiflazzDriver::class);
                 $offers = $this->normalize($driver->pricelist());
 
+                // Satu transaksi untuk seluruh katalog: harga dan ketersediaan berganti sekaligus, dan
+                // pencabutan akses atau audit yang gagal membatalkan semuanya.
                 return DB::transaction(function () use ($id, $mode, $source, $offers, $actor) {
+                    if ($actor) {
+                        AdminAudit::authorize($actor);
+                    }
                     $this->storeOffers($id, $mode, $source, $offers);
                     $stats = $this->updateMappings($mode, $source, $offers);
                     DB::table('catalog_syncs')->where('id', $id)->update([...$stats, 'status' => 'success', 'updated_at' => now()]);
@@ -67,10 +84,12 @@ class CatalogSyncService
                 }, 3);
             } catch (Throwable $error) {
                 $message = $error instanceof H2hException ? $error->getMessage() : 'Sinkronisasi gagal. Data katalog sebelumnya dipertahankan.';
-                DB::table('catalog_syncs')->where('id', $id)->update(['status' => 'failed', 'message' => $message, 'updated_at' => now()]);
-                if ($actor) {
-                    AdminAudit::record($actor, 'catalog.failed', 'catalog_sync', $id, [], ['source' => $source, 'message' => $message]);
-                }
+                DB::transaction(function () use ($id, $actor, $source, $message) {
+                    DB::table('catalog_syncs')->where('id', $id)->update(['status' => 'failed', 'message' => $message, 'updated_at' => now()]);
+                    if ($actor) {
+                        AdminAudit::note($actor, 'catalog.failed', 'catalog_sync', $id, ['source' => $source, 'message' => $message]);
+                    }
+                }, 3);
                 if (! $error instanceof H2hException) {
                     report($error);
                 }

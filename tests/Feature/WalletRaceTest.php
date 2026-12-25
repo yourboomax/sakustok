@@ -44,15 +44,15 @@ class WalletRaceTest extends RaceTestCase
             ]);
         }
         $this->raceWallet($user->id, $orders[1]->id, 20000, '20', fn () => $wallet->purchase($orders[0]));
-        $wallet->refund($orders[0]);
-        foreach (['refund', 'purchase'] as $action) {
-            try {
-                $wallet->$action($orders[0]);
-                $this->fail('Mutasi ganda diterima.');
-            } catch (UniqueConstraintViolationException) {
-                $this->assertSame(20000, $wallet->amount($user->id));
-            }
+        $this->assertTrue($this->failAndRefund($orders[0]));
+        // Refund kedua berhenti pada status. Debit kedua berhenti pada kunci unik mutasi.
+        $this->assertFalse($this->failAndRefund($orders[0]));
+        try {
+            $wallet->purchase($orders[0]);
+            $this->fail('Mutasi ganda diterima.');
+        } catch (UniqueConstraintViolationException) {
         }
+        $this->assertSame(20000, $wallet->amount($user->id));
         $entries = BalanceMutation::orderBy('id')->get();
         $this->assertSame([13000, 7000, -12000, 12000], $entries->pluck('amount')->all());
         $this->assertSame([13000, 20000, 8000, 20000], $entries->pluck('balance_after')->all());
@@ -85,11 +85,15 @@ class WalletRaceTest extends RaceTestCase
         $member = User::factory()->create();
         foreach ([['status' => 'frozen'], ['role' => 'member'], ['email_verified_at' => null]] as $change) {
             $admin = User::factory()->create(['role' => 'admin']);
-            $this->raceWallet($member->id, ['adjust' => $admin->id], 0, '13',
+            $approval = $this->propose(User::factory()->create(['role' => 'admin']),
+                'balance.adjust', $member->id, ['amount' => 1000], 'Koreksi uji');
+            $this->raceWallet($member->id, ['adjust' => $admin->id, 'approval' => $approval, 'otp' => $this->otp($admin)], 0, '13',
                 fn () => $admin->forceFill($change)->save());
             $this->assertDatabaseCount('balance_mutations', 0);
             $this->assertDatabaseCount('balances', 0);
             $this->assertDatabaseMissing('audit_logs', ['action' => 'balance.adjusted']);
+            $this->assertDatabaseHas('approval_requests', ['id' => $approval, 'status' => 'pending', 'approver_id' => null]);
+            $this->reject(User::factory()->create(['role' => 'admin']), $approval);
         }
     }
 
