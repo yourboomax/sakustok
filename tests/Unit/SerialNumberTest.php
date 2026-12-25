@@ -208,6 +208,42 @@ class SerialNumberTest extends TestCase
         $this->assertNull(SerialNumber::safe('ADMIN-00012345', 'pulsa'));
     }
 
+    public static function round31Contacts(): iterable
+    {
+        foreach ([
+            '客服 12345', '微信 12345678', '联系 12345', '联系客服', '联系客服 12345', '请联系客服：１２３４５', '微信:abc789',
+            'toko.top/cs', 'promo.cfd/klaim', 'claim.icu/bonus', 'store.live/contact', 'game.fun/cs',
+            'toko.top', 'promo.cfd', 'claim.icu', 'store.live', 'game.fun',
+            'sub.promo.example/klaim', 'bonus.example?ref=1', 'https://x.example/a', 'x.example:443/a',
+            'xn--fsq.xn--fiqs8s/cs', '商店。中国/客服', '例子.测试/兑换', 'ｔｏｋｏ．ｔｏｐ／ｃｓ',
+            '1234-0812-3456-7890-1111/CS/R1', '1234-0812-3456-7890-1111/WA/R1/900VA',
+            '1234-0812-3456-7890-1111/CS/R1/1300VA/25,5 kWh', '1234-0812-3456-7890-1111/BUDI/CS/R1',
+        ] as $sn) {
+            yield $sn => [$sn];
+        }
+    }
+
+    #[DataProvider('round31Contacts')]
+    public function test_contact_context_is_detected_across_categories(string $sn): void
+    {
+        foreach (['game', 'voucher', 'pulsa', 'data', 'ppob'] as $type) {
+            $this->assertSame([null, 'contact'], SerialNumber::inspect($sn, $type));
+        }
+    }
+
+    public function test_round31_original_bytes_are_preserved(): void
+    {
+        foreach ([
+            ['game', '兑换码 12345'], ['voucher', '星际联系站 5678'], ['game', '  A3-B9_X7/42  '],
+            ['voucher', 'AB12.CD34-EF56'], ['pulsa', 'R231224.1530.200123'], ['data', 'SN:R123/10GB'],
+            ['ppob', '1234-5678-9012-3456-7890/BUDI/R1/1300VA/25,5 kWh'],
+            ['ppob', '1234-0812-3456-7890-1111/SITI WA/R1/900VA'],
+            ['ppob', '1234-0812-3456-7890-1111/S.T.MEGASARI/R1/900VA'],
+        ] as [$type, $sn]) {
+            $this->assertSame([$sn, null], SerialNumber::inspect($sn, $type), $sn);
+        }
+    }
+
     public function test_non_string_serial_is_missing(): void
     {
         foreach ([null, 12345, 1.5, true, ['12345']] as $sn) {
