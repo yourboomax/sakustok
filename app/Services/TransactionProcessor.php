@@ -572,7 +572,8 @@ class TransactionProcessor
             $price = (int) $price;
         }
 
-        return is_int($price) && $price > 0 ? $price : null;
+        // Batas 15 digit yang sama untuk integer dan string.
+        return is_int($price) && $price > 0 && $price <= 999_999_999_999_999 ? $price : null;
     }
 
     private function finish(Transaction $order, string $status, ?string $sn = null, ?object $costGrant = null): bool

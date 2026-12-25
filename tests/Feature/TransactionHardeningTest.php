@@ -245,6 +245,12 @@ class TransactionHardeningTest extends RaceTestCase
         yield 'teks huruf' => ['Rp18800'];
         yield 'boolean' => [true];
         yield 'array' => [[18800]];
+        yield 'teks negatif' => ['-18800'];
+        yield 'teks kosong' => [''];
+        yield 'integer 16 digit' => [1_000_000_000_000_000];
+        yield 'teks 16 digit' => ['1000000000000000'];
+        yield 'PHP_INT_MAX' => [PHP_INT_MAX];
+        yield 'angka sangat besar' => [1.0E+23];
     }
 
     #[DataProvider('unverifiablePrices')]

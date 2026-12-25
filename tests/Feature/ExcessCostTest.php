@@ -6,11 +6,13 @@ use App\Actions\MemberPanel;
 use App\Services\ApprovalGrant;
 use App\Services\ApprovalService;
 use App\Services\Suppliers\SupplierEvidence;
+use App\Services\TransactionProcessor;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\DataProvider;
+use ReflectionMethod;
 use Tests\LiveOrderScenario;
 use Tests\TestCase;
 
@@ -38,6 +40,78 @@ class ExcessCostTest extends TestCase
         $this->assertDatabaseCount('webhook_deliveries', 0);
 
         return $reply;
+    }
+
+    public static function providerPrices(): iterable
+    {
+        yield 'integer satu' => [1, 1];
+        yield 'integer biasa' => [18800, 18800];
+        yield 'string biasa' => ['18800', 18800];
+        yield 'integer maksimum' => [999_999_999_999_999, 999_999_999_999_999];
+        yield 'string maksimum' => ['999999999999999', 999_999_999_999_999];
+        yield 'integer maksimum + 1' => [1_000_000_000_000_000, null];
+        yield 'string maksimum + 1' => ['1000000000000000', null];
+        yield 'PHP_INT_MAX' => [PHP_INT_MAX, null];
+        yield 'string PHP_INT_MAX' => [(string) PHP_INT_MAX, null];
+        yield 'melebihi integer' => ['99999999999999999999999', null];
+        yield 'float besar' => [1.0E+23, null];
+        yield 'nol' => [0, null];
+        yield 'string nol' => ['0', null];
+        yield 'integer negatif' => [-1, null];
+        yield 'string negatif' => ['-1', null];
+        yield 'float' => [18800.0, null];
+        yield 'desimal string' => ['18800.00', null];
+        yield 'kosong' => ['', null];
+        yield 'nol di depan' => ['018800', null];
+        yield 'eksponen' => ['1e3', null];
+        yield 'tanda plus' => ['+18800', null];
+        yield 'spasi' => [' 18800', null];
+        yield 'baris baru' => ["18800\n", null];
+        yield 'pemisah ribuan' => ['18.800', null];
+        yield 'bukan angka' => ['mahal', null];
+        yield 'boolean' => [true, null];
+        yield 'array' => [[18800], null];
+        yield 'null' => [null, null];
+    }
+
+    #[DataProvider('providerPrices')]
+    public function test_provider_price_has_one_ceiling_for_integer_and_string(mixed $input, ?int $expected): void
+    {
+        $method = new ReflectionMethod(TransactionProcessor::class, 'providerPrice');
+        $this->assertSame($expected, $method->invoke(null, $input));
+    }
+
+    public static function jsonPrices(): iterable
+    {
+        yield 'integer maksimum' => ['999999999999999', true];
+        yield 'string maksimum' => ['"999999999999999"', true];
+        yield 'integer maksimum + 1' => ['1000000000000000', false];
+        yield 'string maksimum + 1' => ['"1000000000000000"', false];
+        yield 'integer PHP_INT_MAX' => ['9223372036854775807', false];
+        yield 'integer melebihi PHP_INT_MAX' => ['99999999999999999999', false];
+    }
+
+    #[DataProvider('jsonPrices')]
+    public function test_callback_price_ceiling_applies_to_json_numbers_and_strings(string $json, bool $verified): void
+    {
+        $attempt = $this->ambiguous();
+        $reply = $this->success($attempt->request, ['price' => json_decode($json), 'sn' => 'GAME-123']);
+        $estimate = $this->order->cost;
+        $this->processor->callback($reply);
+        $this->order->refresh();
+        if ($verified) {
+            // Harga sah di atas batas: ditahan untuk rekonsiliasi dua admin seperti biasa.
+            $this->assertMoney('pending', 0);
+            $snapshot = DB::transaction(fn () => $this->processor->excessCost($this->order, self::NOTE['note']));
+            $this->assertSame(999_999_999_999_999, $snapshot['actual_cost']);
+        } else {
+            // Tidak terverifikasi: bukan biaya aktual, estimasi dipertahankan dan ditinjau.
+            $this->assertMoney('success', 0);
+            $this->assertNull(DB::transaction(fn () => $this->processor->excessCost($this->order, self::NOTE['note'])));
+        }
+        $this->assertSame($estimate, $this->order->cost);
+        $this->assertTrue($this->order->needs_review);
+        $this->assertSame(500, (int) DB::table('balance_mutations')->where('user_id', $this->member->id)->sum('amount'));
     }
 
     public static function boundaries(): iterable
