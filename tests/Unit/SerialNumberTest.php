@@ -231,6 +231,59 @@ class SerialNumberTest extends TestCase
         }
     }
 
+    public static function round311Contacts(): iterable
+    {
+        foreach ([
+            // R31-L1: host dan port tanpa garis miring, query atau fragmen.
+            'toko.example:8080', 'sub.toko.example:443', '1234/toko.example:8080', 'toko.example:8080/R1',
+            'SN toko.example:8080.', 'ｔｏｋｏ．ｅｘａｍｐｌｅ：８０８０',
+            // R31-L1: label satu karakter, juga di posisi nama pelanggan PLN.
+            '1234/a.b.com/R1/900VA', 'a.b.com', '1234/x.y.z.net/R1M/900VA', '1234/a.b.co.id/B1/1300VA',
+            // R31-L1: label kontak pada segmen nama PLN.
+            '1234-0812-3456-7890-1111/ADMIN/R1/900VA', '1234-0812-3456-7890-1111/CP/R1/900VA',
+            '1234-0812-3456-7890-1111/CS TOKO/R1/900VA', '1234-0812-3456-7890-1111/TELP/R1/900VA',
+            '1234-0812-3456-7890-1111/TLP/R1/900VA', '1234-0812-3456-7890-1111/DM/R1/900VA',
+            '1234-0812-3456-7890-1111/CS BUDI/R1/900VA', '1234-0812-3456-7890-1111/ADMIN TOKO/R1/900VA',
+            '1234-0812-3456-7890-1111/TELEPON/R1/900VA', '1234-0812-3456-7890-1111/CS-TOKO/R1/900VA',
+            'Token: 1234-0812-3456-7890-1111/admin/R1/900VA/25,5 kWh',
+        ] as $sn) {
+            yield $sn => [$sn];
+        }
+    }
+
+    #[DataProvider('round311Contacts')]
+    public function test_round311_contact_edge_cases_are_held_across_categories(string $sn): void
+    {
+        foreach (['game', 'voucher', 'pulsa', 'data', 'ppob'] as $type) {
+            $this->assertSame([null, 'contact'], SerialNumber::inspect($sn, $type), $type);
+        }
+    }
+
+    public static function round311Legitimate(): iterable
+    {
+        foreach ([
+            'ADMIN:2500 / REF 8123456789', 'ADMIN: Rp 2.500; TAGIHAN 150000',
+            '1234-5678-9012-3456-7890/ADMIN:2500/R1', '1234-5678-9012-3456-7890/BUDI SANTOSO/R1/1300VA/25,5 kWh',
+            '1234-5678/S.T.MEGASARI/R1/900VA', '1234-5678/A.WA.MELATI/R1/900VA',
+            '1234-0812-3456-7890-1111/SITI WA/R1/900VA',
+            // Nama yang hanya berawalan sama dengan label kontak.
+            '1234-0812-3456-7890-1111/ADMINAH/R1/900VA', '1234-0812-3456-7890-1111/CSILLA DEWI/R1/900VA',
+            '1234-0812-3456-7890-1111/IG NGURAH RAI/R1/900VA',
+            // Jam, tanggal dan referensi angka bukan host.
+            '08:12:34', '23.59:59', '25.12.2026 10:15:00', 'REF 12.30:45 WIB', 'R231224.1530:200123',
+        ] as $sn) {
+            yield $sn => [$sn];
+        }
+    }
+
+    #[DataProvider('round311Legitimate')]
+    public function test_round311_legitimate_serials_stay_byte_identical_across_categories(string $sn): void
+    {
+        foreach (['game', 'voucher', 'pulsa', 'data', 'ppob'] as $type) {
+            $this->assertSame([$sn, null], SerialNumber::inspect($sn, $type), $type);
+        }
+    }
+
     public function test_round31_original_bytes_are_preserved(): void
     {
         foreach ([

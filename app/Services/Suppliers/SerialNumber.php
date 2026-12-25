@@ -75,12 +75,18 @@ final class SerialNumber
     // Kata kontak terpisah atau diikuti ID. Jangan potong kata Han lain di tengah.
     private const CJK_CONTACT = '~联系客服|(?:客服|微信|联系)(?=[ :#._/-]*[a-z0-9])|(?<!\p{L})(?:客服|微信|联系)(?!\p{L})~iu';
 
-    // Struktur host dengan path, port atau query juga berlaku untuk TLD baru dan IDN.
+    // Struktur host dengan path, port atau query juga berlaku untuk TLD baru dan IDN. Port cukup
+    // untuk menandai host, tanpa garis miring sesudahnya. TLD wajib huruf, jadi jam bukan host.
     private const HOST_PATH = '~(?<![\p{L}\p{N}.-])(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,61}[\p{L}\p{N}])?\.)+'
-        .'(?:\p{L}{2,63}|xn--[a-z0-9-]{2,59})(?::\d{1,5})?(?=[/?#])~iu';
+        .'(?:\p{L}{2,63}|xn--[a-z0-9-]{2,59})(?::\d{1,5}(?![\p{L}\p{N}])|(?=[/?#]))~iu';
+
+    private const GENERIC_TLD = '(?:top|cfd|icu|live|fun|dev|vip|pro|click|ai|com|net|org|shop|store|xyz|link|site|online|info|biz|app|page|club|web\.id|co\.id|my\.id)';
 
     // Domain umum. TLD dua huruf memerlukan label tiga huruf agar inisial nama tidak tertahan.
-    private const DOMAIN = '~(?<![a-z0-9])(?:[a-z0-9-]{2,}\.(?:top|cfd|icu|live|fun|dev|vip|pro|click|ai|com|net|org|shop|store|xyz|link|site|online|info|biz|app|page|club|web\.id|co\.id|my\.id)'
+    // Domain bertingkat ber-TLD umum ("a.b.com") boleh berlabel satu huruf. Diperiksa pada salinan
+    // utuh, sebelum withoutCustomerInitials() menyamarkan segmen nama.
+    private const DOMAIN = '~(?<![a-z0-9])(?:(?:[a-z0-9-]+\.){2,}'.self::GENERIC_TLD
+        .'|[a-z0-9-]{2,}\.'.self::GENERIC_TLD
         .'|[a-z0-9-]{3,}\.(?:id|co|me|io|ly|to|cc|gg|tv|my|sg|ee|at|us))(?![a-z0-9])~i';
 
     // Kata kunci lemah sebagai token utuh. Sendirian tidak menahan, tetapi bersama nomor telepon
@@ -170,7 +176,8 @@ final class SerialNumber
     private static function plnToken(string $check): bool
     {
         return (bool) preg_match('~\A(?:Token:\s*)?\d{4}([ -])\d{4}(?:\1\d{4}){3}/'
-            .'(?!(?:CS|WA)\s*/)[a-z][a-z .\'-]{1,79}/[RBSI]\dM?/\d{2,6}VA(?:/\d+(?:[.,]\d+)?(?:\s*kWh)?)?\z~i', $check);
+            // Segmen nama yang diawali label kontak ("CS TOKO", "ADMIN") bukan nama pelanggan.
+            .'(?!(?:CS|WA|CP|ADMIN|TELP|TLP|TELEPON|DM)(?![a-z])[^/]*/)[a-z][a-z .\'-]{1,79}/[RBSI]\dM?/\d{2,6}VA(?:/\d+(?:[.,]\d+)?(?:\s*kWh)?)?\z~i', $check);
     }
 
     private static function phoneReason(string $check): ?string
