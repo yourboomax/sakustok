@@ -3,10 +3,11 @@
 namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\RequireAdminTwoFactor;
 use App\Services\TwoFactorGate;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\Rules\Password;
 
 class PasswordController extends Controller
@@ -21,9 +22,12 @@ class PasswordController extends Controller
             'password' => ['required', Password::defaults(), 'confirmed'],
         ]);
 
-        app(TwoFactorGate::class)->accountChange($request, function ($user) use ($validated) {
-            $user->update(['password' => Hash::make($validated['password'])]);
-        });
+        $user = app(TwoFactorGate::class)->changePassword($request, $validated['password']);
+        if ($user->role === 'admin') {
+            Auth::guard('web')->setUser($user);
+            $request->session()->regenerate(true);
+            $request->session()->put(RequireAdminTwoFactor::SESSION_KEY, RequireAdminTwoFactor::proof($user));
+        }
 
         return back()->with('status', 'password-updated');
     }

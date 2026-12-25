@@ -54,7 +54,7 @@ class TwoFactorGate
      * Panggil di dalam transaksi. Mengunci akun secara eksklusif lalu memakai satu kode TOTP.
      * Akun tanpa 2FA selalu ditolak.
      */
-    public function accountChange(Request $request, Closure $change): void
+    public function accountChange(Request $request, Closure $change): User
     {
         $id = $request->user()->id;
         $work = function () use ($request, $change, $id) {
@@ -67,16 +67,31 @@ class TwoFactorGate
                 $this->consume($id, is_string($otp) ? $otp : null);
             }
             $change($user);
+
+            return $user;
         };
         try {
             if ($request->user()->role === 'admin') {
-                $this->transaction($id, 'account', $work);
-            } else {
-                DB::transaction($work, 3);
+                return $this->transaction($id, 'account', $work);
             }
+
+            return DB::transaction($work, 3);
         } catch (H2hException $error) {
             throw ValidationException::withMessages(['otp' => $error->getMessage()]);
         }
+    }
+
+    public function changePassword(Request $request, string $password): User
+    {
+        return $this->accountChange($request, function (User $user) use ($password) {
+            $user->update(['password' => Hash::make($password)]);
+            if ($user->role === 'admin') {
+                $user->revokeAdminSessions();
+                DB::table('security_events')->insert([
+                    'event' => 'auth.admin_password_changed', 'user_id' => $user->id, 'created_at' => now(),
+                ]);
+            }
+        });
     }
 
     public function resetAdmin(User $target, User $approver, string $reason, string $code): void
