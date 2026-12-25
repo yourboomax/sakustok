@@ -6,6 +6,7 @@ use App\Jobs\ProcessTransaction;
 use App\Models\SupplierProduct;
 use App\Models\Transaction;
 use App\Models\TransactionAttempt;
+use App\Models\User;
 use App\Services\Suppliers\AttemptEvidence;
 use App\Services\Suppliers\DigiflazzDriver;
 use App\Services\Suppliers\DigiflazzSendLock;
@@ -317,7 +318,9 @@ class TransactionProcessor
                                 break;
                             }
                         }
-                        $this->holdExcessPrice($order, $attempt, $raw);
+                        if ($order->status !== 'success' || $order->cost !== self::providerPrice($raw['price'] ?? null)) {
+                            $this->holdExcessPrice($order, $attempt, $raw);
+                        }
                     }
                     if ($serialConflict || ($attempt->result !== $status && ! $ack && ! $timeout && ! $rejectedCheck)) {
                         $class = 'conflict';
@@ -488,6 +491,80 @@ class TransactionProcessor
             ->exists();
     }
 
+    /** Snapshot komersial di bawah kunci pesanan. Hanya catatan berasal dari pengaju. */
+    public function excessCost(Transaction $order, string $note): ?array
+    {
+        if ($order->mode !== 'production' || $order->environment !== 'live' || $order->status !== 'pending'
+            || ! $order->needs_review || $order->send_token !== null || $order->sn !== null
+            || ! $this->sameBuyer($order) || ! AttemptEvidence::debitMatches($order) || AttemptEvidence::hasConflict($order)) {
+            return null;
+        }
+        $attempts = $order->attempts()->oldest('id')->lockForUpdate()->get();
+        $attempt = $attempts->pop();
+        $price = self::providerPrice($attempt?->raw_response['price'] ?? null);
+        if (! $attempt || $attempt->result !== 'success' || $attempt->send_state !== AttemptEvidence::STARTED
+            || $attempt->supplier_product_id !== $order->supplier_product_id || $attempt->approval_id !== null
+            || $price === null || $price <= $order->max_cost || ($attempt->request['max_price'] ?? null) !== $order->cost
+            || ! AttemptEvidence::allFailed($order, $attempts)) {
+            return null;
+        }
+        $rows = SupplierEvidence::rows($order->id);
+        if (! $rows || ! AttemptEvidence::verified($order, $attempt, 'success', $rows)) {
+            return null;
+        }
+        $proof = null;
+        foreach ($rows as $row) {
+            if ((int) $row->transaction_attempt_id !== $attempt->id) {
+                continue;
+            }
+            if (in_array($row->classification, ['buyer_mismatch', 'expired'], true)) {
+                return null;
+            }
+            if ($row->classification !== 'success') {
+                continue;
+            }
+            // Duplikat identik tidak menggeser referensi asli. Bukti berbeda perlu investigasi.
+            if ($row->trust !== SupplierEvidence::VERIFIED || $row->provider_ref !== $attempt->supplier_ref_id
+                || IntegrityKey::encode($row->data) !== IntegrityKey::encode($attempt->raw_response)) {
+                return null;
+            }
+            $proof ??= $row;
+        }
+
+        return $proof ? [
+            'transaction_id' => $order->id, 'member_id' => $order->user_id, 'attempt_id' => $attempt->id,
+            'buyer_hash' => $order->buyer_hash, 'supplier_product_id' => $attempt->supplier_product_id,
+            'supplier_ref' => $attempt->supplier_ref_id, 'provider_sku' => $attempt->request['buyer_sku_code'],
+            'evidence_id' => (int) $proof->id, 'evidence_hash' => $proof->chain_hash, 'source' => $proof->source,
+            'received_at' => $proof->received_at, 'estimated_cost' => $order->cost, 'max_cost' => $order->max_cost,
+            'actual_cost' => $price, 'sale_price' => $order->price, 'excess' => $price - $order->max_cost,
+            'margin' => $order->price - $price, 'loss' => max(0, $price - $order->price), 'note' => $note,
+        ] : null;
+    }
+
+    public function reconcileExcessCost(Transaction $order, User $checker, int $approvalId): bool
+    {
+        $grant = ApprovalGrant::consume($approvalId, ApprovalService::EXCESS, $order->id, $checker->id);
+        $order = Transaction::lockForUpdate()->findOrFail($order->id);
+        $snapshot = $this->excessCost($order, $grant->data['note']);
+        if (! $snapshot || IntegrityKey::encode($snapshot) !== IntegrityKey::encode($grant->data)) {
+            throw new H2hException('22', 'Bukti atau harga berubah. Rekonsiliasi dibatalkan.');
+        }
+        $attempt = $order->attempts()->findOrFail($snapshot['attempt_id']);
+        [$sn, $issue] = $order->inspectSerial($attempt->raw_response['sn'] ?? null);
+        $order->cost = $snapshot['actual_cost'];
+        $order->needs_review = $issue !== null || $this->heldForReview($order);
+        if (! $this->finish($order, 'success', $sn)) {
+            throw new H2hException('24', 'Pesanan tidak dapat diselesaikan.', 409);
+        }
+        AdminAudit::record($checker, 'transaction.excess_cost_reconciled', 'transaction', $order->id,
+            ['status' => 'pending', 'cost' => $snapshot['estimated_cost']],
+            $snapshot + ['status' => 'success', 'approval_id' => $approvalId, 'maker_id' => $grant->maker_id,
+                'checker_id' => $checker->id, 'reason' => $grant->reason, 'sn_issue' => $issue]);
+
+        return true;
+    }
+
     // Harga aktual pemasok sebagai integer rupiah positif. Selain itu tidak terverifikasi.
     private static function providerPrice(mixed $price): ?int
     {
@@ -648,7 +725,7 @@ class TransactionProcessor
             if ((int) $row->transaction_attempt_id === $attempt->id && $row->trust === SupplierEvidence::VERIFIED
                 && $row->classification === 'success' && AttemptEvidence::result($order, $attempt, $row->data) === 'success') {
                 $price = self::providerPrice($row->data['price'] ?? null);
-                if ($price !== null && $price > $order->max_cost) {
+                if ($price !== null && $price > $order->max_cost && ! $this->reconciledSerial($order, $attempt, $price)) {
                     return null;
                 }
                 $sn = $row->data['sn'] ?? null;
@@ -659,6 +736,20 @@ class TransactionProcessor
         }
 
         return null;
+    }
+
+    // Rekonsiliasi biaya tidak memberikan pengecualian atas kebijakan SN.
+    private function reconciledSerial(Transaction $order, TransactionAttempt $attempt, int $price): bool
+    {
+        $grant = DB::table('approval_requests')->where('target_type', 'transaction')->where('target_id', $order->id)
+            ->where('action_type', ApprovalService::EXCESS)->whereNotNull('executed_at')->first();
+        if (! $grant || ! ApprovalGrant::executed($grant->id, ApprovalService::EXCESS, $order->id)) {
+            return false;
+        }
+        $payload = ApprovalGrant::payload($grant);
+
+        return $order->cost === $price && $payload['actual_cost'] === $price && $payload['attempt_id'] === $attempt->id
+            && AttemptEvidence::verified($order, $attempt, 'success');
     }
 
     // Dijalankan saat admin kedua menyetujui. SN diambil dari bukti pemasok, bukan diketik admin.

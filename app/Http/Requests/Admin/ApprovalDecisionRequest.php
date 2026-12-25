@@ -15,6 +15,8 @@ class ApprovalDecisionRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'actual_cost' => ['prohibited'],
+            'payload' => ['prohibited'],
             'decision' => ['required', Rule::in(['approve', 'reject'])],
             'reason' => ['required', 'string', 'min:5', 'max:200'],
             'decision_request_id' => ['required', 'uuid'],

@@ -1,0 +1,172 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Services\ApprovalGrant;
+use App\Services\ApprovalService;
+use App\Services\Suppliers\SupplierEvidence;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\LiveOrderScenario;
+use Tests\TestCase;
+
+class ExcessCostTest extends TestCase
+{
+    use LiveOrderScenario, RefreshDatabase;
+
+    private const NOTE = ['note' => 'Selisih dikonfirmasi melalui tiket pemasok'];
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->bootScenario();
+    }
+
+    private function hold(string $sn = 'GAME-123'): array
+    {
+        $attempt = $this->ambiguous();
+        $reply = $this->success($attempt->request, ['price' => 21000, 'sn' => $sn]);
+        $this->processor->callback($reply);
+        $this->assertMoney('pending', 0);
+        $this->assertTrue($this->order->needs_review);
+        $this->assertSame(['success', SupplierEvidence::VERIFIED], [$attempt->refresh()->result, $attempt->trust]);
+        $this->assertNull($this->order->memberSn());
+        $this->assertDatabaseCount('webhook_deliveries', 0);
+
+        return $reply;
+    }
+
+    public static function boundaries(): iterable
+    {
+        yield [-1];
+        yield [0];
+    }
+
+    #[DataProvider('boundaries')]
+    public function test_normal_success_includes_limit(int $delta): void
+    {
+        $price = $this->order->max_cost + $delta;
+        $this->supplier(fn ($request) => $this->success($request, ['price' => $price]));
+        $this->processor->process($this->order->id);
+        $this->assertMoney('success', 0);
+        $this->assertSame($price, $this->order->cost);
+        $this->assertFalse($this->order->needs_review);
+    }
+
+    public function test_exact_grant_releases_once_and_preserves_ledger(): void
+    {
+        $reply = $this->hold();
+        $maker = $this->admin();
+        $checker = $this->admin();
+        $proposal = (string) Str::uuid();
+        $decision = (string) Str::uuid();
+        $submit = fn ($input) => $this->propose($maker, ApprovalService::EXCESS, $this->order->id, $input, requestId: $proposal);
+        $id = $submit(self::NOTE);
+        $this->assertSame($id, $submit(self::NOTE));
+        $this->assertRefused('24', fn () => $submit(['note' => 'Perubahan isi']));
+        $this->assertRefused('13', fn () => $this->approve($maker, $id));
+        $this->assertRefused('13', fn () => $this->approve($this->admin(['two_factor_confirmed_at' => null]), $id));
+        $this->assertRefused('23', fn () => $this->approve($checker, $id, check: ['actual_cost' => 1]));
+        $payload = ApprovalGrant::payload($this->approval($id));
+        $this->assertSame([21000, 19500, -1500, 1500, $reply['ref_id']], [$payload['actual_cost'], $payload['sale_price'], $payload['margin'], $payload['loss'], $payload['supplier_ref']]);
+        $this->processor->callback($reply);
+        $this->assertNull($this->order->refresh()->memberSn());
+        $this->assertNull($this->approval($id)->executed_at);
+        $this->assertSame('approved', $this->approve($checker, $id, decisionId: $decision));
+        $this->assertSame('approved', $this->approve($checker, $id, decisionId: $decision));
+        $this->assertRefused('24', fn () => $this->approve($checker, $id, 'Alasan diubah', $decision));
+        $this->assertTrue(ApprovalGrant::executed($id, ApprovalService::EXCESS, $this->order->id));
+        $this->assertRefused('24', fn () => DB::transaction(fn () => $this->processor->reconcileExcessCost($this->order, $checker, $id)));
+        $this->processor->callback($reply);
+        $this->assertMoney('success', 0);
+        $this->assertSame([21000, 19500, 'GAME-123'], [$this->order->cost, $this->order->price, $this->order->memberSn()]);
+        $this->assertSame(500, (int) DB::table('balance_mutations')->where('user_id', $this->member->id)->sum('amount'));
+        $event = DB::table('webhook_deliveries')->sole();
+        $body = json_decode(Crypt::decryptString($event->payload), true)['body'];
+        $this->assertSame($this->order->memberData(), json_decode($body, true)['data']);
+        $audit = DB::table('audit_logs')->where('action', 'transaction.excess_cost_reconciled')->sole();
+        $this->assertSame($checker->id, $audit->actor_id);
+        $this->assertSame(1500, json_decode($audit->after, true)['loss']);
+        $this->assertSame(1, $this->audits('approval.approved'));
+        $this->assertTrue(SupplierEvidence::intact($this->order->id));
+    }
+
+    public function test_admin_form_shows_loss_and_accepts_no_price_override(): void
+    {
+        $this->hold();
+        $maker = $this->admin();
+        $input = self::NOTE + ['type' => ApprovalService::EXCESS, 'request_id' => (string) Str::uuid(),
+            'reason' => 'Tagihan pemasok diperiksa', 'password' => 'password', 'otp' => $this->otp($maker)];
+        $url = route('admin.approvals.store', $this->order);
+        $this->actingAs($maker)->post($url, $input + ['actual_cost' => 1])->assertSessionHasErrors('actual_cost');
+        $this->post($url, $input)->assertSessionHasNoErrors();
+        $checker = $this->admin();
+        $this->actingAs($checker)->get(route('admin.approvals.index'))->assertOk()->assertSee('kerugian Rp1500');
+        $this->approvePendingAs($checker)->assertSessionHasNoErrors();
+        $this->assertMoney('success', 0);
+    }
+
+    public function test_suspicious_sn_requires_an_independent_release(): void
+    {
+        $this->hold('081234567890');
+        $id = $this->propose($this->admin(), ApprovalService::EXCESS, $this->order->id, self::NOTE);
+        $this->approve($this->admin(), $id);
+        $this->assertNull($this->order->refresh()->memberSn());
+        $this->assertDatabaseCount('webhook_deliveries', 1);
+        $release = $this->propose($this->admin(), 'transaction.release_sn', $this->order->id);
+        $this->approve($this->admin(), $release);
+        $this->assertSame('081234567890', $this->order->refresh()->memberSn());
+    }
+
+    public static function changes(): iterable
+    {
+        foreach (['anchor', 'negative', 'malformed', 'sku', 'buyer', 'different_price', 'max_cost', 'transcription'] as $change) {
+            yield $change => [$change];
+        }
+    }
+
+    #[DataProvider('changes')]
+    public function test_revalidates_locked_evidence(string $change): void
+    {
+        $reply = $this->hold();
+        $id = $this->propose($this->admin(), ApprovalService::EXCESS, $this->order->id, self::NOTE);
+        $attempt = $this->order->attempts()->sole();
+        match ($change) {
+            'anchor' => $this->order->increment('evidence_count'),
+            'buyer' => config(['h2h.username' => 'buyer-b']),
+            'sku' => $attempt->update(['request' => [...$attempt->request, 'buyer_sku_code' => 'OTHER']]),
+            'different_price' => $this->processor->callback([...$reply, 'price' => 22000]),
+            'max_cost' => $this->order->update(['max_cost' => $this->order->max_cost + 1]),
+            'transcription' => $attempt->update(['trust' => SupplierEvidence::TRANSCRIPTION]),
+            default => $attempt->update(['raw_response' => [...$reply, 'price' => $change === 'negative' ? -1 : '21000.99']]),
+        };
+        $this->assertRefused('22', fn () => $this->approve($this->admin(), $id));
+        $this->assertNull($this->approval($id)->executed_at);
+        $this->assertMoney('pending', 0);
+        $this->assertDatabaseCount('webhook_deliveries', 0);
+    }
+
+    public function test_rejection_and_expiry_keep_review_and_require_new_request(): void
+    {
+        $this->hold();
+        $maker = $this->admin();
+        $this->assertRefused('22', fn () => $this->propose($maker, ApprovalService::EXCESS, $this->order->id, self::NOTE + ['actual_cost' => 1]));
+        $id = $this->propose($maker, ApprovalService::EXCESS, $this->order->id, self::NOTE);
+        $this->assertSame('rejected', $this->reject($this->admin(), $id));
+        $this->assertSame('Ditolak admin kedua', $this->approval($id)->decision_reason);
+        $new = $this->propose($maker, ApprovalService::EXCESS, $this->order->id, self::NOTE);
+        $this->assertNotSame($id, $new);
+        $this->travel(24)->hours();
+        $this->assertRefused('24', fn () => $this->approve($this->admin(), $new));
+        $this->assertSame('expired', $this->approval($new)->status);
+        $this->processor->process($this->order->id);
+        $this->assertMoney('pending', 0);
+        $this->assertTrue($this->order->needs_review);
+        $this->assertNull($this->order->memberSn());
+        $this->assertDatabaseCount('webhook_deliveries', 0);
+        $this->assertCount(1, $this->posts);
+    }
+}

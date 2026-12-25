@@ -19,7 +19,7 @@ use Illuminate\Support\Facades\DB;
  * belum pernah dipakai.
  *
  * Urutan kunci, sama untuk seluruh jalur:
- *   1. kunci sesi pesanan (GET_LOCK), hanya untuk transaction.evidence, seperti callback
+ *   1. kunci sesi pesanan (GET_LOCK), untuk bukti alternatif dan rekonsiliasi biaya, seperti callback
  *   2. akun admin menurut ID menaik (pelaksana eksklusif, pengaju bersama)
  *   3. baris persetujuan yang sudah ada (hanya keputusan)
  *   4. target: pesanan, member, deposit atau alert
@@ -31,7 +31,10 @@ use Illuminate\Support\Facades\DB;
  */
 class ApprovalService
 {
+    public const EXCESS = 'transaction.reconcile_excess_cost';
+
     public const TYPES = [
+        self::EXCESS => 'Rekonsiliasi biaya melebihi batas',
         'transaction.evidence' => 'Bukti alternatif pemasok',
         'transaction.release_sn' => 'Lepas SN asli pemasok ke member',
         'transaction.refund' => 'Refund manual',
@@ -83,7 +86,7 @@ class ApprovalService
                 $row = [
                     'request_id' => $requestId, 'action_type' => $type, 'target_type' => $targetType, 'target_id' => $targetId,
                     'payload_hash' => IntegrityKey::mac('approval.payload', $payload),
-                    'evidence_hash' => $artifact['sha256'] ?? $payload['sn_hash'] ?? null, 'reason' => $reason, 'maker_id' => $maker->id,
+                    'evidence_hash' => $artifact['sha256'] ?? $payload['evidence_hash'] ?? $payload['sn_hash'] ?? null, 'reason' => $reason, 'maker_id' => $maker->id,
                     'expires_at' => $now->copy()->addHours(self::TTL_HOURS)->format('Y-m-d H:i:s'),
                     'created_at' => $now->format('Y-m-d H:i:s'), 'input_mac' => $inputMac,
                 ];
@@ -136,11 +139,15 @@ class ApprovalService
         if (mb_strlen(trim($reason)) < 5 || mb_strlen($reason) > 200) {
             throw new H2hException('23', 'Alasan keputusan wajib 5 sampai 200 karakter.', 422);
         }
+        $submittedCheck = $check;
         $check = array_filter(array_intersect_key($check, array_flip(['method', 'reference', 'ref_id', 'customer_no', 'status'])), 'is_string');
         // Pembacaan awal di luar transaksi, hanya untuk urutan kunci dan kiriman ulang.
         $request = DB::table('approval_requests')->useWritePdo()->where('id', $approvalId)->first();
         if (! $request) {
             throw new H2hException('22', 'Pengajuan tidak ditemukan.', 404);
+        }
+        if ($request->action_type === self::EXCESS && $submittedCheck !== []) {
+            throw new H2hException('23', 'Keputusan tidak menerima perubahan bukti atau biaya.', 422);
         }
         if ($this->replayedDecision($checker->id, $approvalId, $decisionId, $reason, $decision, $check)) {
             return $decision;
@@ -150,7 +157,7 @@ class ApprovalService
             $status = $this->decideLocked($checker, $request, $decisionId, $reason, $otp, $decision, $check);
         };
         try {
-            $this->twoFactor->guard($checker->id, 'decision', fn () => $request->action_type === 'transaction.evidence'
+            $this->twoFactor->guard($checker->id, 'decision', fn () => in_array($request->action_type, ['transaction.evidence', self::EXCESS], true)
                 // Bukti alternatif memakai kunci sesi yang sama dengan pengirim dan callback.
                 ? (new DigiflazzSendLock)->callback((int) $request->target_id, $work)
                 : DB::transaction($work, 3));
@@ -331,6 +338,8 @@ class ApprovalService
             throw new H2hException('22', 'Transaksi tidak ditemukan.', 404);
         }
         $payload = match ($type) {
+            self::EXCESS => array_keys($input) === ['note'] && is_string($input['note']) && mb_strlen(trim($input['note'])) >= 5 && mb_strlen($input['note']) <= 200
+                ? $this->processor->excessCost($order, $input['note']) : null,
             'transaction.evidence' => $this->processor->alternativeEvidence($order, $input),
             'transaction.release_sn' => $this->processor->heldSerial($order),
             'transaction.refund' => $this->processor->refundable($order) ? ['price' => $order->price] : null,
@@ -377,6 +386,7 @@ class ApprovalService
             return [];
         }
         $done = match ($request->action_type) {
+            self::EXCESS => $this->processor->reconcileExcessCost($target, $checker, $approvalId),
             'transaction.evidence' => $this->processor->applyAlternativeEvidence($target, $checker->id, $approvalId),
             'transaction.release_sn' => $this->processor->releaseSerial($target, $approvalId, $checker->id),
             'transaction.resolve' => $target->status === $payload['status'] && $this->resolvable($target) && $target->update(['needs_review' => false]),

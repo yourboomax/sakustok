@@ -9,6 +9,7 @@ use App\Models\BalanceMutation;
 use App\Models\Transaction;
 use App\Models\TransactionAttempt;
 use App\Models\User;
+use App\Services\ApprovalService;
 use App\Services\CredentialService;
 use App\Services\EvidenceArtifact;
 use App\Services\H2hException;
@@ -300,6 +301,30 @@ class TransactionConcurrencyTest extends RaceTestCase
     private function approver(User $admin, int $id, string $otp): Process
     {
         return $this->actor(['mode' => 'approve', 'admin' => $admin->id, 'approval' => $id, 'otp' => $otp]);
+    }
+
+    public function test_excess_cost_two_checkers_settle_once(): void
+    {
+        $this->supplier(fn ($request) => [...$this->success($request), 'price' => 21000]);
+        $this->processor->process($this->order->id);
+        $id = $this->propose($this->admin(), ApprovalService::EXCESS, $this->order->id, ['note' => 'Konfirmasi selisih biaya']);
+        $holder = $this->holder();
+        $name = DigiflazzSendLock::name($this->order->id);
+        $this->assertSame(1, (int) $holder->selectOne('select get_lock(?, 0) as held', [$name])->held);
+        try {
+            foreach ([$this->admin(), $this->admin()] as $checker) {
+                $child = $this->approver($checker, $id, $this->otp($checker));
+                $children[] = $child;
+                $this->assertWaiting($child, 'session', $holder);
+            }
+        } finally {
+            $holder->selectOne('select release_lock(?) as released', [$name]);
+        }
+        $this->assertEqualsCanonicalizing(['24', 'ok'], array_map(fn ($child) => $this->finish($child)[0], $children));
+        $this->assertCounts('success', 1, 1, 0);
+        $this->assertSame(21000, $this->order->refresh()->cost);
+        $this->assertSame(1, DB::table('approval_requests')->whereNotNull('executed_at')->count());
+        $this->assertSame(1, DB::table('audit_logs')->where('action', 'transaction.excess_cost_reconciled')->count());
     }
 
     public function test_two_checkers_approving_the_same_refund_move_money_once(): void

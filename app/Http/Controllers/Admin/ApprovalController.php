@@ -36,11 +36,16 @@ class ApprovalController extends Controller
     public function store(ApprovalProposalRequest $request, Transaction $transaction, ApprovalService $approvals): RedirectResponse
     {
         $data = $request->validated();
-        $approvals->propose($request->user(), $data['type'], $transaction->id, $data['type'] !== 'transaction.evidence' ? [] : [
-            'artifact' => $request->file('artifact')->getContent(), 'source' => $data['source'], 'reference' => $data['reference'],
-            // Formulir memakai WIB.
-            'observed_at' => Carbon::parse($data['observed_at'], 'Asia/Jakarta')->toIso8601String(), 'statement' => $data['statement'],
-        ], $data['reason'], $data['request_id'], $data['otp']);
+        $input = match ($data['type']) {
+            ApprovalService::EXCESS => ['note' => $data['note']],
+            'transaction.evidence' => [
+                'artifact' => $request->file('artifact')->getContent(), 'source' => $data['source'], 'reference' => $data['reference'],
+                // Formulir memakai WIB.
+                'observed_at' => Carbon::parse($data['observed_at'], 'Asia/Jakarta')->toIso8601String(), 'statement' => $data['statement'],
+            ],
+            default => [],
+        };
+        $approvals->propose($request->user(), $data['type'], $transaction->id, $input, $data['reason'], $data['request_id'], $data['otp']);
 
         return redirect()->route('admin.approvals.index')->with('notice', 'Pengajuan tersimpan. Menunggu persetujuan admin lain.');
     }

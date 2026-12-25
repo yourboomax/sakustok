@@ -79,8 +79,10 @@
                 'transaction.refund' => 'Refund manual (semua upaya terbukti gagal atau tidak terkirim)',
                 'transaction.resolve' => 'Tutup tinjauan transaksi final',
                 'transaction.release_sn' => 'Lepas SN asli pemasok yang ditahan (contact, phone_like atau unicode)',
+                'transaction.reconcile_excess_cost' => 'Rekonsiliasi biaya sukses di atas batas tanpa debit tambahan',
                 'transaction.evidence' => 'Bukti alternatif pemasok untuk upaya ambigu',
             ]" />
+            <x-admin.field name="note" label="Catatan rekonsiliasi biaya (wajib untuk biaya di atas batas)" :required="false" minlength="5" maxlength="200" />
             <x-admin.field name="reason" label="Alasan pengajuan" minlength="5" maxlength="200" />
             <fieldset class="space-y-3 rounded-xl border p-4">
                 <legend class="px-1 text-sm font-semibold">Bukti alternatif (hanya untuk jenis bukti alternatif)</legend>
