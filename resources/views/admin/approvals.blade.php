@@ -12,6 +12,14 @@
                     <div><dt class="text-slate-600">Hash isi</dt><dd class="break-all font-mono">{{ $item->payload_hash }}</dd></div>
                     <div><dt class="text-slate-600">Hash bukti</dt><dd class="break-all font-mono">{{ $item->evidence_hash ?? '—' }}</dd></div>
                 </dl>
+                @if ($item->action_type === \App\Services\ApprovalService::EXCESS && ($cost = \App\Services\ApprovalGrant::payload($item)))
+                    <div class="rounded-lg bg-amber-50 p-3 text-amber-950">
+                        <p>Referensi {{ $cost['supplier_ref'] }} · {{ $cost['provider_sku'] }} · bukti #{{ $cost['evidence_id'] }}</p>
+                        <p>Batas Rp{{ $cost['max_cost'] }}, aktual Rp{{ $cost['actual_cost'] }}, selisih Rp{{ $cost['excess'] }}.</p>
+                        <p>Harga jual Rp{{ $cost['sale_price'] }}, margin Rp{{ $cost['margin'] }}, kerugian Rp{{ $cost['loss'] }}. Tidak ada debit tambahan.</p>
+                        <p>{{ $cost['note'] }}</p>
+                    </div>
+                @endif
                 @if ($held = $serials[$item->id] ?? null)
                     <div class="rounded-lg bg-amber-50 p-3 text-amber-950">
                         <p>SN asli dari bukti pemasok, ditahan sebagai <b>{{ $held[2] }}</b>:</p>

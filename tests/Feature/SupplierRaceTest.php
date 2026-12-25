@@ -901,7 +901,7 @@ class SupplierRaceTest extends RaceTestCase
         $this->sendCallback($attempt->request, $rc);
         $this->processor->poll();
         $this->outcome($rc === '00' ? 'success' : 'failed', $posts);
-        $this->assertDatabaseHas('audit_logs', ['action' => 'transaction.sender_stopped', 'actor_id' => $this->operator()]);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'transaction.sender_recovered', 'actor_id' => $this->operator()]);
         Queue::assertNotPushed(ProcessTransaction::class);
     }
 

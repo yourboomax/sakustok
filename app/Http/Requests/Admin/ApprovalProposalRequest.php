@@ -16,7 +16,9 @@ class ApprovalProposalRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'type' => ['required', Rule::in(['transaction.evidence', 'transaction.release_sn', 'transaction.refund', 'transaction.resolve'])],
+            'type' => ['required', Rule::in([ApprovalService::EXCESS, 'transaction.evidence', 'transaction.release_sn', 'transaction.refund', 'transaction.resolve'])],
+            'note' => ['required_if:type,'.ApprovalService::EXCESS, 'nullable', 'string', 'min:5', 'max:200'],
+            'actual_cost' => ['prohibited'],
             'reason' => ['required', 'string', 'min:5', 'max:200'],
             'request_id' => ['required', 'uuid'],
             'password' => ['required', 'current_password'],

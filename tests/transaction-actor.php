@@ -31,6 +31,7 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Tests\RaceDatabase;
 
 require __DIR__.'/../vendor/autoload.php';
@@ -113,6 +114,24 @@ $result = match ($op['mode']) {
 
         return 'pruned';
     })(),
+    'password' => (function () use ($app, $op) {
+        // Akun dimuat sebelum promosi dikomit, seperti sesi yang perannya sudah usang.
+        $user = User::findOrFail($op['user']);
+        $role = $user->role;
+        $request = Request::create('/password', 'PUT', array_filter([
+            'current_password' => 'password', 'otp' => $op['otp'] ?? null,
+        ]), server: ['REMOTE_ADDR' => '127.0.0.1']);
+        $app->instance('request', $request);
+        // Sesudah instance(): pengikatan ulang request memasang resolver bawaan auth.
+        $request->setUserResolver(fn () => $user);
+        try {
+            app(TwoFactorGate::class)->changePassword($request, 'another-Strong1!');
+
+            return [$role, 'ok'];
+        } catch (ValidationException $error) {
+            return [$role, array_key_first($error->errors())];
+        }
+    })(),
     'recovery' => DB::transaction(fn () => app(TwoFactorGate::class)
         ->consumeRecovery($op['admin'], $op['code'])) ? 'ok' : 'denied',
     'admin' => (function () use ($op) {
@@ -159,6 +178,15 @@ $result = match ($op['mode']) {
     })(),
     'settle' => app(TransactionProcessor::class)->settleStoppedSend($op['trx_id'], $op['token'], $op['admin'], 'Uji konkurensi',
         app(TwoFactorService::class)->code(UserFactory::OTP_SECRET, intdiv(now()->timestamp, 30)), $op['release'] ?? false) ? 'settled' : 'refused',
+    'reset-admin' => (function () use ($op) {
+        try {
+            app(TwoFactorGate::class)->resetAdmin(User::findOrFail($op['target']), User::findOrFail($op['admin']), 'Ponsel hilang', $op['otp']);
+
+            return 'reset';
+        } catch (H2hException $error) {
+            return $error->reason;
+        }
+    })(),
     'approve' => (function () use ($op) {
         try {
             app(ApprovalService::class)->approve(User::findOrFail($op['admin']), $op['approval'], $op['decision'] ?? (string) Str::uuid(), 'Uji konkurensi', $op['otp'], $op['check'] ?? []);

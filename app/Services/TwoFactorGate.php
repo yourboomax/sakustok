@@ -51,15 +51,18 @@ class TwoFactorGate
     }
 
     /**
-     * Panggil di dalam transaksi. Mengunci akun secara eksklusif lalu memakai satu kode TOTP.
-     * Akun tanpa 2FA selalu ditolak.
+     * Ubah akun sendiri di bawah kunci baris. Peran dari baris terkunci yang menentukan apakah kode,
+     * pembatas dan pencatatan 2FA berlaku, bukan peran yang dimuat sesi sebelum kunci diperoleh.
      */
-    public function accountChange(Request $request, Closure $change): void
+    public function accountChange(Request $request, Closure $change): User
     {
         $id = $request->user()->id;
         $work = function () use ($request, $change, $id) {
             $user = User::lockForUpdate()->findOrFail($id);
             if ($user->role === 'admin') {
+                if ($this->limited($id)) {
+                    throw $this->limitError();
+                }
                 if (! Hash::check((string) $request->input('current_password'), $user->password)) {
                     throw ValidationException::withMessages(['current_password' => 'Kata sandi tidak cocok.']);
                 }
@@ -67,18 +70,68 @@ class TwoFactorGate
                 $this->consume($id, is_string($otp) ? $otp : null);
             }
             $change($user);
+
+            return $user;
         };
         try {
-            if ($request->user()->role === 'admin') {
-                $this->transaction($id, 'account', $work);
-            } else {
-                DB::transaction($work, 3);
-            }
+            return DB::transaction($work, 3);
         } catch (H2hException $error) {
+            // Dicatat sesudah transaksi dibatalkan, agar catatannya tidak ikut hilang.
+            if ($error instanceof TwoFactorFailed) {
+                $this->failed($id, 'account');
+            } elseif ($error->http === 429) {
+                $this->event('auth.two_factor_limited', $id, 429);
+            }
+
             throw ValidationException::withMessages(['otp' => $error->getMessage()]);
         }
     }
 
+    public function changePassword(Request $request, string $password): User
+    {
+        return $this->accountChange($request, function (User $user) use ($password) {
+            $user->update(['password' => Hash::make($password)]);
+            if ($user->role === 'admin') {
+                $user->revokeAdminSessions();
+                DB::table('security_events')->insert([
+                    'event' => 'auth.admin_password_changed', 'user_id' => $user->id, 'created_at' => now(),
+                ]);
+            }
+        });
+    }
+
+    public function resetAdmin(User $target, User $approver, string $reason, string $code): void
+    {
+        if ($target->is($approver) || mb_strlen(trim($reason)) < 5 || mb_strlen($reason) > 200) {
+            throw new H2hException('13', 'Pilih admin berbeda dan isi alasan yang valid.', 403);
+        }
+        $this->transaction($approver->id, 'reset', function () use ($approver, $target, $reason, $code) {
+            // Urutan kunci akun menaik, sama dengan ApprovalService.
+            foreach ($approver->id < $target->id ? [$approver, $target] : [$target, $approver] as $user) {
+                User::whereKey($user->id)->lockForUpdate()->firstOrFail();
+            }
+            if (! ActiveAccount::lock($approver->id, exclusive: true)->isAdmin()) {
+                throw new H2hException('13', 'Admin yang menyetujui tidak aktif.', 403);
+            }
+            $this->consume($approver->id, $code);
+            $locked = User::where('role', 'admin')->lockForUpdate()->find($target->id);
+            if (! $locked?->hasTwoFactor()) {
+                throw new H2hException('13', 'Akun sudah direset.', 409);
+            }
+            $locked->revokeAdminSessions();
+            app(CredentialService::class)->revokeForAdminReset($locked, $approver);
+            $locked->forceFill([
+                'two_factor_secret' => null, 'two_factor_recovery_codes' => null, 'two_factor_confirmed_at' => null,
+            ])->save();
+            DB::table('security_events')->insert(['event' => 'auth.two_factor_reset', 'user_id' => $target->id, 'created_at' => now()]);
+            AdminAudit::cli('admin:2fa-reset', 'account.two_factor_reset', 'user', $target->id, $approver->id, 'success', $reason);
+        });
+    }
+
+    /**
+     * Panggil di dalam transaksi. Mengunci akun secara eksklusif lalu memakai satu kode TOTP.
+     * Akun tanpa 2FA selalu ditolak.
+     */
     public function consume(int $userId, ?string $code): void
     {
         $user = User::query()->whereKey($userId)->lockForUpdate()
@@ -112,12 +165,22 @@ class TwoFactorGate
 
     public function ensureNotLimited(int $userId): void
     {
-        if (RateLimiter::tooManyAttempts($this->accountKey($userId), self::MAX_PER_ACCOUNT)
-            || RateLimiter::tooManyAttempts($this->ipKey(), self::MAX_PER_IP)) {
+        if ($this->limited($userId)) {
             $this->event('auth.two_factor_limited', $userId, 429);
 
-            throw new H2hException('29', 'Terlalu banyak kode salah. Coba lagi dalam beberapa menit.', 429);
+            throw $this->limitError();
         }
+    }
+
+    private function limited(int $userId): bool
+    {
+        return RateLimiter::tooManyAttempts($this->accountKey($userId), self::MAX_PER_ACCOUNT)
+            || RateLimiter::tooManyAttempts($this->ipKey(), self::MAX_PER_IP);
+    }
+
+    private function limitError(): H2hException
+    {
+        return new H2hException('29', 'Terlalu banyak kode salah. Coba lagi dalam beberapa menit.', 429);
     }
 
     public function failed(int $userId, string $context): void

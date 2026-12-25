@@ -48,7 +48,10 @@ class TransactionService
         try {
             return DB::transaction(function () use ($productId, $input, $order, $channel, $access) {
                 // Urutan kunci: akun, kredensial API, produk, harga, seller, lalu reservasi dan saldo.
-                ActiveAccount::lock($order['user_id']);
+                $account = ActiveAccount::lock($order['user_id']);
+                if ($access && $account->role !== 'member') {
+                    throw new H2hException('13', 'Akses API ditolak.', 401);
+                }
                 $access?->lock($order['user_id'], $order['mode']);
                 $product = $this->catalog->lockForOrder($productId, $order['sku'], $order['mode']);
                 if ($product->needs_zone !== ($order['zone'] !== null)) {

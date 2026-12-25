@@ -9,6 +9,7 @@ use App\Models\User;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -179,32 +180,41 @@ class WebhookService
 
             return;
         }
-        // Mulai titik ini, crash harus diperlakukan sebagai hasil yang tidak diketahui.
-        if (! DB::table('webhook_deliveries')->where('id', $id)->where('claim_token', $delivery->claim_token)
-            ->whereNull('post_started_at')->update(['post_started_at' => now(), 'updated_at' => now()])) {
-            return;
+        // Sinyal tambahan selama POST. Ketiadaan kunci tidak pernah membuktikan proses sudah mati.
+        $sending = Cache::lock('webhook:posting:'.$id.':'.hash('sha256', $delivery->claim_token), 30);
+        if (! $sending->get()) {
+            throw new H2hException('24', 'Pengirim webhook masih aktif.', 409);
         }
-        // ID pengiriman pertama monotonik dan stabil selama seluruh percobaan satu event.
-        $sequence = DB::table('webhook_deliveries')->where('transaction_id', $order->id)
-            ->where('event_id', $delivery->event_id)->min('id');
-        $signed = 'v2.'.$delivery->event_id.'.transaction.updated.'.$sequence.'.'.$body;
         try {
-            $status = Http::withoutRedirecting()->connectTimeout(3)->timeout(8)
-                ->withOptions(['proxy' => '', 'curl' => [CURLOPT_RESOLVE => ["$host:443:$ip"]]])
-                ->withHeaders([
-                    'X-SakuStok-Event' => 'transaction.updated',
-                    'X-SakuStok-Event-Id' => $delivery->event_id,
-                    'X-SakuStok-Version' => 'v2',
-                    'X-SakuStok-Sequence' => (string) $sequence,
-                    'X-SakuStok-Signature-V2' => hash_hmac('sha256', $signed, $credential->secret),
-                    'X-SakuStok-Signature' => hash_hmac('sha256', $body, $credential->secret),
-                ])->withBody($body, 'application/json')->post($delivery->url)->status();
-        } catch (ConnectionException) {
-            $this->finish($delivery, 'unknown');
+            // Mulai titik ini, crash harus diperlakukan sebagai hasil yang tidak diketahui.
+            if (! DB::table('webhook_deliveries')->where('id', $id)->where('claim_token', $delivery->claim_token)
+                ->whereNull('post_started_at')->update(['post_started_at' => now(), 'updated_at' => now()])) {
+                return;
+            }
+            // ID pengiriman pertama monotonik dan stabil selama seluruh percobaan satu event.
+            $sequence = DB::table('webhook_deliveries')->where('transaction_id', $order->id)
+                ->where('event_id', $delivery->event_id)->min('id');
+            $signed = 'v2.'.$delivery->event_id.'.transaction.updated.'.$sequence.'.'.$body;
+            try {
+                $status = Http::withoutRedirecting()->connectTimeout(3)->timeout(8)
+                    ->withOptions(['proxy' => '', 'curl' => [CURLOPT_RESOLVE => ["$host:443:$ip"]]])
+                    ->withHeaders([
+                        'X-SakuStok-Event' => 'transaction.updated',
+                        'X-SakuStok-Event-Id' => $delivery->event_id,
+                        'X-SakuStok-Version' => 'v2',
+                        'X-SakuStok-Sequence' => (string) $sequence,
+                        'X-SakuStok-Signature-V2' => hash_hmac('sha256', $signed, $credential->secret),
+                        'X-SakuStok-Signature' => hash_hmac('sha256', $body, $credential->secret),
+                    ])->withBody($body, 'application/json')->post($delivery->url)->status();
+            } catch (ConnectionException) {
+                $this->finish($delivery, 'unknown');
 
-            return;
+                return;
+            }
+            $this->finish($delivery, $status >= 200 && $status < 300 ? 'delivered' : 'failed', $status);
+        } finally {
+            $sending->release();
         }
-        $this->finish($delivery, $status >= 200 && $status < 300 ? 'delivered' : 'failed', $status);
     }
 
     private function finish(object $delivery, string $outcome, ?int $status = null): bool
@@ -334,6 +344,11 @@ class WebhookService
                 throw new H2hException('24', 'Pemulihan ditolak.', 409);
             }
             if ($delivery->post_started_at !== null) {
+                $sending = Cache::lock('webhook:posting:'.$id.':'.hash('sha256', $delivery->claim_token), 30);
+                if (! $sending->get()) {
+                    throw new H2hException('24', 'Pengirim webhook masih aktif.', 409);
+                }
+                $sending->release();
                 $decision = $received ? 'confirmed' : 'unknown';
                 if ($retryUnknown === $received || ! $this->finish($delivery, $decision)) {
                     throw new H2hException('24', 'Pemulihan ditolak.', 409);
@@ -346,10 +361,8 @@ class WebhookService
                 $row->update(['claim_token' => null, 'updated_at' => now()]);
                 DispatchMemberWebhook::dispatch($id)->onQueue('webhooks')->afterCommit();
             }
-            DB::table('audit_logs')->insert([
-                'actor_id' => $actorId, 'action' => 'webhook.sender_stopped', 'subject_type' => 'webhook_delivery', 'subject_id' => $id,
-                'after' => json_encode(['decision' => $decision], JSON_THROW_ON_ERROR), 'created_at' => now(),
-            ]);
+            AdminAudit::cli('webhooks:recover', 'webhook.sender_recovered', 'webhook_delivery', $id, $actorId, 'success',
+                'interrupted_delivery', ['decision' => $decision, 'sender_state' => 'operator_attestation_only']);
         });
     }
 }

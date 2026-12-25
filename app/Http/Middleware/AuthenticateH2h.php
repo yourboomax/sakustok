@@ -24,7 +24,7 @@ class AuthenticateH2h
             $digest = hash('sha256', (string) $request->header('X-API-Key'));
             $key = ApiCredential::with('user')->where('api_key_hash', $digest)->first();
             if (! $key || ! in_array($key->mode, ['production', 'sandbox'], true)
-                || $key->isRevoked() || ! $key->user || $key->user->isFrozen() || ! $key->user->hasVerifiedEmail()) {
+                || $key->isRevoked() || $key->user?->role !== 'member' || $key->user->isFrozen() || ! $key->user->hasVerifiedEmail()) {
                 throw new H2hException('13', 'Akses API ditolak.', 401);
             }
             $this->limit('key:'.$digest, 120);
@@ -54,6 +54,11 @@ class AuthenticateH2h
                 ->where('mode', $key->mode)->where('user_id', $key->user_id)->whereNull('revoked_at');
             // Dua permintaan dalam detik yang sama dapat menghasilkan nol baris berubah di MySQL.
             if ($current->update(['last_used_at' => now()]) === 0 && ! $current->useWritePdo()->exists()) {
+                throw new H2hException('13', 'Akses API ditolak.', 401);
+            }
+            // SELECT terpisah agar UPDATE kredensial tidak mengambil kunci akun dalam urutan terbalik.
+            // Reservasi tetap memeriksa peran di bawah kunci akun melalui TransactionService.
+            if (! $key->user()->useWritePdo()->where('role', 'member')->exists()) {
                 throw new H2hException('13', 'Akses API ditolak.', 401);
             }
             $request->setUserResolver(fn () => $key->user);

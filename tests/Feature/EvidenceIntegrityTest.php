@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\BalanceMutation;
+use App\Services\ApprovalService;
 use App\Services\EvidenceArtifact;
 use App\Services\IntegrityKey;
 use App\Services\Suppliers\AttemptEvidence;
@@ -101,6 +102,19 @@ class EvidenceIntegrityTest extends RaceTestCase
         $this->assertSame('pending', $attempt->refresh()->result);
         $this->assertTrue($this->order->refresh()->needs_review);
         $this->assertMoney('pending', 0);
+    }
+
+    public function test_missing_success_evidence_prevents_excess_cost_approval(): void
+    {
+        $this->supplier(fn ($request) => $this->success($request, ['price' => 21000]));
+        $this->processor->process($this->order->id);
+        $id = $this->propose($this->admin(), ApprovalService::EXCESS, $this->order->id, ['note' => 'Tagihan diperiksa']);
+        $this->dropTrigger('supplier_evidence_no_delete');
+        DB::table('supplier_evidence')->where('transaction_id', $this->order->id)->delete();
+        $this->assertRefused('22', fn () => $this->approve($this->admin(), $id));
+        $this->assertNull($this->approval($id)->executed_at);
+        $this->assertMoney('pending', 0);
+        $this->assertDatabaseCount('webhook_deliveries', 0);
     }
 
     public function test_financial_triggers_and_pending_evidence_checkpoint(): void
@@ -308,9 +322,9 @@ class EvidenceIntegrityTest extends RaceTestCase
         DB::table('supplier_evidence')->delete();
         DB::table('supplier_evidence_anchors')->delete();
         $signed = DB::table('settings')->where('key', 'evidence_baseline')->value('value');
-        foreach (['999999', '999999:'.explode(':', $signed)[1], ''] as $forged) {
+        foreach (['999999', '999999:'.explode(':', $signed)[1], '', '999999:'.IntegrityKey::mac('evidence.baseline', '999999')] as $forged) {
             DB::table('settings')->where('key', 'evidence_baseline')->update(['value' => $forged]);
-            $this->assertSame(0, SupplierEvidence::baseline());
+            $this->assertFalse(SupplierEvidence::intact($this->order->id));
             $this->assertSame('evidence_not_intact', AttemptEvidence::refundBlock($this->order->refresh()));
         }
     }
@@ -394,8 +408,9 @@ class EvidenceIntegrityTest extends RaceTestCase
         $migration->up();
         $guards->up();
         $this->assertNotNull($this->order->refresh()->conflict_at);
-        // Upaya lama tercakup batas awal. Upaya sesudahnya wajib memiliki bukti.
-        $this->assertSame($attempt->id, SupplierEvidence::baseline());
+        // Metadata migrasi historis dipertahankan, tanpa mengecualikan upaya lama.
+        $this->assertDatabaseHas('settings', ['key' => 'evidence_baseline']);
+        $this->assertFalse(AttemptEvidence::allFailed($this->order, [$attempt]));
         $this->assertFalse(SupplierEvidence::intact($this->order->id));
         $this->order->attempts()->create(['supplier_ref_id' => 'S-BARU', 'result' => 'failed', 'request' => ['ref_id' => 'S-BARU']]);
         $this->assertFalse(SupplierEvidence::intact($this->order->id));

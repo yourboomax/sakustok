@@ -7,6 +7,7 @@ use App\Models\User;
 use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Str;
@@ -47,12 +48,21 @@ class NewPasswordController extends Controller
         $status = Password::reset(
             $request->only('email', 'password', 'password_confirmation', 'token') + ['role' => 'member'],
             function (User $user) use ($request) {
-                $user->forceFill([
-                    'password' => Hash::make($request->password),
-                    'remember_token' => Str::random(60),
-                ])->save();
+                $member = DB::transaction(function () use ($user, $request) {
+                    // Kunci dan periksa kembali peran setelah pemeriksaan token oleh broker.
+                    $member = User::whereKey($user->id)->where('role', 'member')->where('email', $request->email)->lockForUpdate()->first();
+                    if (! $member) {
+                        throw ValidationException::withMessages(['email' => __('passwords.token')]);
+                    }
+                    $member->forceFill([
+                        'password' => Hash::make($request->password),
+                        'remember_token' => Str::random(60),
+                    ])->save();
 
-                event(new PasswordReset($user));
+                    return $member;
+                });
+
+                event(new PasswordReset($member));
             }
         );
 

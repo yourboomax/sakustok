@@ -41,10 +41,10 @@ class Transaction extends Model
     public function memberSn(): ?string
     {
         $sn = $this->sn;
-        if (! is_string($sn) || $sn === '') {
+        if ($this->status !== 'success' || ! is_string($sn) || $sn === '') {
             return null;
         }
-        if ($this->sn_approval_id !== null || $this->sn_release_hash !== null) {
+        if ($this->sn_approval_id !== null || $this->sn_release_hash !== null || $this->cost > $this->max_cost) {
             return ApprovalGrant::serialReleased($this, $sn) ? $sn : null;
         }
 

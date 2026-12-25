@@ -41,10 +41,10 @@ class RequireAdminTwoFactor
         return $next($request);
     }
 
-    /** Terikat ke akun dan rahasia acak aktivasi 2FA, sehingga pengaturan ulang 2FA membatalkan sesi lama. */
+    /** Perubahan sandi atau aktivasi ulang 2FA juga membatalkan bukti sesi yang ditulis ulang permintaan paralel. */
     public static function proof(object $user): string
     {
-        return IntegrityKey::mac('admin.session', [$user->id, $user->two_factor_secret]);
+        return IntegrityKey::mac('admin.session', [$user->id, $user->two_factor_secret, $user->getAuthPassword()]);
     }
 
     private function deny(Request $request, string $route, string $message): Response

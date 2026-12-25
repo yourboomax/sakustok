@@ -179,6 +179,7 @@ class WalletRaceTest extends RaceTestCase
             ['13', fn () => $service->revoke($member, 'production')],
             ['13', fn () => $service->issue($member, 'production', ['127.0.0.1'], null)],
             ['12', fn () => DB::table('api_credentials')->where('user_id', $member->id)->update(['ip_whitelist' => '[]'])],
+            ['13', fn () => User::whereKey($member->id)->update(['role' => 'admin'])],
         ] as [$expected, $change]) {
             $access = $service->issue($member, 'production', ['127.0.0.1'], null);
             $this->raceWallet($member->id, compact('access'), 20000, $expected,

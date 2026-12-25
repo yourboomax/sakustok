@@ -23,7 +23,9 @@ class CredentialService
         $secret = bin2hex(random_bytes(32));
 
         DB::transaction(function () use ($user, $mode, $whitelist, $webhookUrl, $key, $secret, $ip): void {
-            ActiveAccount::lock($user->id);
+            if (ActiveAccount::lock($user->id)->role !== 'member') {
+                throw new H2hException('13', 'Kredensial API hanya tersedia untuk member.', 403);
+            }
             $existing = ApiCredential::where('user_id', $user->id)
                 ->where('mode', $mode)
                 ->lockForUpdate()
@@ -72,6 +74,23 @@ class CredentialService
         }, 3);
 
         return compact('key', 'secret', 'mode');
+    }
+
+    /** Dipanggil bersama pencabutan sesi, sesudah akun admin dikunci. */
+    public function revokeForAdminReset(User $target, User $actor): void
+    {
+        if (DB::transactionLevel() === 0 || $target->role !== 'admin') {
+            throw new H2hException('13', 'Pencabutan memerlukan transaksi reset admin.', 403);
+        }
+        $keys = $target->apiCredentials()->whereNull('revoked_at')->lockForUpdate()->get(['id', 'mode']);
+        if ($keys->isEmpty()) {
+            return;
+        }
+        $reason = $target->is($actor) ? 'admin_2fa_disabled' : 'admin_2fa_reset';
+        $count = $target->apiCredentials()->whereNull('revoked_at')->update(['revoked_at' => now(), 'revoked_reason' => $reason]);
+        AdminAudit::note($actor, 'account.admin_credentials_revoked', 'user', $target->id, [
+            'reason' => $reason, 'modes' => $keys->pluck('mode')->all(), 'revoked' => $count,
+        ]);
     }
 
     public function revoke(User $user, string $mode, ?string $reason = null, ?string $ip = null): ApiCredential

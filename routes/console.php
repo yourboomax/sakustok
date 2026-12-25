@@ -1,5 +1,7 @@
 <?php
 
+use App\Models\Transaction;
+use App\Services\AdminAudit;
 use App\Services\AdminEntry;
 use App\Services\AdminOperations;
 use App\Services\AdminReconciliationService;
@@ -48,11 +50,19 @@ Artisan::command('h2h:import-all {--margin= : Margin rupiah per produk}', functi
 
 Artisan::command('h2h:settle-stopped {trx_id} {token} {--sender-stopped} {--actor= : ID admin aktif yang bertanggung jawab} {--reason= : Alasan, 5 sampai 200 karakter} {--release-lease : Lepas izin worker mati tanpa menyelesaikan pesanan}', function (TransactionProcessor $processor) {
     $actor = filter_var($this->option('actor'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    if (! $this->option('sender-stopped') || ! $actor) {
+        $id = Transaction::where('trx_id', $this->argument('trx_id'))->value('id');
+        AdminAudit::cli('h2h:settle-stopped', 'transaction.recovery_denied', 'transaction', $id ?? 0, null, 'denied',
+            ! $actor ? 'missing_actor' : 'missing_attestation', ['claimed_actor' => $actor ?: null]);
+        $this->error('Isi --actor dan pastikan pengirim telah berhenti sebelum memakai --sender-stopped.');
+
+        return 1;
+    }
     try {
-        $settled = $this->option('sender-stopped') && $actor !== false
-            && $processor->settleStoppedSend($this->argument('trx_id'), $this->argument('token'), $actor, (string) $this->option('reason'),
-                (string) $this->secret('Kode autentikator admin', false), (bool) $this->option('release-lease'));
-    } catch (H2hException) {
+        $settled = $processor->settleStoppedSend($this->argument('trx_id'), $this->argument('token'), $actor, (string) $this->option('reason'),
+            (string) $this->secret('Kode autentikator admin', false), (bool) $this->option('release-lease'));
+    } catch (H2hException $error) {
+        AdminAudit::cli('h2h:settle-stopped', 'transaction.recovery_denied', 'transaction', 0, null, 'denied', $error->reason, ['claimed_actor' => $actor]);
         $settled = false;
     }
     if (! $settled) {

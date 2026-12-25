@@ -9,6 +9,7 @@ use App\Models\BalanceMutation;
 use App\Models\Transaction;
 use App\Models\TransactionAttempt;
 use App\Models\User;
+use App\Services\ApprovalService;
 use App\Services\CredentialService;
 use App\Services\EvidenceArtifact;
 use App\Services\H2hException;
@@ -16,11 +17,15 @@ use App\Services\LedgerInspection;
 use App\Services\Suppliers\DigiflazzSendLock;
 use App\Services\TransactionProcessor;
 use App\Services\TransactionService;
+use App\Services\TwoFactorService;
 use App\Services\WalletService;
+use Database\Factories\UserFactory;
 use Illuminate\Database\Connection;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
@@ -300,6 +305,33 @@ class TransactionConcurrencyTest extends RaceTestCase
     private function approver(User $admin, int $id, string $otp): Process
     {
         return $this->actor(['mode' => 'approve', 'admin' => $admin->id, 'approval' => $id, 'otp' => $otp]);
+    }
+
+    public function test_excess_cost_two_checkers_settle_once(): void
+    {
+        $this->supplier(fn ($request) => [...$this->success($request), 'price' => 21000]);
+        $this->processor->process($this->order->id);
+        $id = $this->propose($this->admin(), ApprovalService::EXCESS, $this->order->id, ['note' => 'Konfirmasi selisih biaya']);
+        $holder = $this->holder();
+        $name = DigiflazzSendLock::name($this->order->id);
+        $this->assertSame(1, (int) $holder->selectOne('select get_lock(?, 0) as held', [$name])->held);
+        try {
+            foreach ([$this->admin(), $this->admin()] as $checker) {
+                $child = $this->approver($checker, $id, $this->otp($checker));
+                $children[] = $child;
+                $this->assertWaiting($child, 'session', $holder);
+            }
+            $callback = $this->actor(['mode' => 'callback', 'data' => $this->order->attempts()->sole()->raw_response]);
+            $this->assertWaiting($callback, 'session', $holder);
+        } finally {
+            $holder->selectOne('select release_lock(?) as released', [$name]);
+        }
+        $this->assertSame('200', $this->finish($callback)[0]);
+        $this->assertEqualsCanonicalizing(['24', 'ok'], array_map(fn ($child) => $this->finish($child)[0], $children));
+        $this->assertCounts('success', 1, 1, 0);
+        $this->assertSame(21000, $this->order->refresh()->cost);
+        $this->assertSame(1, DB::table('approval_requests')->whereNotNull('executed_at')->count());
+        $this->assertSame(1, DB::table('audit_logs')->where('action', 'transaction.excess_cost_reconciled')->count());
     }
 
     public function test_two_checkers_approving_the_same_refund_move_money_once(): void
@@ -789,6 +821,49 @@ class TransactionConcurrencyTest extends RaceTestCase
         $this->assertSame([['ok', 0], ['ok', 0]], $results);
         $this->assertSame([600, 200], [Balance::where('user_id', $this->member->id)->value('amount'), Balance::where('user_id', $other->id)->value('amount')]);
         $this->assertSame(2, BalanceMutation::where('type', 'adjustment')->count());
+    }
+
+    public function test_two_admin_resets_revoke_both_modes_once(): void
+    {
+        app(CredentialService::class)->issue($this->member, 'sandbox', [], null);
+        $this->member->forceFill(['role' => 'admin', 'two_factor_confirmed_at' => now()])->save();
+        $results = $this->race('users', $this->member->id, array_map(fn ($actor) => fn () => $this->actor([
+            'mode' => 'reset-admin', 'admin' => $actor->id, 'target' => $this->member->id, 'otp' => $this->otp($actor),
+        ]), [$this->admin(), $this->admin()]));
+        $this->assertEqualsCanonicalizing(['13', 'reset'], array_column($results, 0));
+        $this->assertSame(2, $this->member->apiCredentials()->whereNotNull('revoked_at')->count());
+        foreach (['account.admin_credentials_revoked', 'account.two_factor_reset'] as $action) {
+            $this->assertSame(1, DB::table('audit_logs')->where('action', $action)->count());
+        }
+    }
+
+    public static function promotionCodes(): iterable
+    {
+        yield 'tanpa OTP' => [false];
+        yield 'OTP benar' => [true];
+    }
+
+    #[DataProvider('promotionCodes')]
+    public function test_password_change_waiting_for_a_promotion_follows_the_committed_role(bool $valid): void
+    {
+        $user = User::factory()->create();
+        $holder = $this->holder();
+        $holder->beginTransaction();
+        $holder->table('users')->where('id', $user->id)->update(['role' => 'admin',
+            'two_factor_secret' => Crypt::encryptString(UserFactory::OTP_SECRET), 'two_factor_confirmed_at' => now()]);
+        $child = $this->actor(['mode' => 'password', 'user' => $user->id,
+            'otp' => $valid ? app(TwoFactorService::class)->code(UserFactory::OTP_SECRET, intdiv(now()->timestamp, 30)) : null]);
+        $this->assertWaiting($child, 'row');
+        $holder->commit();
+        [$result] = $this->finish($child);
+
+        // Anak membaca peran member sebelum promosi dikomit; keputusan tetap memakai baris terkunci.
+        $this->assertSame(['member', $valid ? 'ok' : 'otp'], $result);
+        $this->assertSame($valid, Hash::check('another-Strong1!', $user->fresh()->password));
+        $this->assertSame($valid ? 0 : 1, DB::table('security_events')->where('user_id', $user->id)
+            ->where('event', 'auth.two_factor_failed.account')->count());
+        $this->assertSame($valid ? 1 : 0, DB::table('security_events')->where('user_id', $user->id)
+            ->where('event', 'auth.admin_password_changed')->count());
     }
 
     public function test_two_processes_can_consume_the_same_recovery_code_only_once(): void
