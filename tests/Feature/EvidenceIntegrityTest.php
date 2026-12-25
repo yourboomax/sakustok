@@ -308,9 +308,9 @@ class EvidenceIntegrityTest extends RaceTestCase
         DB::table('supplier_evidence')->delete();
         DB::table('supplier_evidence_anchors')->delete();
         $signed = DB::table('settings')->where('key', 'evidence_baseline')->value('value');
-        foreach (['999999', '999999:'.explode(':', $signed)[1], ''] as $forged) {
+        foreach (['999999', '999999:'.explode(':', $signed)[1], '', '999999:'.IntegrityKey::mac('evidence.baseline', '999999')] as $forged) {
             DB::table('settings')->where('key', 'evidence_baseline')->update(['value' => $forged]);
-            $this->assertSame(0, SupplierEvidence::baseline());
+            $this->assertFalse(SupplierEvidence::intact($this->order->id));
             $this->assertSame('evidence_not_intact', AttemptEvidence::refundBlock($this->order->refresh()));
         }
     }
@@ -394,8 +394,9 @@ class EvidenceIntegrityTest extends RaceTestCase
         $migration->up();
         $guards->up();
         $this->assertNotNull($this->order->refresh()->conflict_at);
-        // Upaya lama tercakup batas awal. Upaya sesudahnya wajib memiliki bukti.
-        $this->assertSame($attempt->id, SupplierEvidence::baseline());
+        // Metadata migrasi historis dipertahankan, tanpa mengecualikan upaya lama.
+        $this->assertDatabaseHas('settings', ['key' => 'evidence_baseline']);
+        $this->assertFalse(AttemptEvidence::allFailed($this->order, [$attempt]));
         $this->assertFalse(SupplierEvidence::intact($this->order->id));
         $this->order->attempts()->create(['supplier_ref_id' => 'S-BARU', 'result' => 'failed', 'request' => ['ref_id' => 'S-BARU']]);
         $this->assertFalse(SupplierEvidence::intact($this->order->id));

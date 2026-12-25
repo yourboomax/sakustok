@@ -148,14 +148,6 @@ final class SupplierEvidence
         return true;
     }
 
-    /** ID upaya terakhir sebelum riwayat bukti ada. Nilai yang tidak bertanda sah dibaca sebagai nol. */
-    public static function baseline(): int
-    {
-        [$id, $mac] = explode(':', (string) DB::table('settings')->where('key', 'evidence_baseline')->value('value'), 2) + [1 => null];
-
-        return ctype_digit($id) && IntegrityKey::verify('evidence.baseline', $id, $mac) ? (int) $id : 0;
-    }
-
     private static function data(string $body): array
     {
         $decoded = json_decode($body, true);
