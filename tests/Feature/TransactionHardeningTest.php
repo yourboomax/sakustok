@@ -596,6 +596,32 @@ class TransactionHardeningTest extends RaceTestCase
         $this->assertMoney('pending', 0);
     }
 
+    public function test_early_recovery_denials_never_attribute_a_claimed_identity_or_expose_tokens(): void
+    {
+        [, $token] = $this->reserved('started');
+        $args = ['trx_id' => $this->order->trx_id, 'token' => $token];
+        $this->artisan('h2h:settle-stopped', $args)->assertFailed();
+        $this->artisan('h2h:settle-stopped', $args + $this->operator())->assertFailed();
+        $this->artisan('h2h:settle-stopped', $args + ['--reason' => 'x', '--sender-stopped' => true] + $this->operator())
+            ->expectsQuestion('Kode autentikator admin', 'NOT_A_CODE')->assertFailed();
+        $this->artisan('h2h:settle-stopped', $args + ['--sender-stopped' => true] + $this->operator())
+            ->expectsQuestion('Kode autentikator admin', 'NOT_A_CODE')->assertFailed();
+        $rows = DB::table('audit_logs')->where('action', 'transaction.recovery_denied')->orderBy('id')->get();
+        $this->assertCount(4, $rows);
+        $this->assertSame(['missing_actor', 'missing_attestation', 'invalid_reason', 'invalid_otp'],
+            $rows->map(fn ($row) => json_decode($row->after, true)['reason'])->all());
+        foreach ($rows as $row) {
+            $this->assertNull($row->actor_id);
+            $this->assertSame($this->order->id, $row->subject_id);
+            $this->assertStringNotContainsString($token, $row->after);
+            $this->assertStringNotContainsString('NOT_A_CODE', $row->after);
+            $meta = json_decode($row->after, true);
+            $this->assertSame('denied', $meta['outcome']);
+            $this->assertTrue(Str::isUuid($meta['correlation_id']));
+            $this->assertSame(function_exists('posix_geteuid') ? posix_geteuid() : null, $meta['process']['effective_uid']);
+        }
+    }
+
     public function test_cli_lease_release_keeps_started_and_cannot_trigger_another_send(): void
     {
         [$attempt, $token] = $this->reserved('started');
@@ -632,7 +658,7 @@ class TransactionHardeningTest extends RaceTestCase
         $this->stoppedCommand($token)->assertSuccessful();
         $this->assertMoney('success', 0);
         $this->assertSame([self::PLN, 18800, null], [$this->order->sn, $this->order->cost, $this->order->send_token]);
-        $this->assertSame(1, DB::table('audit_logs')->where('action', 'transaction.sender_stopped')->count());
+        $this->assertSame(1, DB::table('audit_logs')->where('action', 'transaction.sender_recovered')->count());
         $this->stoppedCommand($token)->assertFailed();
         $this->assertSame(1, DB::table('webhook_deliveries')->count());
     }

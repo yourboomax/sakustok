@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\User;
+use App\Services\AdminAudit;
 use App\Services\H2hException;
 use App\Services\TwoFactorGate;
 use Illuminate\Console\Command;
@@ -20,10 +21,11 @@ class ResetAdminTwoFactor extends Command
 
     public function handle(TwoFactorGate $gate): int
     {
-        $target = User::where('role', 'admin')->where('email', $this->argument('email'))->first();
-        $approver = User::where('role', 'admin')->where('email', (string) $this->option('approver'))->first();
+        $target = User::where('role', 'admin')->whereRaw('LOWER(email) = ?', [strtolower(trim($this->argument('email')))])->first();
+        $approver = User::where('role', 'admin')->whereRaw('LOWER(email) = ?', [strtolower(trim((string) $this->option('approver')))])->first();
         $reason = trim((string) $this->option('reason'));
         if (! $target?->hasTwoFactor() || ! $approver || $approver->is($target) || mb_strlen($reason) < 5 || mb_strlen($reason) > 200) {
+            AdminAudit::cli($this->getName(), 'account.two_factor_reset_denied', 'user', $target?->id ?? 0, null, 'denied', 'invalid_request');
             $this->error('Isi admin tujuan yang memakai 2FA, --approver admin lain yang berbeda, dan --reason 5 sampai 200 karakter.');
 
             return self::FAILURE;
@@ -32,6 +34,8 @@ class ResetAdminTwoFactor extends Command
         try {
             $gate->resetAdmin($target, $approver, $reason, $code);
         } catch (H2hException $error) {
+            AdminAudit::cli($this->getName(), 'account.two_factor_reset_denied', 'user', $target->id, null, 'denied', $error->reason,
+                ['claimed_actor' => $approver->id]);
             $this->error($error->getMessage().' Tidak ada yang diubah.');
 
             return self::FAILURE;

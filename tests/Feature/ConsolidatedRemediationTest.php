@@ -454,7 +454,7 @@ class ConsolidatedRemediationTest extends TestCase
         $this->assertState('success', 2, 'started', 'success', 0, 1);
         $this->assertSame(0, $this->audits('transaction.conflict'));
         $this->assertSame(1, DB::table('supplier_evidence')->where('source', 'stale_check')->count());
-        $this->assertSame($admin->id, DB::table('audit_logs')->where('action', 'transaction.sender_stopped')->value('actor_id'));
+        $this->assertSame($admin->id, DB::table('audit_logs')->where('action', 'transaction.sender_recovered')->value('actor_id'));
     }
 
     // ---------------------------------------------------------------- F-08: job dan kunci cache
@@ -819,7 +819,7 @@ class ConsolidatedRemediationTest extends TestCase
         $this->realQueue();
         $this->travel(16)->minutes();
         $admin = $this->admin();
-        $this->assertAuditFailure('transaction.sender_stopped', fn () => $this->processor->settleStoppedSend($this->order->trx_id, $token, $admin->id, 'Worker mati', $this->otp($admin)));
+        $this->assertAuditFailure('transaction.sender_recovered', fn () => $this->processor->settleStoppedSend($this->order->trx_id, $token, $admin->id, 'Worker mati', $this->otp($admin)));
         $this->assertSame(['pending', $token, 0, 0, 0], [$this->order->refresh()->status, $this->order->send_token,
             BalanceMutation::where('type', 'refund')->count(), DB::table('webhook_deliveries')->count(), DB::table('jobs')->count()]);
     }

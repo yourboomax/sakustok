@@ -487,7 +487,7 @@ class TransactionProcessor
     private function heldForReview(Transaction $order): bool
     {
         return DB::table('audit_logs')->useWritePdo()->where('subject_type', 'transaction')->where('subject_id', $order->id)
-            ->whereIn('action', ['transaction.flag', 'transaction.callback_held', 'transaction.conflict', 'transaction.sender_stopped'])
+            ->whereIn('action', ['transaction.flag', 'transaction.callback_held', 'transaction.conflict', 'transaction.sender_stopped', 'transaction.sender_recovered'])
             ->exists();
     }
 
@@ -814,11 +814,11 @@ class TransactionProcessor
     // Operator wajib admin aktif. Identitas, alasan dan pengguna OS dicatat di audit yang sama.
     public function settleStoppedSend(string $trxId, string $token, int $actorId, string $reason, string $otp, bool $releaseLease = false): bool
     {
-        if (mb_strlen(trim($reason)) < 5 || mb_strlen($reason) > 200) {
-            return false;
-        }
         $id = Transaction::query()->useWritePdo()->where('trx_id', $trxId)->value('id');
-        if ($id === null) {
+        if ($id === null || mb_strlen(trim($reason)) < 5 || mb_strlen($reason) > 200) {
+            AdminAudit::cli('h2h:settle-stopped', 'transaction.recovery_denied', 'transaction', $id ?? 0, null, 'denied',
+                $id === null ? 'unknown_target' : 'invalid_reason', ['claimed_actor' => $actorId]);
+
             return false;
         }
         $settled = false;
@@ -838,7 +838,8 @@ class TransactionProcessor
         try {
             $gate->guard($actorId, 'cli', fn () => (new DigiflazzSendLock)->callback($id, $recover));
         } catch (H2hException $error) {
-            AdminAudit::note(null, 'transaction.recovery_denied', 'transaction', $id, ['claimed_actor' => $actorId, 'reason' => $error->reason]);
+            AdminAudit::cli('h2h:settle-stopped', 'transaction.recovery_denied', 'transaction', $id, null, 'denied',
+                $error instanceof TwoFactorFailed ? 'invalid_otp' : $error->reason, ['claimed_actor' => $actorId]);
 
             return false;
         }
@@ -866,11 +867,10 @@ class TransactionProcessor
         if ($attempt->result !== 'pending') {
             $this->settleLocked($order, $attempt, operator: true);
         }
-        DB::table('audit_logs')->insert([
-            'actor_id' => $actorId, 'action' => $attempt->result === 'pending' ? 'transaction.lease_released' : 'transaction.sender_stopped', 'subject_type' => 'transaction', 'subject_id' => $order->id,
-            'after' => json_encode(['attempt' => $attempt->id, 'result' => $attempt->result, 'reason' => $reason,
-                'operator' => get_current_user()], JSON_THROW_ON_ERROR), 'created_at' => now(),
-        ]);
+        AdminAudit::cli('h2h:settle-stopped', $attempt->result === 'pending' ? 'transaction.lease_released' : 'transaction.sender_recovered',
+            'transaction', $order->id, $actorId, 'success', $reason, [
+                'attempt' => $attempt->id, 'result' => $attempt->result, 'sender_state' => 'operator_attestation_only',
+            ]);
 
         return true;
     }

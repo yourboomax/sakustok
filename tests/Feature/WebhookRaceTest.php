@@ -144,6 +144,24 @@ class WebhookRaceTest extends RaceTestCase
         $this->actingAs(User::where('role', 'member')->sole())->get('/integrasi')->assertOk()->assertSeeText('HTTP 204');
     }
 
+    public function test_recovery_during_active_post_is_denied_and_audited(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        Http::fake(function () use ($admin) {
+            $row = DB::table('webhook_deliveries')->sole();
+            $this->artisan('webhooks:recover', ['id' => $row->id, 'token' => $row->claim_token,
+                '--actor' => $admin->id, '--sender-stopped' => true, '--retry-unknown' => true])
+                ->expectsQuestion('Kode autentikator admin', $this->otp($admin))->assertFailed();
+            $this->assertNull($admin->refresh()->two_factor_last_step);
+            $this->assertDatabaseHas('audit_logs', ['action' => 'webhook.recovery_denied', 'actor_id' => null]);
+
+            return Http::response('', 200);
+        });
+        $this->race->popWebhook()->fire();
+        $this->assertDatabaseCount('webhook_deliveries', 1);
+        $this->assertDatabaseHas('webhook_deliveries', ['outcome' => 'delivered']);
+    }
+
     public function test_serial_control(): void
     {
         Http::fake(fn () => Http::response('', 200));
@@ -178,9 +196,14 @@ class WebhookRaceTest extends RaceTestCase
         $this->artisan('webhooks:recover', [...$args, 'token' => 'stale'])->expectsQuestion('Kode autentikator admin', $this->otp($admin))->assertFailed();
         $this->artisan('webhooks:recover', $args)->expectsQuestion('Kode autentikator admin', $this->otp($admin))->assertSuccessful();
         $this->artisan('webhooks:recover', $args)->expectsQuestion('Kode autentikator admin', $this->otp($admin))->assertFailed();
-        $audit = DB::table('audit_logs')->where('action', 'webhook.sender_stopped')->sole();
+        $audit = DB::table('audit_logs')->where('action', 'webhook.sender_recovered')->sole();
         $this->assertSame($this->id, $audit->subject_id);
-        $this->assertSame(['decision' => $sent ? ($received ? 'confirmed' : 'unknown') : 'unsent'], json_decode($audit->after, true));
+        $metadata = json_decode($audit->after, true);
+        $this->assertSame($sent ? ($received ? 'confirmed' : 'unknown') : 'unsent', $metadata['decision']);
+        $this->assertSame('operator_attestation_only', $metadata['sender_state']);
+        $this->assertSame('webhooks:recover', $metadata['command']);
+        $this->assertSame($admin->id, $audit->actor_id);
+        $this->assertStringNotContainsString($row->claim_token, $audit->after);
         if ($received) {
             $this->assertDatabaseHas('webhook_deliveries', ['outcome' => 'confirmed', 'http_status' => null]);
             $confirmed = DB::table('webhook_deliveries')->sole();

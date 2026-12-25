@@ -118,8 +118,7 @@ class TwoFactorGate
                 'two_factor_secret' => null, 'two_factor_recovery_codes' => null, 'two_factor_confirmed_at' => null,
             ])->save();
             DB::table('security_events')->insert(['event' => 'auth.two_factor_reset', 'user_id' => $target->id, 'created_at' => now()]);
-            DB::table('audit_logs')->insert(['actor_id' => $approver->id, 'action' => 'account.two_factor_reset', 'subject_type' => 'user',
-                'subject_id' => $target->id, 'after' => json_encode(['reason' => $reason, 'operator' => get_current_user()], JSON_THROW_ON_ERROR), 'created_at' => now()]);
+            AdminAudit::cli('admin:2fa-reset', 'account.two_factor_reset', 'user', $target->id, $approver->id, 'success', $reason);
         });
     }
 

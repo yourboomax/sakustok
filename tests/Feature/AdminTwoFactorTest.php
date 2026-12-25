@@ -114,9 +114,51 @@ class AdminTwoFactorTest extends TestCase
         $add = fn ($email) => $create($email)->expectsQuestion('Email admin pemberi izin', $first->email)
             ->expectsQuestion('Kode autentikator admin', $this->code());
         $add('second@example.test')->assertSuccessful();
-        $add('third@example.test')->assertFailed();
+        $create('third@example.test')->expectsQuestion('Email admin pemberi izin', $first->email)->assertFailed();
+        $this->assertNull(DB::table('audit_logs')->where('action', 'admin.provisioned')->oldest('id')->value('actor_id'));
         $this->assertDatabaseMissing('users', ['email' => 'third@example.test']);
         $this->assertSame(2, DB::table('audit_logs')->where('action', 'admin.provisioned')->count());
+    }
+
+    private function provision(string $approver, ?int $actor = null)
+    {
+        return $this->artisan('sakustok:admin:create', $actor ? ['--actor' => $actor] : [])
+            ->expectsQuestion('Nama admin', 'Penguji')
+            ->expectsQuestion('Email admin', 'next@example.test')
+            ->expectsQuestion('Kata sandi admin baru (14–72 byte)', 'test-only-password')
+            ->expectsQuestion('Ulangi kata sandi', 'test-only-password')
+            ->expectsConfirmation('Anda sudah memverifikasi kepemilikan email dan menyetujui pembuatan admin?', 'yes')
+            ->expectsQuestion('Email admin pemberi izin', $approver);
+    }
+
+    public function test_provision_normalizes_and_validates_independent_approvers(): void
+    {
+        $maker = User::factory()->create(['role' => 'admin']);
+        $member = User::factory()->create();
+        $frozen = User::factory()->create(['role' => 'admin', 'status' => 'frozen']);
+        $unenrolled = User::factory()->withoutTwoFactor()->create(['role' => 'admin']);
+        foreach (['unknown@example.test', 'invalid', $member->email, $frozen->email, $unenrolled->email, 'next@example.test'] as $address) {
+            $this->provision($address, $maker->id)
+                ->expectsOutput('Gunakan email admin pemberi izin yang berbeda, aktif, terverifikasi dan memakai 2FA.')->assertFailed();
+        }
+        $this->provision($maker->email, $maker->id)->assertFailed();
+        $this->assertDatabaseMissing('users', ['email' => 'next@example.test']);
+        $this->provision(strtoupper($this->admin->email), $maker->id)
+            ->expectsQuestion('Kode autentikator pengaju', $this->code())
+            ->expectsQuestion('Kode autentikator admin', 'invalid-otp')->assertFailed();
+        $this->assertNull($maker->refresh()->two_factor_last_step);
+        $this->provision('  '.strtoupper($this->admin->email).'  ', $maker->id)
+            ->expectsQuestion('Kode autentikator pengaju', $this->code())
+            ->expectsQuestion('Kode autentikator admin', $this->code())->assertSuccessful();
+        $row = DB::table('audit_logs')->where('action', 'admin.provisioned')->sole();
+        $data = json_decode($row->after, true);
+        $this->assertSame([$maker->id, $this->admin->id, $this->admin->id], [$data['maker_id'], $data['approver_id'], $row->actor_id]);
+        $this->assertSame(getmypid(), $data['process']['pid']);
+        $this->assertArrayNotHasKey('operator', $data);
+        $this->assertNotNull($maker->refresh()->two_factor_last_step);
+        $this->assertNotNull($this->admin->refresh()->two_factor_last_step);
+        $this->assertSame(1, $this->events('auth.two_factor_failed.provision', $this->admin));
+        $this->assertStringNotContainsString('test-only-password', $row->after);
     }
 
     public function test_admin_email_change_needs_current_password_and_totp(): void
