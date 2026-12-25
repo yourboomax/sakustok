@@ -5,3 +5,28 @@ Gunakan terminal privat pada instalasi aktif. Pastikan APP_URL benar dan APP_KEY
 Untuk rotasi, simpan nilai acak baru dari pengelola sandi (32 byte) sebagai ADMIN_ENTRY_ROTATION di .env privat atau pengelola rahasia pada semua replika. Ulangi kedua perintah cache dan muat ulang proses tadi. Periksa alamat baru di terminal privat. Alamat lama harus menghasilkan 404. Rotasi tidak mencabut sesi yang sudah aktif.
 
 Sebelum akses pertama, wajib gunakan HTTPS, APP_DEBUG=false dan sembunyikan segmen tunggal 64 digit heksadesimal dari log akses server, proxy, CDN, APM serta analitik. Jangan catat Referer atau URI mentah untuk permintaan ini. Lindungi cache konfigurasi seperti .env. Gunakan peramban privat dan jangan bagikan riwayatnya. Jalur ini melengkapi autentikasi, verifikasi email dan 2FA. Pemulihan sandi publik hanya berlaku bagi member. Pemulihan admin memerlukan operator tepercaya melalui prosedur internal.
+
+## Verifikasi dua langkah admin
+
+Seluruh route `admin.*` memerlukan 2FA aktif dan sesi yang melewati kode autentikator. Admin tanpa 2FA hanya dapat membuka halaman pemasangan 2FA. Sesi dari cookie "ingat saya" dan sesi yang dibuat sebelum rilis ini harus masuk ulang.
+
+- Satu kode hanya berlaku satu kali untuk seluruh tindakan (masuk, mengajukan, memutuskan). Tunggu kode berikutnya bila baru dipakai.
+- Lima kode salah per akun atau dua puluh per IP dalam lima menit menahan percobaan berikutnya. Kegagalan tercatat di `security_events`.
+- Kode pemulihan hanya untuk masuk atau mengganti autentikator, sekali pakai, dan tidak dapat menyetujui tindakan finansial.
+- Bila autentikator dan kode pemulihan hilang: `php artisan admin:2fa-reset EMAIL --approver=EMAIL_ADMIN_LAIN --reason="..."`. Perintah meminta kode autentikator admin lain dan tercatat di audit. Panel tetap terkunci sampai autentikator baru dipasang.
+- **Sebelum rilis pertama dengan aturan ini**, pastikan minimal dua admin aktif memasang 2FA. Dengan satu admin, persetujuan dua orang dan pemulihan tidak dapat dijalankan.
+
+## Tindakan dua admin
+
+Refund manual, koreksi saldo, pelepasan SN, bukti alternatif, penutupan tinjauan transaksi tanpa bukti lengkap, penutupan tinjauan deposit dan penutupan alert finansial diajukan satu admin dan disetujui admin lain dalam 24 jam, masing-masing dengan kata sandi dan kode autentikator.
+
+Bukti alternatif adalah salinan admin (`operator_transcription`), bukan data pemasok. Pengaju melampirkan artefak asli dan nomor referensi. Pemeriksa membuka artefak, memeriksa sendiri di dashboard atau tiket resmi Digiflazz, lalu mengetik ulang referensi, tujuan dan status. Jangan menyetujui bila tidak dapat memeriksa sumbernya sendiri. Transaksi dengan bukti pemasok yang bertentangan tidak dapat ditutup dua admin dan menunggu bukti resmi pemasok.
+
+## Riwayat bukti dan basis data
+
+Migrasi `2026_12_26_000001` membuat trigger append-only untuk bukti pemasok, jangkar, artefak dan persetujuan.
+
+- Akun migrasi memerlukan hak `TRIGGER`. Pada MySQL dengan binary log, setel `log_bin_trust_function_creators=1` selama migrasi atau jalankan migrasi dengan akun ber-hak SUPER. Migrasi menguji hak ini lebih dulu dan berhenti tanpa mengubah tabel aplikasi bila tidak cukup.
+- Migrasi juga berhenti bila tabel bukti atau persetujuan versi pengembangan sudah berisi data. Rollback ditolak bila ada data bukti, persetujuan atau snapshot webhook.
+- Kunci HMAC diturunkan dari `APP_KEY`. Saat merotasi kunci, simpan kunci lama di `APP_PREVIOUS_KEYS`. Tanpa kunci lama, bukti lama dibaca sebagai tidak utuh dan refund tertahan.
+- Batas: DBA dapat mematikan trigger atau menjalankan `TRUNCATE`. Perubahan dan penghapusan tetap terdeteksi tanpa `APP_KEY`, kecuali pengembalian seluruh basis data ke keadaan lama yang pernah sah. Simpan binary log dan cadangan di luar jangkauan DBA yang sama.

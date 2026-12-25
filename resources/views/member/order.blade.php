@@ -21,7 +21,7 @@
                         'Harga' => 'Rp'.number_format($order->price, 0, ',', '.'),
                         'Kanal' => $order->channel,
                         'Status akhir' => $order->finalized_at?->timezone('Asia/Jakarta')->format('d/m/Y H:i:s \W\I\B') ?? 'Belum final',
-                        'Serial number' => $order->sn ?? 'Belum tersedia',
+                        'Serial number' => $order->memberSn() ?? 'Belum tersedia',
                     ] as $label => $value)
                         <div>
                             <dt class="text-xs font-bold uppercase tracking-wide text-slate-500">{{ $label }}</dt>

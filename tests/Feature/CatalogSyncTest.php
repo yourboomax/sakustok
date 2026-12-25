@@ -20,6 +20,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\TestCase;
 
 class CatalogSyncTest extends TestCase
@@ -298,6 +299,26 @@ class CatalogSyncTest extends TestCase
         }
         Http::assertNothingSent();
         $this->assertDatabaseMissing('audit_logs', ['action' => 'catalog.imported_all']);
+    }
+
+    public function test_demoted_admin_with_a_stale_session_cannot_sync_or_import(): void
+    {
+        $this->artisan('h2h:sync')->assertSuccessful();
+        $syncs = DB::table('catalog_syncs')->count();
+        DB::table('users')->where('id', $this->admin->id)->update(['role' => 'member']);
+        Cache::flush();
+        foreach ([fn () => app(ImportAllCatalogOffers::class)->import($this->admin, 700),
+            fn () => app(CatalogSyncService::class)->run($this->admin)] as $call) {
+            try {
+                $call();
+                $this->fail('Admin yang sudah diturunkan masih bisa memutasi katalog.');
+            } catch (HttpException $e) {
+                $this->assertSame(403, $e->getStatusCode());
+            }
+        }
+        $this->assertDatabaseMissing('products', ['sku' => 'DEMO-TSEL20']);
+        $this->assertSame($syncs, DB::table('catalog_syncs')->count());
+        $this->assertSame(0, DB::table('audit_logs')->whereIn('action', ['catalog.imported_all', 'catalog.synced'])->count());
     }
 
     public function test_import_all_turns_every_available_offer_into_a_visible_product_once(): void

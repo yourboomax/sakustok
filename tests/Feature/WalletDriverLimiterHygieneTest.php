@@ -19,7 +19,6 @@ use Illuminate\Routing\Router;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\URL;
-use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class WalletDriverLimiterHygieneTest extends TestCase
@@ -34,7 +33,7 @@ class WalletDriverLimiterHygieneTest extends TestCase
         $wallet->creditDeposit($member->id, 1, 15000);
         User::whereKey($admin->id)->update(['role' => 'member']);
         try {
-            $wallet->adjust($admin, $member, -5000, 'Koreksi transfer');
+            $this->approvedAdjust($admin, $member, -5000, 'Koreksi transfer');
             $this->fail('Peran lama masih diterima.');
         } catch (H2hException $error) {
             $this->assertSame('13', $error->reason);
@@ -69,8 +68,8 @@ class WalletDriverLimiterHygieneTest extends TestCase
         ]);
 
         $wallet->purchase($trx);
-        $wallet->refund($trx);
-        $wallet->adjust($admin, $user, -5000, 'Koreksi uji M2-2.1', (string) Str::uuid());
+        $this->assertTrue($this->failAndRefund($trx));
+        $this->approvedAdjust($admin, $user, -5000, 'Koreksi uji M2-2.1');
 
         $mutations = BalanceMutation::where('user_id', $user->id)->orderBy('id')->get();
         $this->assertSame([50000, 60000, 40000, 60000, 55000], $mutations->pluck('balance_after')->all());
@@ -108,7 +107,7 @@ class WalletDriverLimiterHygieneTest extends TestCase
         $this->assertSame(1, BalanceMutation::where('user_id', $user->id)->count());
 
         try {
-            $wallet->refund($trx);
+            $this->failAndRefund($trx);
             $this->fail('Refund tanpa debit berhasil.');
         } catch (H2hException $exception) {
             $this->assertSame('24', $exception->reason);

@@ -113,17 +113,27 @@ class AdminPanelTest extends TestCase
     public function test_balance_adjustments_require_password_reason_and_unique_request(): void
     {
         $url = '/admin/member/'.$this->member->id;
-        $input = ['action' => 'adjust', 'amount' => 10000, 'reason' => 'Koreksi transfer', 'request_id' => (string) Str::uuid(), 'password' => 'password'];
+        $input = ['action' => 'adjust', 'amount' => 10000, 'reason' => 'Koreksi transfer', 'request_id' => (string) Str::uuid(), 'password' => 'password', 'otp' => $this->otp($this->admin)];
         $this->actingAs($this->member)->post($url, $input)->assertForbidden();
+        $this->actingAs($this->admin)->post($url, [...$input, 'otp' => null])->assertSessionHasErrors('otp');
         $this->actingAs($this->admin)->post($url, [...$input, 'password' => 'wrong'])->assertSessionHasErrors('password');
         $this->post($url, [...$input, 'reason' => ' '])->assertSessionHasErrors('reason');
+        // Hanya pengajuan: saldo belum berubah. Kirim ulang request_id yang sama tidak menggandakan.
         $this->post($url, $input)->assertSessionHas('notice');
-        $this->post($url, $input)->assertSessionHasErrors('h2h');
-        $this->post($url, [...$input, 'request_id' => (string) Str::uuid(), 'amount' => -11000])->assertSessionHasErrors('h2h');
+        $this->post($url, $input)->assertSessionHas('notice');
+        $this->assertDatabaseCount('approval_requests', 1);
+        $this->assertDatabaseCount('balance_mutations', 0);
+        // Pengajuan kedua untuk member yang sama ditolak selama pengajuan pertama menunggu.
+        $this->travel(61)->seconds();
+        $this->post($url, [...$input, 'request_id' => (string) Str::uuid(), 'amount' => -11000, 'otp' => $this->otp($this->admin)])->assertSessionHasErrors('h2h');
+        // Pengaju tidak bisa menyetujui sendiri; admin lain menyetujui. Lewati jendela throttle sensitif.
+        $this->travel(61)->seconds();
+        $this->approvePendingAs($this->admin)->assertSessionHasErrors('h2h');
+        $this->approvePendingAs(User::factory()->create(['role' => 'admin']))->assertSessionHas('notice');
         $this->assertDatabaseHas('balances', ['amount' => 10000]);
         $this->assertDatabaseCount('balance_mutations', 1);
-        $this->assertDatabaseCount('audit_logs', 1);
-        $this->get('/admin/audit')->assertSee('Koreksi transfer')->assertDontSee('password');
+        $this->assertSame(['approval.approved', 'approval.proposed', 'balance.adjusted'], DB::table('audit_logs')->orderBy('action')->pluck('action')->all());
+        $this->actingAs($this->admin)->get('/admin/audit')->assertSee('Koreksi transfer')->assertDontSee('password');
     }
 
     #[TestWith(['+500'])]
@@ -189,18 +199,21 @@ class AdminPanelTest extends TestCase
     {
         $order = $this->order();
         $url = '/admin/transaksi/'.$order->id;
-        $input = ['action' => 'refund', 'reason' => 'Perbaikan mutasi lama', 'password' => 'password'];
-        $this->actingAs($this->admin)->post($url, $input)->assertSessionHasErrors('h2h');
+        // Refund satu admin sudah dihapus. Pengajuan untuk pesanan pending ditolak.
+        $this->actingAs($this->admin)->post($url, ['action' => 'refund', 'reason' => 'Perbaikan mutasi lama', 'password' => 'password'])
+            ->assertSessionHasErrors('action');
+        $this->proposeTransactionAction($this->admin, $order->id, 'transaction.refund')->assertSessionHasErrors('h2h');
         $this->assertSame('pending', $order->refresh()->status);
-        $this->post($url, ['action' => 'flag', 'reason' => 'Cek koneksi'])->assertSessionHas('notice');
+        $this->post($url, ['action' => 'flag', 'reason' => 'Cek koneksi', 'request_id' => (string) Str::uuid()])->assertSessionHas('notice');
         $this->assertTrue($order->refresh()->needs_review);
         $order->update(['status' => 'failed']);
-        $this->post($url, $input)->assertSessionHas('notice');
-        $this->post($url, $input)->assertSessionHasErrors('h2h');
+        $this->proposeTransactionAction($this->admin, $order->id, 'transaction.refund')->assertSessionHas('notice');
+        $this->approvePendingAs(User::factory()->create(['role' => 'admin']))->assertSessionHas('notice');
+        $this->proposeTransactionAction($this->admin, $order->id, 'transaction.refund')->assertSessionHasErrors('h2h');
         $this->assertSame('failed', $order->refresh()->status);
         $this->assertSame(30000, Balance::firstOrFail()->amount);
         $this->assertDatabaseCount('balance_mutations', 3);
-        $this->assertDatabaseHas('audit_logs', ['action' => 'transaction.refund']);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'approval.approved']);
     }
 
     public function test_catalog_creation_and_seller_constraints(): void

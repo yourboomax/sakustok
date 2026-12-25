@@ -2,15 +2,19 @@
 
 namespace App\Models;
 
+use App\Services\ApprovalGrant;
+use App\Services\IntegrityKey;
+use App\Services\Suppliers\SerialNumber;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\DB;
 
 class Transaction extends Model
 {
     protected $guarded = ['id'];
 
-    protected $hidden = ['buyer_hash', 'send_token', 'cost', 'max_cost', 'needs_review', 'supplier_product_id'];
+    protected $hidden = ['buyer_hash', 'send_token', 'cost', 'max_cost', 'needs_review', 'supplier_product_id', 'sn_release_hash', 'sn_approval_id', 'evidence_count', 'conflict_at'];
 
     protected $casts = ['price' => 'integer', 'cost' => 'integer', 'max_cost' => 'integer', 'needs_review' => 'boolean', 'finalized_at' => 'datetime'];
 
@@ -29,10 +33,51 @@ class Transaction extends Model
         return $this->hasMany(TransactionAttempt::class);
     }
 
+    /**
+     * SN untuk member, API, CSV dan webhook. Data lama juga diperiksa ulang dengan kebijakan SN
+     * terbaru, sehingga SN yang tersimpan sebelum validator diperketat tidak lolos ke publik.
+     * Pengecualian hanya untuk SN asli pemasok yang dilepas lewat persetujuan dua admin.
+     */
+    public function memberSn(): ?string
+    {
+        $sn = $this->sn;
+        if (! is_string($sn) || $sn === '') {
+            return null;
+        }
+        if ($this->sn_approval_id !== null || $this->sn_release_hash !== null) {
+            return ApprovalGrant::serialReleased($this, $sn) ? $sn : null;
+        }
+
+        return $this->inspectSerial($sn)[0];
+    }
+
+    /**
+     * Pemeriksaan SN dengan konteks produk pesanan. Jenis produk hanya memengaruhi aksara non-Latin,
+     * jadi kategori tidak dibaca untuk SN ASCII.
+     *
+     * @return array{0: ?string, 1: ?string}
+     */
+    public function inspectSerial(mixed $sn): array
+    {
+        $type = is_string($sn) && preg_match('/[^\x00-\x7F]|^ADMIN-/i', $sn)
+            ? DB::table('categories')->join('products', 'products.category_id', '=', 'categories.id')
+                ->where('products.id', $this->product_id)->value('categories.type') : null;
+
+        return SerialNumber::inspect($sn, $type);
+    }
+
+    /** Tanda pelepasan SN, terikat ke pesanan ini. Tidak dapat dibuat tanpa APP_KEY. */
+    public function serialMac(string $sn): string
+    {
+        return IntegrityKey::mac('sn.proposal', $this->id.'|'.$sn);
+    }
+
     public function memberData(): array
     {
         return [
-            ...$this->only(['trx_id', 'ref_id', 'sku', 'destination', 'zone', 'price', 'status', 'sn', 'message']),
+            ...$this->only(['trx_id', 'ref_id', 'sku', 'destination', 'zone', 'price', 'status']),
+            'sn' => $this->memberSn(),
+            'message' => $this->message,
             'created_at' => $this->created_at->toIso8601String(),
         ];
     }

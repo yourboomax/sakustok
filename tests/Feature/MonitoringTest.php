@@ -140,9 +140,9 @@ class MonitoringTest extends TestCase
         $this->assertDatabaseHas('fraud_alerts', ['rule' => 'refund', 'level' => 'critical', 'subject_id' => $order->id]);
         $this->assertSame(10500, $wallet->amount($this->member->id));
         $this->assertDatabaseMissing('balance_mutations', ['type' => 'refund']);
-        $this->actingAs($this->admin)->post('/admin/transaksi/'.$order->id, [
-            'action' => 'refund', 'reason' => 'Mutasi debit diperiksa', 'password' => 'password',
-        ])->assertSessionHas('notice');
+        $this->proposeTransactionAction($this->admin, $order->id, 'transaction.refund')->assertSessionHas('notice');
+        $this->assertSame(10500, $wallet->amount($this->member->id));
+        $this->approvePendingAs(User::factory()->create(['role' => 'admin']))->assertSessionHas('notice');
         $this->assertSame(0, app(FraudMonitor::class)->scan());
         $this->assertSame(20000, $wallet->amount($this->member->id));
     }

@@ -6,8 +6,12 @@ info:
     Gunakan kunci sandbox untuk pengujian. Tanpa query string. Semua nominal integer rupiah.
     ref_id unik per akun lintas mode. Kirim ulang data yang sama bila hasil belum jelas.
     Webhook produksi transaction.updated memakai POST dengan skema Webhook, tanpa pembungkus success/code.
-    Verifikasi X-SakuStok-Signature (HMAC-SHA256 heksadesimal atas body mentah) dan deduplikasi data.trx_id.
-    X-SakuStok-Event-Id tetap selama retry. Balas 2xx. Jeda ulang 1, 5, 15, 60, 360, 360, 360 menit.
+    V2 mengirim X-SakuStok-Version (v2), X-SakuStok-Event (transaction.updated), X-SakuStok-Event-Id,
+    X-SakuStok-Sequence (desimal naik per event) dan X-SakuStok-Signature-V2 (HMAC-SHA256 hex).
+    Input persis v2.EVENT_ID.transaction.updated.SEQUENCE.BODY_MENTAH. Tolak downgrade setelah migrasi.
+    V1 tetap mengirim X-SakuStok-Signature (HMAC-SHA256 heksadesimal atas body mentah).
+    X-SakuStok-Event-Id tetap selama retry. Satu trx_id dapat memiliki lebih dari satu event (misalnya SN menyusul):
+    deduplikasi dengan ID event, efek keuangan sekali per trx_id. Balas 2xx. Jeda ulang 1, 5, 15, 60, 360, 360, 360 menit.
 servers:
   - url: /api/v1
 security:

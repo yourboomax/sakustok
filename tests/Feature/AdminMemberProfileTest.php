@@ -157,9 +157,12 @@ class AdminMemberProfileTest extends TestCase
         $this->get('/admin/member?status=active')->assertOk()->assertSee($this->member->email)->assertDontSee($this->admin->email);
         $this->assertDatabaseMissing('balances', ['user_id' => $member->id]);
         $this->post(route('admin.members.update', $member), [
-            'action' => 'adjust', 'request_id' => (string) Str::uuid(), 'password' => 'admin-confirmation',
+            'action' => 'adjust', 'request_id' => (string) Str::uuid(), 'password' => 'admin-confirmation', 'otp' => $this->otp($this->admin),
             'amount' => 10000, 'reason' => 'Koreksi transfer',
         ])->assertSessionHasNoErrors();
+        // Saldo baru berubah setelah admin kedua menyetujui.
+        $this->assertDatabaseMissing('balances', ['user_id' => $member->id]);
+        $this->approvePendingAs(User::factory()->create(['role' => 'admin']))->assertSessionHasNoErrors();
         $this->assertDatabaseHas('balances', ['user_id' => $member->id, 'amount' => 10000]);
         $this->assertDatabaseHas('balance_mutations', ['user_id' => $member->id, 'balance_after' => 10000]);
     }

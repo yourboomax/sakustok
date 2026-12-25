@@ -43,14 +43,15 @@ abstract class RaceTestCase extends TestCase
 
     public function runDatabaseMigrations(): void
     {
-        // Seperti DatabaseMigrations, tetapi periksa ulang juga sebelum rollback.
+        // Seperti DatabaseMigrations, tetapi periksa ulang juga sebelum dikosongkan.
         $this->race->verify();
         $this->refreshTestDatabase();
         $this->race->verify();
         $this->beforeApplicationDestroyed(function () {
             RefreshDatabaseState::$migrated = false;
             $this->race->verify();
-            $this->artisan('migrate:rollback')->assertSuccessful();
+            // down() sengaja menolak bila ada bukti atau persetujuan. Basis data uji dikosongkan langsung.
+            $this->artisan('db:wipe', ['--force' => true])->assertSuccessful();
         });
     }
 

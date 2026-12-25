@@ -97,13 +97,41 @@ class DigiflazzDriver implements SupplierDriver
             if ($response->successful() && is_array($data)) {
                 return $data;
             }
-            // Penolakan seperti signature (41) atau IP (45) datang sebagai HTTP 400; hanya kode rc yang
-            // diteruskan supaya admin tahu penyebabnya tanpa menyimpan isi pesan pemasok.
+            // Penolakan seperti signature (41) atau IP (45) datang sebagai HTTP 400; isi pesan pemasok
+            // tidak disimpan, hanya kode rc supaya admin tahu penyebabnya.
             $rc = is_array($data) ? ($data['rc'] ?? null) : null;
+            if (! is_string($rc) || ! preg_match('/\A\d{2}\z/', $rc)) {
+                return ['error' => 'invalid_response'];
+            }
+            if ($path === 'transaction' && $response->status() === 400) {
+                return self::rejection($data, $rc);
+            }
 
-            return is_string($rc) && preg_match('/\A\d{2}\z/', $rc) ? ['rc' => $rc] : ['error' => 'invalid_response'];
+            return ['rc' => $rc];
         } catch (ConnectionException) {
             return ['error' => 'network'];
         }
+    }
+
+    /**
+     * Digiflazz mengirim penolakan transaksi sebagai HTTP 400 dengan data yang sama seperti
+     * HTTP 200. Pertahankan identitas supaya TransactionProcessor dapat mencocokkan ref_id,
+     * customer_no dan SKU, lalu memutuskan dari rc. HTTP 400 tidak pernah boleh menjadi
+     * bukti sukses atau tertunda, jadi hanya status Gagal yang diteruskan. Pesan, SN, harga,
+     * saldo dan kontak seller dibuang.
+     */
+    private static function rejection(array $data, string $rc): array
+    {
+        $kept = ['rc' => $rc];
+        foreach (['ref_id', 'customer_no', 'buyer_sku_code'] as $field) {
+            if (is_string($data[$field] ?? null)) {
+                $kept[$field] = $data[$field];
+            }
+        }
+        if (($data['status'] ?? null) === 'Gagal') {
+            $kept['status'] = 'Gagal';
+        }
+
+        return $kept;
     }
 }

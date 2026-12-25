@@ -7,7 +7,7 @@
         <a href="{{ route('admin.members.edit', $member) }}" class="inline-flex min-h-11 items-center rounded-xl bg-indigo-700 px-4 text-sm font-bold text-white hover:bg-indigo-800">Edit member</a>
     </x-admin.card>
     <div class="grid gap-5 xl:grid-cols-2">
-        @foreach (['adjust' => 'Koreksi saldo', ($member->isFrozen() ? 'unfreeze' : 'freeze') => ($member->isFrozen() ? 'Aktifkan member' : 'Bekukan member')] as $action => $title)
+        @foreach (['adjust' => 'Ajukan koreksi saldo', ($member->isFrozen() ? 'unfreeze' : 'freeze') => ($member->isFrozen() ? 'Aktifkan member' : 'Bekukan member')] as $action => $title)
             <x-admin.card :title="$title">
                 <form method="POST" action="{{ route('admin.members.update', $member) }}" class="space-y-4">
                     @csrf
@@ -15,6 +15,8 @@
                     @if ($action === 'adjust')
                         <input type="hidden" name="request_id" value="{{ Str::uuid() }}">
                         <x-admin.field name="amount" type="number" label="Rupiah (negatif untuk mengurangi)" min="-1000000000" max="1000000000" />
+                        <p class="text-sm text-slate-600">Saldo baru berubah setelah admin lain menyetujui di halaman Persetujuan.</p>
+                        <x-admin.field name="otp" label="Kode autentikator" inputmode="numeric" autocomplete="one-time-code" />
                     @else
                         <p class="text-sm text-slate-600">Pembekuan memblokir transaksi, deposit baru, dan akses API tanpa mengubah saldo.</p>
                     @endif

@@ -1,4 +1,4 @@
-# Webhook final reseller
+# Webhook transaksi reseller
 
 ## Mencoba lewat Integrasi API H2H
 
@@ -14,11 +14,20 @@ Di detail transaksi, bagian **Webhook member** menunjukkan ID event, nomor perco
 
 **Perlu kirim ulang** menyaring kegagalan HTTP terakhir pada riwayat yang masih tersedia. Bukti penerimaan, klaim aktif, jadwal kirim atau percobaan yang digantikan menutup kandidat. Periksa hasil ambigu di **Semua percobaan**. Konfirmasikan log penerima, terutama untuk data lama yang telah melewati masa retensi. Filter ini hanya membaca data dan tidak mengirim permintaan.
 
+Riwayat dikelompokkan per event. Kegagalan event kedua tetap terlihat walau event pertama sudah diterima. **Kirim ulang event ini** (kata sandi, alasan, tercatat di audit) mengirim ulang satu event dengan ID dan isi yang sama, juga setelah delapan percobaan habis. Event yang sudah diterima tidak dapat dikirim ulang, dan event lain tidak ikut terkirim.
+
 ## Penerima
 
-Satu transaksi final menghasilkan satu event `transaction.updated`. Header tambahan `X-SakuStok-Event-Id` berisi UUID yang sama untuk seluruh upaya event itu. Nomor baris pengiriman, nomor job dan token klaim bisa berbeda. Payload tetap `{"data": ...}` dengan field publik. Verifikasi `X-SakuStok-Signature` dengan HMAC-SHA256 atas byte body asli dan secret mode yang tepat sebelum memproses data.
+Status final menghasilkan satu event `transaction.updated`. Transaksi yang sama dapat menghasilkan event berikutnya bila datanya diperbarui sesudah final, misalnya SN yang sempat ditahan lalu diverifikasi. Setiap event punya UUID sendiri di header `X-SakuStok-Event-Id`, yang tetap sama untuk seluruh upaya event itu, termasuk kirim ulang oleh admin. Isi event dibekukan saat event dibuat. Nomor baris pengiriman, nomor job dan token klaim bisa berbeda. Payload tetap `{"data": ...}` dengan field publik. Verifikasi `X-SakuStok-Signature` dengan HMAC-SHA256 atas byte body asli dan secret mode yang tepat sebelum memproses data.
 
-Header tambahan tidak ikut ditandatangani. Gunakan ID event untuk korelasi dan deduplikasi bersama identitas transaksi yang sudah diverifikasi. Simpan batasan unik pada (akun, mode, jenis event, data.trx_id) dan efek bisnis dalam satu transaksi lokal. Ini juga menangani webhook lama tanpa ID. Setelah commit, balas 2xx termasuk untuk duplikat yang cocok. Tinjau konflik data untuk kunci yang sama. Jika perlu memanggil sistem lain, teruskan kunci idempotensi yang konsisten.
+**Deduplikasi wajib memakai `X-SakuStok-Event-Id`, bukan hanya `data.trx_id`.** Penerima yang membuang webhook kedua dengan `trx_id` sama akan kehilangan pembaruan SN. Aturan yang disarankan, dalam satu transaksi lokal:
+
+1. Simpan batasan unik pada (akun, mode, ID event). ID yang sudah tersimpan berarti duplikat: jangan proses lagi, balas 2xx.
+2. Event baru untuk `data.trx_id` yang sudah dikenal adalah pembaruan data. Efek keuangan (potong stok, kredit pelanggan, refund) tetap hanya sekali per `trx_id` dan status final.
+3. Isi SN bila sebelumnya kosong. Jangan mengganti SN yang sudah ada dengan nilai kosong: urutan kedatangan tidak dijamin, sehingga percobaan ulang event pertama dapat tiba sesudah event kedua.
+4. Bila ragu, panggil cek status dengan `ref_id` yang sama. Jawabannya selalu keadaan terbaru.
+
+Header ID event tidak ikut ditandatangani. Karena itu efek keuangan tidak boleh bergantung pada ID event saja (aturan 2). Webhook lama tanpa ID event dideduplikasi dengan `trx_id` dan status. Setelah commit, balas 2xx termasuk untuk duplikat yang cocok. Tinjau konflik data untuk kunci yang sama. Jika perlu memanggil sistem lain, teruskan kunci idempotensi yang konsisten.
 
 Timeout, respons yang hilang, atau proses yang berhenti setelah penerima commit dapat menyebabkan pengiriman ulang. Pengirim tidak menjamin exactly-once di jaringan.
 
@@ -27,7 +36,7 @@ Timeout, respons yang hilang, atau proses yang berhenti setelah penerima commit 
 - Hentikan dan pastikan semua worker lama yang memproses webhook sudah keluar. Periksa pengiriman yang sedang berlangsung, buat cadangan, lalu jalankan migrasi `2026_12_19_161111_claim_member_webhook_deliveries` bersama rilis. Hindari campuran versi karena worker lama mengabaikan klaim.
 - Empat kolom baru nullable. Riwayat lama tetap utuh. Job lama tetap membawa `deliveryId`. Baris lama yang masih terjadwal mendapat UUID saat diklaim. Hasil sukses lama diperiksa melalui `delivered_at` atau HTTP 2xx. Respons yang hilang sebelum migrasi tidak bisa direkonstruksi. Sebelum menjalankan antrean lama, periksa seluruh upaya per transaksi. Pastikan paling banyak satu baris yang masih terjadwal, urutan upaya konsisten, dan tidak ada hasil sukses yang bertentangan atau pengiriman yang masih berlangsung. Bila baris ganda, sudah sukses atau bukti tidak lengkap, tahan job dan cocokkan dengan penerima memakai identitas transaksi, akun dan mode. UUID baru tidak membuktikan event belum pernah diterima.
 - Jalankan kembali worker dengan kode baru hanya setelah rekonsiliasi selesai. Bila masih ada kasus ambigu, pastikan job terkait tetap ditahan sebelum melanjutkan antrean lain.
-- Sebelum rollback hentikan worker dan penerbit job. Gunakan kode baru untuk merekonsiliasi klaim dan retry terbuka, termasuk job tertunda, sedang direservasi, gagal dan baris tanpa job. Simpan bukti termasuk ID event. Tunda rollback bila masih ada klaim atau hasil ambigu. Jangan menjalankan ulang job usang dengan kode lama. Kolom tambahan bisa dibiarkan selama rollback kode. Migrasi turun menghapus bukti baru dan identitas deduplikasi. Kode lama kembali rentan pengiriman ganda.
+- Sebelum rollback hentikan worker dan penerbit job. Gunakan kode baru untuk merekonsiliasi klaim dan retry terbuka, termasuk job tertunda, sedang direservasi, gagal dan baris tanpa job. Simpan bukti termasuk ID event. Tunda rollback bila masih ada klaim atau hasil ambigu. Jangan menjalankan ulang job usang dengan kode lama. Kolom tambahan bisa dibiarkan selama rollback kode. Migrasi turun ditolak bila ada transaksi dengan lebih dari satu event atau snapshot isi event, karena datanya akan hilang. Kode lama kembali rentan pengiriman ganda.
 - Gunakan antrean asinkron dengan dukungan delay. Reservasi job yang diulang, termasuk replay operator atas job gagal, tetap melewati pemeriksaan klaim, waktu jatuh tempo dan hasil sukses. Tiga kesempatan eksekusi job antrean terpisah dari batas delapan upaya webhook. Backoff dalam menit tetap 1, 5, 15, 60, 360, 360, 360. Replay job sukses tidak memaksa POST baru.
 - Klaim mengunci singkat baris upaya transaksi, lalu commit sebelum DNS dan HTTP. Hanya pemilik token yang bisa menandai awal POST dan menyimpan hasil. Tidak ada pengambilalihan karena umur klaim. Job lain bisa selesai tanpa mengirim sementara pengirim pertama masih bekerja.
 - `delivered` merekam 2xx, `failed` merekam respons non-2xx, `unknown` mencakup putus koneksi yang tetap mengikuti backoff. `blocked` berarti IP tidak lolos pemeriksaan dan `cancelled` berarti kredensial atau URL tidak lagi sesuai. `superseded` menutup retry usang setelah sukses. Jangan menyimpan body respons, secret atau signature di log.

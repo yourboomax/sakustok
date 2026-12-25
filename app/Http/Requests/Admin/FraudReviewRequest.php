@@ -14,6 +14,10 @@ class FraudReviewRequest extends FormRequest
             'state' => ['required', 'string', Rule::in(array_keys(OperationsMonitor::STATES))],
             'note' => ['required', 'string', 'min:5', 'max:200'],
             'version' => ['required', 'string', 'size:64'],
+            // Wajib untuk penutupan alert finansial yang diajukan ke persetujuan dua admin.
+            'password' => ['nullable', 'string'],
+            'request_id' => ['nullable', 'uuid'],
+            'otp' => ['nullable', 'string', 'max:10'],
         ];
     }
 

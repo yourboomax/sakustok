@@ -30,6 +30,8 @@ use App\Services\AdminMemberService;
 use App\Services\AdminOperations;
 use App\Services\AdminReconciliationService;
 use App\Services\AdminTransactionService;
+use App\Services\AnnouncementService;
+use App\Services\ApprovalService;
 use App\Services\Deposits\DepositActivationService;
 use App\Services\Deposits\DepositMethods;
 use App\Services\LogRetention;
@@ -93,7 +95,9 @@ class AdminController
     {
         $this->operations->member($request->user(), $member, $request->safe()->except('password'));
 
-        return back()->with('notice', 'Perubahan member sudah tercatat.');
+        return back()->with('notice', $request->validated('action') === 'adjust'
+            ? 'Koreksi saldo diajukan. Saldo berubah setelah admin lain menyetujui di halaman Persetujuan.'
+            : 'Perubahan member sudah tercatat.');
     }
 
     public function transactions(MemberIndexRequest $request): View
@@ -106,23 +110,9 @@ class AdminController
         return view('admin.announcements', $this->panel->announcements());
     }
 
-    public function saveAnnouncement(AnnouncementRequest $request, ?\App\Models\Announcement $announcement = null): RedirectResponse
+    public function saveAnnouncement(AnnouncementRequest $request, AnnouncementService $service, ?\App\Models\Announcement $announcement = null): RedirectResponse
     {
-        $data = $request->validated();
-        $published = $request->boolean('is_published');
-        $announcement ??= new \App\Models\Announcement;
-        $values = [
-            'title' => $data['title'], 'body' => $data['body'], 'level' => $data['level'],
-            'is_published' => $published, 'active_until' => $data['active_until'] ?? null,
-        ];
-        // Terbit pertama kali diisi waktunya sekali; menonaktifkan menyembunyikannya kembali.
-        if ($published && $announcement->published_at === null) {
-            $values['published_at'] = now();
-        }
-        if (! $published) {
-            $values['published_at'] = null;
-        }
-        $announcement->fill($values + ['author_id' => $request->user()->id])->save();
+        $announcement = $service->save($request->user(), $announcement?->id, $request->validated(), $request->boolean('is_published'));
 
         return back()->with('notice', $announcement->wasRecentlyCreated ? 'Pengumuman dibuat.' : 'Pengumuman diperbarui.');
     }
@@ -162,7 +152,7 @@ class AdminController
 
     public function updateTransaction(ReviewRequest $request, Transaction $transaction, AdminTransactionService $service): RedirectResponse
     {
-        $service->handle($request->user(), $transaction, $request->validated('action'), $request->validated('reason'));
+        $service->handle($request->user(), $transaction, $request->validated('action'), $request->validated('reason'), $request->validated('request_id'));
 
         return back()->with('notice', 'Tindakan transaksi tercatat.');
     }
@@ -182,9 +172,15 @@ class AdminController
 
     public function updateDeposit(ReviewRequest $request, Deposit $deposit, AdminTransactionService $service): RedirectResponse
     {
-        $service->reviewDeposit($request->user(), $deposit, $request->validated('action'), $request->validated('reason'));
+        $data = $request->validated();
+        if ($data['action'] === 'resolve') {
+            app(ApprovalService::class)->propose($request->user(), 'deposit.resolve', $deposit->id, [], $data['reason'], $data['request_id'], $data['otp']);
 
-        return back()->with('notice', 'Tinjauan deposit disimpan tanpa perubahan saldo.');
+            return back()->with('notice', 'Penutupan tinjauan deposit diajukan. Menunggu persetujuan admin lain.');
+        }
+        $service->flagDeposit($request->user(), $deposit, $data['reason'], $data['request_id']);
+
+        return back()->with('notice', 'Deposit ditandai untuk ditinjau tanpa perubahan saldo.');
     }
 
     public function depositActivation(DepositActivationService $service): View

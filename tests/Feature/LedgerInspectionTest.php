@@ -31,9 +31,8 @@ class LedgerInspectionTest extends TestCase
         $order = app(TransactionService::class)->create($user, [
             'sku' => 'FF70', 'destination' => '00998877', 'ref_id' => 'PRIVATE-ORDER',
         ]);
-        $order->update(['status' => 'failed', 'finalized_at' => now()]);
-        $wallet->refund($order);
-        $wallet->adjust(User::factory()->create(['role' => 'admin']), $user, -100, 'PRIVATE-ADJUSTMENT');
+        $this->assertTrue($this->failAndRefund($order));
+        $this->approvedAdjust(User::factory()->create(['role' => 'admin']), $user, -100, 'PRIVATE-ADJUSTMENT');
         Queue::fake();
     }
 
@@ -77,6 +76,9 @@ class LedgerInspectionTest extends TestCase
     {
         $entry = fn ($type) => DB::table('balance_mutations')->where('type', $type);
         $audit = DB::table('audit_logs')->where('action', 'balance.adjusted');
+        // Simulasi kerusakan historis pada fixture terisolasi sebelum jurnal disegel.
+        $guards = require database_path('migrations/2026_12_27_000002_seal_financial_journals.php');
+        $guards->down();
         match ($case) {
             'running' => $entry('purchase')->update(['balance_after' => 1]),
             'cache' => DB::table('balances')->update(['amount' => 0]),
@@ -92,6 +94,7 @@ class LedgerInspectionTest extends TestCase
             'missing-audit' => $audit->delete(),
             'missing-entry' => $entry('adjustment')->delete(),
         };
+        $guards->up();
         $before = DB::table('balance_mutations')->orderBy('id')->get()->toJson();
         $this->assertSame(1, Artisan::call('h2h:check-ledger'));
         $output = Artisan::output();

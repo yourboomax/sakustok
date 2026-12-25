@@ -3,6 +3,11 @@
     <p class="mt-2 text-sm leading-6 text-slate-600">Gunakan kata sandi yang berbeda dari akun Anda di layanan lain.</p>
     <form method="post" action="{{ route('password.update') }}" class="mt-5 flex flex-1 flex-col gap-4">
         @csrf
+        @if (auth()->user()->role === 'admin')
+            <label>Kode autentikator <input name="otp" inputmode="numeric" autocomplete="one-time-code" required></label>
+            <x-input-error :messages="$errors->get('otp')" />
+        @endif
+
         @method('put')
         @foreach (['current_password' => 'Kata sandi saat ini', 'password' => 'Kata sandi baru', 'password_confirmation' => 'Ulangi kata sandi baru'] as $field => $label)
             <div>

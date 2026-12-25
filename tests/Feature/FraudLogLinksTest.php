@@ -213,7 +213,7 @@ class FraudLogLinksTest extends TestCase
         $order = app(TransactionService::class)->create($user, ['sku' => 'FF70', 'ref_id' => 'REF', 'destination' => '123456']);
         Transaction::whereKey($order)->update(['status' => 'failed', 'finalized_at' => now()]);
         Balance::where($account)->increment('amount', 1);
-        DB::table('balance_mutations')->update(['note' => 'sensitive-ledger']);
+        $this->journalFixture('update', fn () => DB::table('balance_mutations')->update(['note' => 'sensitive-ledger']));
         $this->assertSame(3, app(FraudMonitor::class)->scan());
         DB::enableQueryLog();
         $deposits = $this->follow('deposit', 'deposits', $account + ['id' => $deposit->id]);

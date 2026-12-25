@@ -20,6 +20,7 @@ class AdminMemberService
 
         try {
             return DB::transaction(function () use ($actor, $input) {
+                AdminAudit::authorize($actor);
                 $member = new User;
                 $member->forceFill([
                     'role' => 'member',
@@ -53,6 +54,7 @@ class AdminMemberService
 
         try {
             DB::transaction(function () use ($actor, $member, $input) {
+                AdminAudit::authorize($actor);
                 $member = User::where('role', 'member')->lockForUpdate()->findOrFail($member->id);
                 $before = $member->only(self::FIELDS);
                 $member->name = $input['name'];

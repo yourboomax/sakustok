@@ -12,11 +12,16 @@ class AdminOperations
     {
         abort_unless($actor->isAdmin() && $member->role === 'member', 403);
         if ($input['action'] === 'adjust') {
-            app(WalletService::class)->adjust($actor, $member, (int) $input['amount'], $input['reason'], $input['request_id']);
+            // Koreksi saldo hanya diajukan di sini. Saldo berubah saat admin lain menyetujui.
+            app(ApprovalService::class)->propose($actor, 'balance.adjust', $member->id, ['amount' => (int) $input['amount']],
+                $input['reason'], $input['request_id'], $input['otp'] ?? null);
 
             return;
         }
         DB::transaction(function () use ($actor, $member, $input) {
+            // Status admin di sesi bisa tertinggal. Kunci akun pelaksana sebelum akun member.
+            $actor = ActiveAccount::lock($actor->id);
+            abort_unless($actor->isAdmin(), 403);
             $member = User::where('role', 'member')->lockForUpdate()->findOrFail($member->id);
             $before = $member->only('status');
             $member->status = $input['action'] === 'freeze' ? 'frozen' : 'active';
@@ -52,6 +57,7 @@ class AdminOperations
             ?? throw new H2hException('23', 'Margin awal tidak valid.');
 
         DB::transaction(function () use ($actor, $values) {
+            AdminAudit::authorize($actor);
             $before = $this->settings();
             foreach (array_keys($before) as $key) {
                 // Nama situs dan pesan pemeliharaan kosong berarti hapus (kembali ke bawaan / nonaktif).
@@ -68,6 +74,7 @@ class AdminOperations
     public function company(User $actor, array $input): void
     {
         DB::transaction(function () use ($actor, $input) {
+            AdminAudit::authorize($actor);
             $keys = ['address', 'hotline', 'support_email'];
             $before = DB::table('settings')->whereIn('key', $keys)->pluck('value', 'key')->all();
             $after = [];
@@ -86,6 +93,7 @@ class AdminOperations
     public function moderate(User $actor, string $action, int $id): void
     {
         DB::transaction(function () use ($actor, $action, $id) {
+            AdminAudit::authorize($actor);
             [$table, $values] = match ($action) {
                 'handled' => ['contact_messages', ['handled_at' => now()]],
                 'publish', 'hide' => ['testimonials', ['published' => $action === 'publish']],
@@ -114,6 +122,7 @@ class AdminOperations
             throw new H2hException('99', 'Saldo tidak dapat diverifikasi. Nilai terakhir tidak berubah.', 503);
         }
         DB::transaction(function () use ($actor, $balance, $mode) {
+            AdminAudit::authorize($actor);
             $snapshot = ['amount' => $balance, 'as_of' => now('Asia/Jakarta')->format('d/m/Y H:i'), 'environment' => $mode];
             DB::table('settings')->updateOrInsert(['key' => 'supplier_balance'], ['value' => json_encode($snapshot, JSON_THROW_ON_ERROR)]);
             AdminAudit::record($actor, 'supplier.balance', 'supplier', 0, [], $snapshot);

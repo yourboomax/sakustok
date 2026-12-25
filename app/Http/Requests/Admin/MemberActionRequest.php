@@ -20,6 +20,7 @@ class MemberActionRequest extends FormRequest
             'amount' => ['required_if:action,adjust', 'nullable', 'integer', 'not_in:0', 'min:-1000000000', 'max:1000000000'],
             'request_id' => ['required_if:action,adjust', 'nullable', 'uuid'],
             'password' => ['required', 'current_password'],
+            'otp' => ['required_if:action,adjust', 'nullable', 'string', 'max:10'],
         ];
     }
 }

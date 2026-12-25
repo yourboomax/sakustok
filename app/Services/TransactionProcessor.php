@@ -6,21 +6,18 @@ use App\Jobs\ProcessTransaction;
 use App\Models\SupplierProduct;
 use App\Models\Transaction;
 use App\Models\TransactionAttempt;
+use App\Services\Suppliers\AttemptEvidence;
 use App\Services\Suppliers\DigiflazzDriver;
 use App\Services\Suppliers\DigiflazzSendLock;
 use App\Services\Suppliers\MockDriver;
+use App\Services\Suppliers\SerialNumber;
 use App\Services\Suppliers\SupplierDriver;
+use App\Services\Suppliers\SupplierEvidence;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 class TransactionProcessor
 {
-    // 01/70 (timeout), 49 (duplikat) dan 50 (tidak ditemukan) bukan bukti aman untuk mengirim ulang ke seller lain.
-    private const FAILED = ['02', '51', '52', '53', '54', '55', '57', '58', '59', '71', '72', '73', '74', '84'];
-
-    // Digiflazz: transaksi tidak terbentuk. Penolakan cek tidak menjelaskan hasil POST sebelumnya.
-    private const REJECTED = ['43', '62', '66', '68', '69'];
-
     public function __construct(private WalletService $wallet, private SupplierDriver $driver, private WebhookService $webhooks) {}
 
     public function process(int $id, ?int $checkAttemptId = null): void
@@ -36,7 +33,7 @@ class TransactionProcessor
 
                 return null;
             }
-            if (! $this->debitMatches($order)) {
+            if (! AttemptEvidence::debitMatches($order)) {
                 $order->update(['needs_review' => true]);
 
                 return null;
@@ -54,42 +51,102 @@ class TransactionProcessor
         }
 
         // Callback dapat menyimpan bukti selama HTTP, tetapi hanya pemegang izin boleh menyelesaikan pesanan.
+        // $send hanya terisi bila proses ini memenangkan izin I/O: 'first' (klaim reserved -> started)
+        // atau 'check' (cek ulang referensi yang sudah diakui pemasok).
         $raw = null;
-        $expiredBeforeSend = false;
+        $send = null;
         $lock = null;
         try {
             $order = Transaction::findOrFail($id);
             if ($order->send_token === $token && $order->status === 'pending' && $attempt->refresh()->result === 'pending'
-                && $this->sameBuyer($order) && $this->debitMatches($order) && ! $this->hasConflict($order)) {
+                && $this->sameBuyer($order) && AttemptEvidence::debitMatches($order) && ! AttemptEvidence::hasConflict($order)) {
                 $driver = $order->mode === 'sandbox' ? app(MockDriver::class) : $this->driver;
                 // Worker bisa terhenti sesudah komit pemilihan. Periksa lagi tepat sebelum I/O.
-                $expiredBeforeSend = $checkAttemptId
-                    ? $order->created_at->lte(now()->subDays(89))
-                    : $order->created_at->lt(now()->subMinutes(15));
-                if (! $expiredBeforeSend && $driver instanceof DigiflazzDriver) {
+                // Keputusan akhir tetap di canSend(), di bawah kunci sesi, sesudah menunggu kunci.
+                if ($this->withinWindow($order, $checkAttemptId) && $driver instanceof DigiflazzDriver) {
                     $lock = new DigiflazzSendLock;
                     $raw = $driver->sendGuarded($attempt->request, $id, $lock,
-                        fn () => $this->canSend($order, $attempt, $token, $checkAttemptId));
-                } elseif (! $expiredBeforeSend) {
+                        function () use ($order, $attempt, $token, $checkAttemptId, &$send) {
+                            $send = $this->canSend($order, $attempt, $token, $checkAttemptId);
+
+                            return $send !== null;
+                        });
+                } elseif ($this->withinWindow($order, $checkAttemptId) && ($send = $this->claimSend($order, $attempt)) !== null) {
                     $raw = $driver->transact($attempt->request);
                 }
             }
         } finally {
-            $this->receive($attempt, $raw, $token, $expiredBeforeSend, $lock);
+            $this->receive($attempt, $raw, $token, $send, $lock);
         }
     }
 
+    // Jendela kirim baru 15 menit. Cek ulang referensi yang diakui pemasok berlaku sampai 89 hari.
+    private function withinWindow(Transaction $order, ?int $checkAttemptId): bool
+    {
+        return $checkAttemptId ? $order->created_at->gt(now()->subDays(89))
+            : $order->created_at->gte(now()->subMinutes(15));
+    }
+
+    /**
+     * ID upaya gagal terakhir bila pesanan menunggu failover, selain itu null.
+     * Hanya petunjuk untuk ProcessTransaction. process() tetap memeriksa ulang di bawah kunci baris.
+     */
+    public function failoverReady(int $id): ?int
+    {
+        $order = Transaction::query()->useWritePdo()->whereKey($id)->first(['id', 'status', 'send_token']);
+        if (! $order || $order->status !== 'pending' || $order->send_token !== null) {
+            return null;
+        }
+        $attempt = TransactionAttempt::query()->useWritePdo()->where('transaction_id', $id)
+            ->latest('id')->first(['id', 'result']);
+
+        return $attempt?->result === 'failed' ? $attempt->id : null;
+    }
+
     // Dipanggil di bawah kunci sesi yang juga wajib diambil callback sebelum menulis.
-    private function canSend(Transaction $order, TransactionAttempt $attempt, string $token, ?int $checkAttemptId): bool
+    // Batas waktu dievaluasi ulang di sini, sesudah kunci diperoleh, bukan saat pemilihan.
+    private function canSend(Transaction $order, TransactionAttempt $attempt, string $token, ?int $checkAttemptId): ?string
     {
         $order->refresh();
         $attempt->refresh();
 
         return $order->send_token === $token && $order->status === 'pending'
-            && $attempt->result === 'pending' && $this->sameBuyer($order) && $this->debitMatches($order)
-            && ! $this->hasConflict($order)
-            && ($checkAttemptId ? $order->created_at->gt(now()->subDays(89))
-                : $order->created_at->gte(now()->subMinutes(15)));
+            && $attempt->result === 'pending' && $this->sameBuyer($order) && AttemptEvidence::debitMatches($order)
+            && ! AttemptEvidence::hasConflict($order) && $this->withinWindow($order, $checkAttemptId)
+            // Klaim terakhir, tepat sebelum I/O. Sesudah titik ini upaya dianggap mungkin terkirim.
+            ? $this->claimSend($order, $attempt) : null;
+    }
+
+    /**
+     * Izin I/O untuk satu upaya. Mengembalikan 'first', 'check' atau null (dilarang).
+     *
+     * first: klaim atomik reserved -> started pada baris upaya, dikomit sebelum HTTP dimulai.
+     * Pemulihan memakai klaim lawan reserved -> unsent pada baris yang sama, sehingga tepat satu
+     * pihak menang: upaya terkirim, atau upaya terbukti tidak pernah dikirim.
+     *
+     * check: upaya yang sudah mungkin terkirim (started, atau data lama tanpa status) hanya boleh
+     * dikirim ulang dengan referensi sama bila pemasok sudah mengakui referensi itu (rc 03).
+     * Timeout atau respons hilang bukan bukti permintaan belum sampai, jadi tidak dikirim ulang.
+     */
+    private function claimSend(Transaction $order, TransactionAttempt $attempt): ?string
+    {
+        if ($attempt->send_state === AttemptEvidence::UNSENT) {
+            return null;
+        }
+        if ($attempt->send_state !== AttemptEvidence::RESERVED) {
+            return AttemptEvidence::verified($order, $attempt, 'acknowledged') ? 'check' : null;
+        }
+        if (! AttemptEvidence::pristineReservation($order, $attempt)) {
+            $order->update(['needs_review' => true]);
+
+            return null;
+        }
+        $claimed = TransactionAttempt::query()->toBase()->where('id', $attempt->id)
+            ->where('send_state', AttemptEvidence::RESERVED)->update(['send_state' => AttemptEvidence::STARTED]) === 1;
+        $attempt->send_state = $claimed ? AttemptEvidence::STARTED : $attempt->send_state;
+        $attempt->syncOriginalAttribute('send_state');
+
+        return $claimed ? 'first' : null;
     }
 
     private function buyerHash(): string
@@ -120,8 +177,8 @@ class TransactionProcessor
         }
         $attempts = $order->attempts()->oldest('id')->get();
         $pending = $attempts->last()?->result === 'pending' ? $attempts->pop() : null;
-        if ($this->hasConflict($order) || ! $this->allFailed($order, $attempts)
-            || ($pending && (! $this->validRequest($order, $pending) || $pending->request['max_price'] !== $order->cost))) {
+        if (AttemptEvidence::hasConflict($order) || ! AttemptEvidence::allFailed($order, $attempts)
+            || ($pending && (! AttemptEvidence::validRequest($order, $pending) || $pending->request['max_price'] !== $order->cost))) {
             $order->update(['needs_review' => true]);
 
             return null;
@@ -130,8 +187,15 @@ class TransactionProcessor
             if ($pending->updated_at->gt(now()->subMinute())) {
                 return null;
             }
+            // Kirim ulang otomatis hanya untuk upaya yang terbukti belum pernah dikirim, atau cek
+            // ulang referensi yang sudah diakui pemasok. Hasil ambigu lain menunggu callback.
+            if (($pending->send_state === AttemptEvidence::RESERVED && $pending->raw_response === null)
+                || ($pending->send_state !== AttemptEvidence::UNSENT && AttemptEvidence::verified($order, $pending, 'acknowledged'))) {
+                return $pending;
+            }
+            $order->update(['needs_review' => true]);
 
-            return $pending;
+            return null;
         }
         $seller = SupplierProduct::available()->where('product_id', $order->product_id)
             ->where('supplier', $order->mode === 'sandbox' ? '=' : '!=', 'sandbox')
@@ -147,110 +211,136 @@ class TransactionProcessor
         $ref = 'S'.Str::ulid();
 
         return $order->attempts()->create([
-            'supplier_product_id' => $seller->id, 'supplier_ref_id' => $ref, 'result' => 'pending',
+            'supplier_product_id' => $seller->id, 'supplier_ref_id' => $ref, 'result' => 'pending', 'send_state' => AttemptEvidence::RESERVED,
             'request' => ['ref_id' => $ref, 'customer_no' => $order->destination.$order->zone,
                 'buyer_sku_code' => $seller->buyer_sku_code, 'max_price' => $seller->cost],
         ]);
     }
 
-    public function callback(array $data): void
+    /**
+     * Callback bertanda tangan. $body adalah byte badan permintaan yang sudah diverifikasi HMAC,
+     * disimpan apa adanya sebagai bukti. $data berasal dari badan yang sama, tanpa middleware.
+     */
+    public function callback(array $data, ?string $body = null): void
     {
         $attempt = TransactionAttempt::where('supplier_ref_id', $data['ref_id'])->first();
-        if ($attempt && Transaction::whereKey($attempt->transaction_id)->where('mode', 'production')
-            ->where('environment', TradingMode::guard())->exists()) {
-            $this->receive($attempt, $data);
+        $order = $attempt ? Transaction::query()->whereKey($attempt->transaction_id)->first(['id', 'mode', 'environment']) : null;
+        if (! $order || $order->mode !== 'production') {
+            return;
         }
+        if ($order->environment !== TradingMode::guard()) {
+            // Jangan balas sukses untuk callback yang belum diproses. Pemasok akan mengirim ulang.
+            throw new H2hException('99', 'Mode transaksi berbeda. Callback belum diproses.', 503);
+        }
+        $this->receive($attempt, $data, evidence: ['source' => 'callback', 'body' => $body, 'signature' => 'hmac-sha1:verified']);
     }
 
-    private function validRequest(Transaction $order, TransactionAttempt $attempt): bool
-    {
-        $request = $attempt->request;
-
-        return ($request['ref_id'] ?? null) === $attempt->supplier_ref_id
-            && ($request['customer_no'] ?? null) === $order->destination.$order->zone
-            && is_string($request['buyer_sku_code'] ?? null) && $request['buyer_sku_code'] !== ''
-            && is_int($request['max_price'] ?? null) && $request['max_price'] > 0 && $request['max_price'] <= $order->max_cost;
-    }
-
-    private function matches(Transaction $order, TransactionAttempt $attempt, array $raw): bool
-    {
-        return $this->validRequest($order, $attempt)
-            && ($raw['ref_id'] ?? null) === $attempt->supplier_ref_id
-            && ($raw['customer_no'] ?? null) === $attempt->request['customer_no']
-            && ($raw['buyer_sku_code'] ?? null) === $attempt->request['buyer_sku_code'];
-    }
-
-    private function result(Transaction $order, TransactionAttempt $attempt, array $raw, bool $initialRejection = false): string
-    {
-        return match (true) {
-            ! $this->matches($order, $attempt, $raw) => 'pending',
-            ($raw['status'] ?? null) === 'Sukses' && ($raw['rc'] ?? null) === '00' => 'success',
-            ($raw['status'] ?? null) === 'Gagal' && in_array($raw['rc'] ?? null, self::FAILED, true) => 'failed',
-            $initialRejection && ($raw['status'] ?? null) === 'Gagal' && in_array($raw['rc'] ?? null, self::REJECTED, true) => 'failed',
-            default => 'pending',
-        };
-    }
-
-    private function acknowledged(Transaction $order, TransactionAttempt $attempt, array $raw): bool
-    {
-        return ($raw['status'] ?? null) === 'Pending' && ($raw['rc'] ?? null) === '03'
-            && $this->matches($order, $attempt, $raw);
-    }
-
+    /**
+     * @param  ?string  $send  'first' atau 'check' bila respons ini milik pengirim yang memenangkan izin I/O.
+     * @param  array{source?: string, body?: ?string, signature?: ?string}  $evidence
+     */
     private function receive(
         TransactionAttempt $attempt,
         ?array $raw,
         ?string $token = null,
-        bool $expiredBeforeSend = false,
+        ?string $send = null,
         ?DigiflazzSendLock $lock = null,
+        array $evidence = [],
     ): void {
-        $apply = function () use ($attempt, $raw, $token, $expiredBeforeSend, $lock) {
+        $stale = false;
+        $apply = function () use ($attempt, $raw, $token, $send, $lock, $evidence, &$stale) {
             $order = Transaction::lockForUpdate()->findOrFail($attempt->transaction_id);
             $attempt->refresh();
             if ($token !== null) {
                 if ($token !== $order->send_token) {
+                    // Izin sudah dicabut jalur pemulihan. Pengirim tidak boleh menyelesaikan pesanan,
+                    // tetapi respons pemasok tetap bukti dan disimpan lewat jalur callback di bawah.
+                    $stale = true;
+
                     return;
                 }
-                if ($expiredBeforeSend && $attempt->result === 'pending') {
+                if ($raw === null && $attempt->result === 'pending' && $attempt->send_state === AttemptEvidence::RESERVED) {
+                    // Klaim kirim tidak pernah dimenangkan, jadi belum ada I/O: batas waktu terlewati
+                    // saat menunggu kunci, kunci sesi gagal, atau pemeriksaan sebelum kirim menolak.
+                    // Lepas izin. Bila jendela 15 menit sudah lewat (jam dibaca ulang di sini),
+                    // pemulihan memindahkan reserved -> unsent secara atomik lalu mengembalikan dana.
+                    // Bila belum, upaya tetap reserved dan dicoba ulang poller dengan referensi sama.
                     $order->update(['send_token' => null]);
-                    // Hanya reservasi baru milik pengirim ini yang pasti belum pernah dikirim.
-                    $unsent = $attempt->wasRecentlyCreated && $attempt->raw_response === null;
-                    if ($unsent) {
-                        $attempt->update(['result' => 'unsent']);
-                    }
-                    $this->recoverExpiredLocked($order, $unsent ? $attempt->id : null);
+                    $this->recoverLocked($order);
+
+                    return;
+                }
+            }
+
+            $source = $evidence['source'] ?? ($token === null ? 'callback' : ($send === 'check' ? 'check' : 'send'));
+            $record = fn (string $class) => is_array($raw) && ! isset($raw['error'])
+                ? SupplierEvidence::record($order, $attempt, $source, $evidence['body'] ?? $raw, $class, $evidence['signature'] ?? null)
+                : null;
+            if ($token === null && in_array($source, ['callback', 'stale_first', 'stale_check'], true)) {
+                // Callback tidak boleh memfinalkan pesanan dari akun pemasok lain atau pesanan sangat lama.
+                $blocked = ! $this->sameBuyer($order) ? 'buyer_mismatch'
+                    : ($order->created_at->lte(now()->subDays(89)) ? 'expired' : null);
+                if ($blocked) {
+                    $record($blocked);
+                    $order->update(['needs_review' => true]);
+                    DB::table('audit_logs')->insert([
+                        'action' => 'transaction.callback_held', 'subject_type' => 'transaction', 'subject_id' => $order->id,
+                        'after' => json_encode(['attempt' => $attempt->id, 'reason' => $blocked], JSON_THROW_ON_ERROR), 'created_at' => now(),
+                    ]);
 
                     return;
                 }
             }
 
             if ($raw !== null) {
-                $initialRejection = $token !== null && $attempt->wasRecentlyCreated && $attempt->raw_response === null
-                    && in_array($raw['rc'] ?? null, self::REJECTED, true);
-                $status = $this->result($order, $attempt, $raw, $initialRejection);
-                $ack = $this->acknowledged($order, $attempt, $raw);
+                // Penolakan awal hanya untuk respons POST yang benar-benar memenangkan klaim kirim pertama.
+                $initialRejection = $send === 'first' && $attempt->raw_response === null
+                    && in_array($raw['rc'] ?? null, AttemptEvidence::REJECTED, true);
+                $status = AttemptEvidence::result($order, $attempt, $raw, $initialRejection);
+                $ack = AttemptEvidence::acknowledged($order, $attempt, $raw);
+                $class = $ack ? 'acknowledged' : $status;
                 if ($attempt->result !== 'pending' || $order->status !== 'pending') {
                     // Respons nonfinal yang tertinggal tidak membatalkan bukti final.
                     $timeout = ($token !== null && $raw === ['error' => 'network'])
                         || (($raw['status'] ?? null) === 'Gagal' && in_array($raw['rc'] ?? null, ['01', '70'], true)
-                            && $this->matches($order, $attempt, $raw));
+                            && AttemptEvidence::matches($order, $attempt, $raw));
                     // Penolakan sinkron cek ulang hanya menjelaskan POST cek, bukan transaksi asal.
-                    $rejectedCheck = $token !== null && ! $attempt->wasRecentlyCreated
-                        && ($raw['status'] ?? null) === 'Gagal' && in_array($raw['rc'] ?? null, self::REJECTED, true)
-                        && $this->matches($order, $attempt, $raw);
-                    if ($attempt->result !== $status && ! $ack && ! $timeout && ! $rejectedCheck) {
-                        $order->update(['needs_review' => true]);
+                    $rejectedCheck = $send === 'check'
+                        && ($raw['status'] ?? null) === 'Gagal' && in_array($raw['rc'] ?? null, AttemptEvidence::REJECTED, true)
+                        && AttemptEvidence::matches($order, $attempt, $raw);
+                    $serialConflict = false;
+                    if ($attempt->result === 'success' && $status === 'success') {
+                        foreach (SupplierEvidence::rows($order->id) ?? [] as $prior) {
+                            if ((int) $prior->transaction_attempt_id === $attempt->id && $prior->classification === 'success'
+                                && isset($prior->data['sn'], $raw['sn']) && $prior->data['sn'] !== $raw['sn']) {
+                                $serialConflict = true;
+                                break;
+                            }
+                        }
+                        $this->holdExcessPrice($order, $attempt, $raw);
+                    }
+                    if ($serialConflict || ($attempt->result !== $status && ! $ack && ! $timeout && ! $rejectedCheck)) {
+                        $class = 'conflict';
+                        $order->update(['needs_review' => true, 'conflict_at' => $order->conflict_at ?? now()]);
                         DB::table('audit_logs')->insert([
                             'action' => 'transaction.conflict', 'subject_type' => 'transaction', 'subject_id' => $order->id,
                             'after' => json_encode(['attempt' => $attempt->id, 'rejected' => $status]), 'created_at' => now(),
                         ]);
                     }
+                    $record($class);
+                    if ($attempt->trust === SupplierEvidence::TRANSCRIPTION && $status === $attempt->result) {
+                        // Konfirmasi susulan disimpan di jurnal. Keputusan dua operator tetap berstatus transkripsi.
+                        $order->update(['needs_review' => true]);
+                    }
                     if ($token === null) {
                         return;
                     }
-                } elseif ($status === 'pending' && ! $ack && $this->acknowledged($order, $attempt, $attempt->raw_response ?? [])) {
+                } elseif ($status === 'pending' && ! $ack && AttemptEvidence::acknowledged($order, $attempt, $attempt->raw_response ?? [])) {
+                    // Bukti pengakuan 03 tetap di raw_response. Respons ambigu ini masuk riwayat saja.
+                    $record($class);
                     $order->update(['needs_review' => true]);
                 } else {
+                    $record($class);
                     $timestamps = $attempt->timestamps;
                     try {
                         // Eloquent membuang pecahan detik. Jangan mundurkan batas kirim yang dibulatkan ke atas.
@@ -258,7 +348,7 @@ class TransactionProcessor
                             $attempt->timestamps = false;
                         }
                         $attempt->update([
-                            'raw_response' => $raw, 'result' => $status,
+                            'raw_response' => $raw, 'result' => $status, 'trust' => is_array($raw) && ! isset($raw['error']) ? SupplierEvidence::VERIFIED : null,
                             'initial_rejection' => $initialRejection && $status === 'failed',
                         ]);
                     } finally {
@@ -289,25 +379,31 @@ class TransactionProcessor
         } else {
             DB::transaction($apply, 3);
         }
+        // Respons pengirim yang izinnya sudah dicabut tetap dicatat sebagai bukti, dengan urutan kunci
+        // callback (kunci sesi lalu baris). Konteks kirim diteruskan agar penolakan cek ulang (rc 43)
+        // tidak dibaca sebagai konflik. Galat jaringan atau respons rusak bukan bukti.
+        if ($stale && is_array($raw) && ! isset($raw['error'])) {
+            $this->receive($attempt, $raw, send: $send, evidence: ['source' => 'stale_'.($send ?? 'send')]);
+        }
     }
 
-    private function settleLocked(Transaction $order, TransactionAttempt $attempt): void
+    private function settleLocked(Transaction $order, TransactionAttempt $attempt, bool $operator = false): void
     {
         $status = $attempt->result;
         $raw = $attempt->raw_response;
-        if (! $this->debitMatches($order)) {
+        if (! AttemptEvidence::debitMatches($order)) {
             $order->update(['needs_review' => true]);
 
             return;
         }
-        if ($status === 'pending' || $this->hasConflict($order)) {
+        if ($status === 'pending' || AttemptEvidence::hasConflict($order)) {
             return;
         }
         if ($status === 'failed') {
             if ($this->recoverLocked($order)) {
                 return;
             }
-            if (! $this->allFailed($order, $order->attempts()->get())) {
+            if (! AttemptEvidence::allFailed($order, $order->attempts()->get())) {
                 $order->update(['needs_review' => true]);
 
                 return;
@@ -318,39 +414,287 @@ class TransactionProcessor
                 ProcessTransaction::dispatch($order->id)->onQueue('transactions')->afterCommit();
             }
         } elseif ($status === 'success') {
-            $sn = $raw['sn'] ?? null;
-            $safe = is_string($sn) && preg_match('~\A[a-zA-Z0-9_/-]{1,128}\z~', $sn)
-                && ! preg_match('~digiflazz|whatsapp|telegram|seller|^0?8\d{8,12}$~i', $sn);
-            if (is_int($raw['price'] ?? null) && $raw['price'] > 0) {
-                $order->cost = $raw['price'];
+            $others = $order->attempts()->where('id', '!=', $attempt->id)->get();
+            if (! AttemptEvidence::verified($order, $attempt, 'success') || ! AttemptEvidence::allFailed($order, $others)) {
+                $order->update(['needs_review' => true]);
+
+                return;
             }
-            if (! $safe || $order->cost > $order->max_cost) {
-                $order->needs_review = true;
-            }
-            $this->finish($order, 'success', $safe ? $sn : null);
+            $this->applySuccess($order, $attempt, $raw, $operator);
         }
     }
 
-    private function finish(Transaction $order, string $status, ?string $sn = null): void
+    /**
+     * Satu-satunya jalur penerapan bukti sukses pemasok: callback, respons pengirim, cek ulang
+     * dan pemulihan pengirim berhenti. SN dan harga hanya diambil dari bukti pemasok tersimpan.
+     * SN atau harga yang tidak dapat diverifikasi tidak diperbaiki diam-diam: pesanan tetap sukses,
+     * ditandai tinjauan, alasannya diaudit, dan bukti asli tetap di raw_response.
+     */
+    private function applySuccess(Transaction $order, TransactionAttempt $attempt, array $raw, bool $operator = false): void
+    {
+        if ($this->holdExcessPrice($order, $attempt, $raw)) {
+            return;
+        }
+        [$sn, $snIssue] = $order->inspectSerial($raw['sn'] ?? null);
+        $price = self::providerPrice($raw['price'] ?? null);
+        $issues = array_filter([
+            'sn' => $snIssue,
+            'price' => $price === null ? 'unverified' : ($price > $order->max_cost ? 'above_max_cost' : null),
+        ]);
+        if ($price !== null) {
+            $order->cost = $price;
+        }
+        // Tinjauan karena ambiguitas (timeout, sesi kirim hilang) dipulihkan oleh bukti final yang
+        // bersih. Tanda manual admin, callback yang ditahan dan penyelesaian operator tetap ditinjau.
+        $cleared = ! $issues && ! $operator && $order->needs_review && ! $this->heldForReview($order);
+        if ($issues) {
+            $order->needs_review = true;
+        } elseif ($cleared) {
+            $order->needs_review = false;
+        }
+        if ($this->finish($order, 'success', $sn) && ($issues || $cleared)) {
+            DB::table('audit_logs')->insert([
+                'action' => $issues ? 'transaction.success_review' : 'transaction.review_cleared',
+                'subject_type' => 'transaction', 'subject_id' => $order->id,
+                'after' => json_encode(['attempt' => $attempt->id, 'issues' => $issues, 'cost' => $order->cost], JSON_THROW_ON_ERROR),
+                'created_at' => now(),
+            ]);
+        }
+    }
+
+    private function holdExcessPrice(Transaction $order, TransactionAttempt $attempt, array $raw): bool
+    {
+        $price = self::providerPrice($raw['price'] ?? null);
+        if ($price === null || $price <= $order->max_cost) {
+            return false;
+        }
+        $order->update(['needs_review' => true]);
+        if (! DB::table('audit_logs')->where('subject_type', 'transaction')->where('subject_id', $order->id)
+            ->where('action', 'transaction.review_required')->exists()) {
+            DB::table('audit_logs')->insert([
+                'action' => 'transaction.review_required', 'subject_type' => 'transaction', 'subject_id' => $order->id,
+                'after' => json_encode(['attempt' => $attempt->id, 'price' => $price, 'reason' => 'above_max_cost'], JSON_THROW_ON_ERROR),
+                'created_at' => now(),
+            ]);
+        }
+
+        return true;
+    }
+
+    private function heldForReview(Transaction $order): bool
+    {
+        return DB::table('audit_logs')->useWritePdo()->where('subject_type', 'transaction')->where('subject_id', $order->id)
+            ->whereIn('action', ['transaction.flag', 'transaction.callback_held', 'transaction.conflict', 'transaction.sender_stopped'])
+            ->exists();
+    }
+
+    // Harga aktual pemasok sebagai integer rupiah positif. Selain itu tidak terverifikasi.
+    private static function providerPrice(mixed $price): ?int
+    {
+        if (is_string($price) && preg_match('/\A[1-9]\d{0,14}\z/', $price)) {
+            $price = (int) $price;
+        }
+
+        return is_int($price) && $price > 0 ? $price : null;
+    }
+
+    private function finish(Transaction $order, string $status, ?string $sn = null): bool
     {
         $values = [
             'status' => $status, 'sn' => $sn, 'finalized_at' => now(), 'cost' => $order->cost,
             'needs_review' => $order->needs_review,
             'message' => $status === 'success' ? 'Transaksi berhasil.' : 'Transaksi gagal.',
         ];
-        if (Transaction::whereKey($order->id)->where('status', 'pending')->whereNull('send_token')->update($values) !== 1) {
-            return;
-        }
         if ($status === 'failed' && $order->mode === 'production') {
-            $this->wallet->refund($order);
+            if (($reason = AttemptEvidence::refundBlock($order->refresh())) !== null) {
+                $this->holdRefund($order, $reason);
+
+                return false;
+            }
+            // Finalisasi dan pengembalian dana satu operasi di WalletService, dengan pemeriksaan yang sama.
+            if (! $this->wallet->failAndRefund($order, $values)) {
+                return false;
+            }
+        } elseif (Transaction::whereKey($order->id)->where('status', 'pending')->whereNull('send_token')->update($values) !== 1) {
+            return false;
         }
         $this->webhooks->schedule($order);
+
+        return true;
     }
 
-    private function hasConflict(Transaction $order): bool
+    // Pesanan tetap pending dan ditinjau. Audit ditulis sekali per alasan agar poller tidak membanjiri log.
+    private function holdRefund(Transaction $order, string $reason): void
     {
-        return DB::table('audit_logs')->useWritePdo()->where('subject_type', 'transaction')->where('subject_id', $order->id)
-            ->where('action', 'transaction.conflict')->exists();
+        $order->update(['needs_review' => true]);
+        $after = json_encode(['reason' => $reason], JSON_THROW_ON_ERROR);
+        $audit = ['action' => 'transaction.refund_blocked', 'subject_type' => 'transaction', 'subject_id' => $order->id];
+        if (! DB::table('audit_logs')->useWritePdo()->where($audit)->where('after->reason', $reason)->exists()) {
+            DB::table('audit_logs')->insert($audit + ['after' => $after, 'created_at' => now()]);
+        }
+    }
+
+    /** Refund manual hanya untuk pesanan gagal yang seluruh syarat buktinya terpenuhi. */
+    public function refundable(Transaction $order): bool
+    {
+        return $order->status === 'failed' && AttemptEvidence::refundBlock($order) === null;
+    }
+
+    /**
+     * Upaya ambigu yang boleh diselesaikan dengan bukti alternatif dua admin: lewat 15 menit,
+     * tanpa izin kirim aktif, upaya terakhir mungkin terkirim (started atau data lama) tanpa
+     * hasil final, upaya sebelumnya terbukti gagal, debit cocok dan tanpa konflik.
+     */
+    private function evidenceTarget(Transaction $order): ?TransactionAttempt
+    {
+        $attempts = $order->attempts()->oldest('id')->get();
+        $attempt = $attempts->pop();
+        if (! $attempt || AttemptEvidence::storedResult($order, $attempt) !== 'pending') {
+            return null;
+        }
+        $rows = SupplierEvidence::rows($order->id);
+        if ($rows === null) {
+            return null;
+        }
+        foreach ($rows as $row) {
+            if ((int) $row->transaction_attempt_id === $attempt->id
+                && in_array($row->classification, ['success', 'failed', 'conflict', 'unsent'], true)) {
+                return null;
+            }
+        }
+
+        return $order->mode === 'production' && $order->status === 'pending' && $order->send_token === null
+            && $order->created_at->lt(now()->subMinutes(15)) && $attempt && $attempt->result === 'pending'
+            && in_array($attempt->send_state, [AttemptEvidence::STARTED, null], true)
+            && $this->sameBuyer($order) && AttemptEvidence::debitMatches($order) && ! AttemptEvidence::hasConflict($order)
+            && AttemptEvidence::allFailed($order, $attempts) ? $attempt : null;
+    }
+
+    /**
+     * Payload pengajuan bukti alternatif. Pernyataan admin adalah transkripsi, bukan data pemasok:
+     * tidak pernah disimpan sebagai raw_response, tidak memuat SN, dan referensi, tujuan serta SKU
+     * wajib cocok dengan upaya. Status selain Sukses atau Gagal ditolak. Kode rc boleh kosong bila
+     * sumber tidak menampilkannya, tetapi bila diisi tidak boleh bertentangan dengan statusnya.
+     */
+    public function alternativeEvidence(Transaction $order, array $input): ?array
+    {
+        $attempt = $this->evidenceTarget($order);
+        $statement = $input['statement'] ?? null;
+        if (! $attempt || ! is_array($statement) || ! SupplierEvidence::intact($order->id)) {
+            return null;
+        }
+        $statement = array_filter(array_intersect_key($statement, array_flip(['ref_id', 'customer_no', 'buyer_sku_code', 'status', 'rc'])),
+            fn ($value) => $value !== null && $value !== '');
+        $result = $this->statementResult($order, $attempt, $statement);
+
+        return $result === null ? null : ['attempt_id' => $attempt->id, 'statement' => $statement, 'result' => $result];
+    }
+
+    private function statementResult(Transaction $order, TransactionAttempt $attempt, array $statement): ?string
+    {
+        $result = ['Sukses' => 'success', 'Gagal' => 'failed'][$statement['status'] ?? ''] ?? null;
+
+        return $result !== null && AttemptEvidence::matches($order, $attempt, $statement)
+            && (! isset($statement['rc']) || AttemptEvidence::result($order, $attempt, $statement) === $result) ? $result : null;
+    }
+
+    /**
+     * Dijalankan saat admin kedua menyetujui, di bawah kunci sesi pesanan dan kunci baris pesanan,
+     * sama seperti callback. Tinjauan tidak pernah dibersihkan di sini. SN tetap kosong sampai bukti
+     * pemasok yang sah tiba.
+     */
+    public function applyAlternativeEvidence(Transaction $order, int $checkerId, int $approvalId): bool
+    {
+        $grant = ApprovalGrant::consume($approvalId, 'transaction.evidence', $order->id, $checkerId);
+        $payload = $grant->data;
+        $order = Transaction::lockForUpdate()->findOrFail($order->id);
+        $check = json_decode($grant->decision_check, true);
+        $attempt = $this->evidenceTarget($order);
+        if (! $attempt || $attempt->id !== $payload['attempt_id'] || ! SupplierEvidence::intact($order->id)
+            || $this->statementResult($order, $attempt, $payload['statement']) !== $payload['result']) {
+            return false;
+        }
+        SupplierEvidence::record($order, $attempt, 'dual_control', [
+            'ref_id' => $attempt->supplier_ref_id, 'statement' => $payload['statement'], 'artifact' => $payload['artifact'], 'check' => $check,
+        ], $payload['result'], null, $checkerId, SupplierEvidence::TRANSCRIPTION, $approvalId);
+        $attempt->update(['result' => $payload['result'], 'trust' => SupplierEvidence::TRANSCRIPTION, 'approval_id' => $approvalId]);
+        $order->update(['needs_review' => true]);
+
+        return $this->finish($order, $payload['result'] === 'success' ? 'success' : 'failed');
+    }
+
+    /**
+     * SN asli pemasok yang ditahan pada pesanan sukses, untuk dilepas dua admin. Hanya dari bukti
+     * bertanda tangan yang rantainya utuh. Alasan missing dan invalid tidak pernah bisa dilepas.
+     *
+     * @return array{attempt_id: int, reason: string, sn_hash: string}|null
+     */
+    public function heldSerial(Transaction $order): ?array
+    {
+        $held = $this->heldValue($order);
+
+        return $held ? ['attempt_id' => $held[0], 'reason' => $held[2], 'sn_hash' => $order->serialMac($held[1])] : null;
+    }
+
+    /** @return array{0: int, 1: string, 2: string}|null ID upaya, SN asli, alasan ditahan */
+    public function heldValue(Transaction $order): ?array
+    {
+        if ($order->status !== 'success' || $order->sn !== null || AttemptEvidence::hasConflict($order)) {
+            return null;
+        }
+        $attempt = $order->attempts()->where('result', 'success')->latest('id')->first();
+        $rows = $attempt ? SupplierEvidence::rows($order->id) : null;
+        foreach (array_reverse($rows ?? []) as $row) {
+            if ((int) $row->transaction_attempt_id === $attempt->id && $row->trust === SupplierEvidence::VERIFIED
+                && $row->classification === 'success' && AttemptEvidence::result($order, $attempt, $row->data) === 'success') {
+                $price = self::providerPrice($row->data['price'] ?? null);
+                if ($price !== null && $price > $order->max_cost) {
+                    return null;
+                }
+                $sn = $row->data['sn'] ?? null;
+                $reason = $order->inspectSerial($sn)[1];
+
+                return ($reason === null || in_array($reason, SerialNumber::RELEASABLE, true)) ? [$attempt->id, $sn, $reason ?? 'transcription'] : null;
+            }
+        }
+
+        return null;
+    }
+
+    // Dijalankan saat admin kedua menyetujui. SN diambil dari bukti pemasok, bukan diketik admin.
+    public function releaseSerial(Transaction $order, int $approvalId, int $checkerId): bool
+    {
+        $grant = ApprovalGrant::consume($approvalId, 'transaction.release_sn', $order->id, $checkerId);
+        $payload = $grant->data;
+        $order = Transaction::lockForUpdate()->findOrFail($order->id);
+        $held = $this->heldValue($order);
+        if ($held === null || $held[0] !== $payload['attempt_id'] || ! IntegrityKey::verify('sn.proposal', $order->id.'|'.$held[1], $payload['sn_hash'])) {
+            return false;
+        }
+        $order->update(['sn' => $held[1], 'sn_approval_id' => $grant->id,
+            'sn_release_hash' => IntegrityKey::mac('sn.release.v2', ApprovalGrant::releaseFields($grant, $held[1]))]);
+        $this->webhooks->scheduleUpdate($order, $grant->request_id);
+
+        return true;
+    }
+
+    /**
+     * Tinjauan boleh ditutup satu admin hanya bila bukti lengkap: tanpa konflik, sukses dengan SN
+     * yang tampil ke member dan harga pemasok terverifikasi di bawah batas, atau gagal yang dananya
+     * sudah kembali. Selain itu penutupan memerlukan persetujuan dua admin (transaction.resolve).
+     */
+    public function reviewComplete(Transaction $order): bool
+    {
+        if ($order->status === 'pending' || $order->send_token !== null || AttemptEvidence::hasConflict($order)) {
+            return false;
+        }
+        if ($order->status === 'failed') {
+            return $order->mode !== 'production' || AttemptEvidence::refunded($order);
+        }
+        $attempt = $order->attempts()->where('result', 'success')->latest('id')->first();
+        $price = self::providerPrice($attempt?->raw_response['price'] ?? null);
+
+        return $order->memberSn() !== null && $price !== null && $price === $order->cost && $price <= $order->max_cost;
     }
 
     // Cek prabayar adalah topup ulang. Wajib ada bukti pemasok menerima referensi ini.
@@ -358,82 +702,117 @@ class TransactionProcessor
     {
         $attempts = $order->attempts()->oldest('id')->get();
         $attempt = $attempts->pop();
-        if ($order->mode !== 'production' || $order->status !== 'pending' || $order->created_at->lte(now()->subDays(89))
-            || $this->hasConflict($order) || $attempt?->result !== 'pending'
-            || ! $this->allFailed($order, $attempts)
+        if (DB::table('audit_logs')->where('subject_type', 'transaction')->where('subject_id', $order->id)
+            ->where('action', 'transaction.lease_released')->exists()
+            || $order->mode !== 'production' || $order->status !== 'pending' || $order->created_at->lte(now()->subDays(89))
+            || AttemptEvidence::hasConflict($order) || $attempt?->result !== 'pending'
+            || ! AttemptEvidence::allFailed($order, $attempts)
             || $attempt->updated_at->gt(now()->subMinute())) {
             return null;
         }
 
         return $this->sameBuyer($order) && $order->send_token === null
-            && $this->acknowledged($order, $attempt, $attempt->raw_response ?? [])
+            && AttemptEvidence::verified($order, $attempt, 'acknowledged')
             && $attempt->request['max_price'] === $order->cost ? $attempt : null;
-    }
-
-    private function storedResult(Transaction $order, TransactionAttempt $attempt): string
-    {
-        return $this->result($order, $attempt, $attempt->raw_response ?? [], (bool) $attempt->initial_rejection);
-    }
-
-    private function allFailed(Transaction $order, iterable $attempts): bool
-    {
-        foreach ($attempts as $attempt) {
-            if ($attempt->result !== 'failed' || $this->storedResult($order, $attempt) !== 'failed') {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    private function debitMatches(Transaction $order): bool
-    {
-        if ($order->mode === 'sandbox') {
-            return true;
-        }
-        $entries = DB::table('balance_mutations')->where('reference_type', 'transaction')->where('reference_id', $order->id);
-
-        return $order->environment === TradingMode::guard() && $order->price > 0
-            && ! (clone $entries)->where('type', 'refund')->exists()
-            && $entries->where('user_id', $order->user_id)->where('type', 'purchase')->where('amount', -$order->price)->exists();
     }
 
     // Hanya sesudah operator memastikan proses pemegang token sudah berhenti permanen.
     // Tunggu tenggat agar penyelesaian 02 tidak pernah memicu failover baru.
-    public function settleStoppedSend(string $trxId, string $token): bool
+    // Urutan kunci sama dengan callback: kunci sesi pesanan, lalu baris pesanan, sehingga bukti
+    // terminal yang sedang ditulis callback selalu terlihat sebelum keputusan diambil.
+    // Operator wajib admin aktif. Identitas, alasan dan pengguna OS dicatat di audit yang sama.
+    public function settleStoppedSend(string $trxId, string $token, int $actorId, string $reason, string $otp, bool $releaseLease = false): bool
     {
-        return DB::transaction(function () use ($trxId, $token) {
-            $order = Transaction::lockForUpdate()->where('trx_id', $trxId)->first();
-            if (! $order || $order->status !== 'pending' || $order->send_token !== $token
-                || ! $order->created_at->lt(now()->subMinutes(15)) || ! $this->sameBuyer($order)
-                || $this->hasConflict($order) || ! $this->debitMatches($order)) {
-                return false;
+        if (mb_strlen(trim($reason)) < 5 || mb_strlen($reason) > 200) {
+            return false;
+        }
+        $id = Transaction::query()->useWritePdo()->where('trx_id', $trxId)->value('id');
+        if ($id === null) {
+            return false;
+        }
+        $settled = false;
+        $gate = app(TwoFactorGate::class);
+        $recover = function () use ($id, $token, $actorId, $reason, $gate, $otp, $releaseLease, &$settled) {
+            $settled = false;
+            $actor = ActiveAccount::lock($actorId, exclusive: true);
+            if (! $actor->isAdmin()) {
+                throw new H2hException('13', 'Tindakan ini memerlukan admin aktif.', 403);
             }
-            $attempts = $order->attempts()->oldest('id')->get();
-            $attempt = $attempts->pop();
-            if (! $attempt || ! $this->allFailed($order, $attempts) || $attempt->result === 'pending'
-                || $attempt->result !== $this->storedResult($order, $attempt)) {
-                return false;
+            $gate->consume($actorId, $otp);
+            $settled = $this->settleStoppedLocked($id, $token, $actor->id, $reason, $releaseLease);
+            if (! $settled) {
+                throw new H2hException('24', 'Bukti atau izin pemulihan tidak cocok.', 409);
             }
+        };
+        try {
+            $gate->guard($actorId, 'cli', fn () => (new DigiflazzSendLock)->callback($id, $recover));
+        } catch (H2hException $error) {
+            AdminAudit::note(null, 'transaction.recovery_denied', 'transaction', $id, ['claimed_actor' => $actorId, 'reason' => $error->reason]);
 
-            $order->update(['send_token' => null, 'needs_review' => true]);
-            $this->settleLocked($order, $attempt);
-            DB::table('audit_logs')->insert([
-                'action' => 'transaction.sender_stopped', 'subject_type' => 'transaction', 'subject_id' => $order->id,
-                'after' => json_encode(['attempt' => $attempt->id, 'result' => $attempt->result]), 'created_at' => now(),
-            ]);
+            return false;
+        }
 
-            return true;
-        }, 3);
+        return $settled;
     }
 
-    // Pemanggil harus memegang kunci baris pesanan.
+    private function settleStoppedLocked(int $id, string $token, int $actorId, string $reason, bool $releaseLease): bool
+    {
+        $order = Transaction::lockForUpdate()->find($id);
+        if (! $order || $order->status !== 'pending' || $order->send_token !== $token
+            || ! $order->created_at->lt(now()->subMinutes(15)) || ! $this->sameBuyer($order)
+            || AttemptEvidence::hasConflict($order) || ! AttemptEvidence::debitMatches($order)) {
+            return false;
+        }
+        $attempts = $order->attempts()->oldest('id')->get();
+        $attempt = $attempts->pop();
+        if (! $attempt || ! AttemptEvidence::allFailed($order, $attempts)
+            || ($attempt->result === 'pending' ? ! $releaseLease || $attempt->send_state !== AttemptEvidence::STARTED
+                : $releaseLease || ! AttemptEvidence::verified($order, $attempt, $attempt->result))) {
+            return false;
+        }
+
+        $order->update(['send_token' => null, 'needs_review' => true]);
+        if ($attempt->result !== 'pending') {
+            $this->settleLocked($order, $attempt, operator: true);
+        }
+        DB::table('audit_logs')->insert([
+            'actor_id' => $actorId, 'action' => $attempt->result === 'pending' ? 'transaction.lease_released' : 'transaction.sender_stopped', 'subject_type' => 'transaction', 'subject_id' => $order->id,
+            'after' => json_encode(['attempt' => $attempt->id, 'result' => $attempt->result, 'reason' => $reason,
+                'operator' => get_current_user()], JSON_THROW_ON_ERROR), 'created_at' => now(),
+        ]);
+
+        return true;
+    }
+
+    /**
+     * Pemanggil harus memegang kunci baris pesanan. Hanya bertindak sesudah jendela 15 menit.
+     *
+     * Upaya terakhir yang masih reserved tanpa respons terbukti belum pernah dikirim hanya bila
+     * klaim atomik reserved -> unsent menang di baris upaya. send_token yang kosong bukan bukti:
+     * yang menentukan adalah klaim pada baris yang sama dengan klaim kirim reserved -> started.
+     * Upaya started, data lama tanpa status, atau respons tersimpan tetap ditinjau, tanpa refund.
+     */
     public function recoverLocked(Transaction $order): bool
     {
         if ($order->status !== 'pending' || ! $order->created_at->lt(now()->subMinutes(15))) {
             return false;
         }
 
+        $attempt = $order->attempts()->latest('id')->first();
+        if ($attempt && $attempt->result === 'pending' && $attempt->raw_response === null
+            && AttemptEvidence::pristineReservation($order, $attempt)
+            && TransactionAttempt::query()->toBase()->where('id', $attempt->id)->where('result', 'pending')
+                ->where('send_state', AttemptEvidence::RESERVED)->update(['send_state' => AttemptEvidence::UNSENT, 'result' => 'unsent']) === 1) {
+            SupplierEvidence::record($order, $attempt, 'reservation', ['ref_id' => $attempt->supplier_ref_id,
+                'from' => 'reserved', 'to' => 'unsent'], 'unsent', trust: 'local_transition');
+            $order->update(['send_token' => null]);
+            DB::table('audit_logs')->insert([
+                'action' => 'transaction.unsent_recovered', 'subject_type' => 'transaction', 'subject_id' => $order->id,
+                'after' => json_encode(['attempt' => $attempt->id], JSON_THROW_ON_ERROR), 'created_at' => now(),
+            ]);
+
+            return $this->recoverExpiredLocked($order, $attempt->id);
+        }
         if ($order->send_token !== null) {
             $order->update(['needs_review' => true]);
 
@@ -448,32 +827,34 @@ class TransactionProcessor
         $attempts = $order->attempts()->get();
         $safe = $attempts->isEmpty()
             ? $order->supplier_product_id === null
-            : $this->allFailed($order, $attempts->reject(fn ($attempt) => $attempt->id === $unsentId));
-        if (! $safe || ! $this->debitMatches($order) || $this->hasConflict($order)) {
+            : AttemptEvidence::allFailed($order, $attempts->reject(fn ($attempt) => $attempt->id === $unsentId));
+        if (! $safe || ! AttemptEvidence::debitMatches($order) || AttemptEvidence::hasConflict($order)) {
             $order->update(['needs_review' => true]);
 
             return true;
         }
 
-        $this->finish($order, 'failed');
-        DB::table('audit_logs')->insert([
-            'action' => 'transaction.expired', 'subject_type' => 'transaction', 'subject_id' => $order->id,
-            'after' => json_encode(['attempts' => $attempts->count()]), 'created_at' => now(),
-        ]);
+        if ($this->finish($order, 'failed')) {
+            DB::table('audit_logs')->insert([
+                'action' => 'transaction.expired', 'subject_type' => 'transaction', 'subject_id' => $order->id,
+                'after' => json_encode(['attempts' => $attempts->count()]), 'created_at' => now(),
+            ]);
+        }
 
         return true;
     }
 
     public function poll(): void
     {
-        Transaction::where('status', 'pending')->where('created_at', '<', now()->subMinutes(15))
+        // Pesanan sandbox memakai skenario simulasi (misalnya TEST-PENDING) dan tidak dipulihkan poller.
+        Transaction::where('status', 'pending')->where('mode', 'production')->where('created_at', '<', now()->subMinutes(15))
             ->eachById(function ($candidate) {
                 DB::transaction(function () use ($candidate) {
                     $order = Transaction::lockForUpdate()->findOrFail($candidate->id);
                     $this->recoverLocked($order);
                 }, 3);
             });
-        Transaction::where('status', 'pending')->where('created_at', '>=', now()->subMinutes(15))
+        Transaction::where('status', 'pending')->where('mode', 'production')->where('created_at', '>=', now()->subMinutes(15))
             ->where('created_at', '<=', now()->subMinute())->eachById(function ($order) {
                 ProcessTransaction::dispatch($order->id)->onQueue('poller');
             });

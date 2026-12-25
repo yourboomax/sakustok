@@ -13,6 +13,7 @@ class AdminCatalog
     public function category(User $admin, array $input, ?Category $category = null): void
     {
         DB::transaction(function () use ($admin, $input, $category) {
+            AdminAudit::authorize($admin);
             $category = $category ? Category::where('type', '!=', 'sandbox')->lockForUpdate()->findOrFail($category->id) : new Category;
             $before = $category->getAttributes();
             $category->fill($input)->save();
@@ -23,6 +24,7 @@ class AdminCatalog
     public function product(User $admin, array $input, ?Product $product = null): Product
     {
         return DB::transaction(function () use ($admin, $input, $product) {
+            AdminAudit::authorize($admin);
             $mode = TradingMode::guard();
             $product = $product ? Product::where('environment', $mode)->lockForUpdate()->findOrFail($product->id) : new Product(['environment' => $mode, 'sku' => $input['sku']]);
             $product->load(['price', 'sellers']);
@@ -55,6 +57,7 @@ class AdminCatalog
     public function archiveProduct(User $actor, int $id, string $reason): void
     {
         DB::transaction(function () use ($actor, $id, $reason) {
+            AdminAudit::authorize($actor);
             $product = Product::where('environment', TradingMode::guard())->lockForUpdate()->findOrFail($id);
             $product->delete();
             AdminAudit::record($actor, 'product.archived', 'product', $id, ['deleted_at' => null], [
@@ -66,6 +69,7 @@ class AdminCatalog
     public function restoreProduct(User $actor, int $id): void
     {
         DB::transaction(function () use ($actor, $id) {
+            AdminAudit::authorize($actor);
             $product = Product::onlyTrashed()->where('environment', TradingMode::guard())->lockForUpdate()->findOrFail($id);
             $before = ['sku' => $product->sku, 'deleted_at' => $product->deleted_at->toIso8601String()];
             $product->restore();
@@ -92,6 +96,7 @@ class AdminCatalog
     public function restore(User $actor, Product $product, int $logId, string $reason, string $requestId): void
     {
         DB::transaction(function () use ($actor, $product, $logId, $reason, $requestId) {
+            AdminAudit::authorize($actor, exclusive: true);
             $product = Product::where('environment', TradingMode::guard())->lockForUpdate()->findOrFail($product->id);
             $log = DB::table('seller_order_logs')->where('id', $logId)->where('product_id', $product->id)->first();
             abort_unless($log, 404);
@@ -117,6 +122,7 @@ class AdminCatalog
     public function seller(User $admin, Product $product, array $input, ?SupplierProduct $seller = null, ?string $source = null): void
     {
         DB::transaction(function () use ($admin, $product, $input, $seller, $source) {
+            AdminAudit::authorize($admin);
             $product = Product::where('environment', TradingMode::guard())->lockForUpdate()->findOrFail($product->id);
             $seller = $seller ? $product->sellers()->lockForUpdate()->findOrFail($seller->id)
                 : $product->sellers()->make(['supplier' => $source ?? CatalogSyncService::source(), 'buyer_sku_code' => $input['buyer_sku_code']]);

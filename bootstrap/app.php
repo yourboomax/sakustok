@@ -3,6 +3,7 @@
 use App\Http\Middleware\ForceHttps;
 use App\Http\Middleware\GuardAgainstBots;
 use App\Http\Middleware\ProtectAdminEntry;
+use App\Http\Middleware\RequireAdminTwoFactor;
 use App\Http\Middleware\SecurityHeaders;
 use App\Http\Middleware\TrustConfiguredProxies;
 use App\Services\H2hException;
@@ -11,6 +12,7 @@ use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Http\Request;
+use Illuminate\Session\Middleware\StartSession;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
@@ -34,12 +36,13 @@ return Application::configure(basePath: dirname(__DIR__))
         // Pertahankan input asli agar aturan digit margin sama dengan CLI.
         $middleware->trimStrings(except: ['default_margin']);
         // Periksa sebelum CSRF dan redirect guest, setelah sesi dapat dibaca.
-        $middleware->web(prepend: [ProtectAdminEntry::class]);
-        $middleware->appendToPriorityList(\Illuminate\Session\Middleware\StartSession::class, ProtectAdminEntry::class);
+        $middleware->web(prepend: [ProtectAdminEntry::class], append: [RequireAdminTwoFactor::class]);
+        $middleware->appendToPriorityList(StartSession::class, ProtectAdminEntry::class);
         $middleware->append(SecurityHeaders::class);
-        $middleware->alias(['bot' => GuardAgainstBots::class]);
+        $middleware->alias(['bot' => GuardAgainstBots::class, 'admin.2fa' => RequireAdminTwoFactor::class]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
+        $exceptions->dontFlash(['otp', 'code', 'recovery_codes']);
         $exceptions->dontReport([H2hException::class]);
         $exceptions->render(function (Throwable $error, Request $request) {
             if ($request->is('api/*')) {

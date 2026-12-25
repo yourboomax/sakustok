@@ -30,7 +30,9 @@ class AdminEntryTest extends TestCase
         }
         $this->withSession(['url.intended' => '/dashboard'])->post($path, [
             'email' => $admin->email, 'password' => 'password',
-        ])->assertRedirect('/admin');
+        ])->assertRedirect('/two-factor-challenge');
+        $this->assertGuest();
+        $this->post('/two-factor-challenge', ['code' => $this->otp($admin)])->assertRedirect('/admin');
         $this->assertAuthenticatedAs($admin);
     }
 

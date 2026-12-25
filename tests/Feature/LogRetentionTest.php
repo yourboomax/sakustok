@@ -56,6 +56,8 @@ class LogRetentionTest extends TestCase
                     $row['uuid'] = Str::uuid()->toString();
                 } elseif ($table === 'webhook_deliveries') {
                     $row['attempt'] = 2 + $offset;
+                    // Satu transaksi per baris: riwayat satu transaksi dihapus bersama.
+                    $row['transaction_id'] = DB::table('transactions')->insertGetId(['trx_id' => 'TRX-W'.$offset, 'ref_id' => 'REF-W'.$offset] + $transaction);
                 }
                 $ids[$table][$offset] = DB::table($table)->insertGetId($row + [$column => now()->subDays($days)->addSeconds($offset)]);
             }
@@ -97,7 +99,28 @@ class LogRetentionTest extends TestCase
         DB::table('webhook_deliveries')->where('transaction_id', $retryOrder)->update(['next_retry_at' => null]);
         $this->artisan('h2h:prune-logs')->assertSuccessful();
         $this->assertDatabaseMissing('webhook_deliveries', ['attempt' => 7]);
-        $this->assertDatabaseHas('webhook_deliveries', ['attempt' => 5]);
+        $this->assertDatabaseMissing('webhook_deliveries', ['attempt' => 5]);
+    }
+
+    public function test_event_retention_keeps_groups_whole_across_the_order_chunk_boundary(): void
+    {
+        $this->seed();
+        $member = User::factory()->create();
+        $old = now()->subYears(2);
+        $product = Product::firstOrFail()->id;
+        for ($i = 0; $i < 201; $i++) {
+            $id = DB::table('transactions')->insertGetId([
+                'trx_id' => 'TRX-C'.$i, 'ref_id' => 'REF-C'.$i, 'user_id' => $member->id, 'product_id' => $product,
+                'sku' => 'ML86', 'destination' => '12345', 'price' => 19500, 'cost' => 19000, 'max_cost' => 19500,
+                'status' => 'success', 'mode' => 'production', 'environment' => 'mock', 'created_at' => $old,
+            ]);
+            $row = ['transaction_id' => $id, 'url' => 'https://example.test', 'created_at' => $old, 'event_id' => (string) Str::uuid()];
+            DB::table('webhook_deliveries')->insert($row + ['attempt' => 1, 'http_status' => 500]);
+            DB::table('webhook_deliveries')->insert($row + ['attempt' => 2, 'delivered_at' => $old]);
+        }
+        $this->assertDatabaseCount('webhook_deliveries', 402);
+        app(LogRetention::class)->prune([], false);
+        $this->assertDatabaseCount('webhook_deliveries', 0);
     }
 
     public function test_overrides_are_temporary_validated_before_any_delete_and_batched(): void

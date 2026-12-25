@@ -62,7 +62,8 @@ if (is_array($operation) && isset($operation['adjust'])) {
             $wallet = app(WalletService::class);
             echo json_encode([DB::selectOne('select connection_id() as id')->id, $wallet->amount($user)])."\n";
             flush();
-            $wallet->adjust($admin, $member, 1000, 'Koreksi uji');
+            // Koreksi saldo hanya lewat persetujuan dua admin: proses ini adalah pemeriksa.
+            app(App\Services\ApprovalService::class)->approve($admin, $operation['approval'], (string) Illuminate\Support\Str::uuid(), 'Koreksi uji', $operation['otp']);
         });
         echo 'ok';
     } catch (H2hException $e) {

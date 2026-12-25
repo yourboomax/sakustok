@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Announcement;
 use App\Models\User;
+use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
@@ -49,6 +50,19 @@ class AdminAnnouncementsAndFinanceTest extends TestCase
         $this->assertFalse($announcement->is_published);
         $this->assertNull($announcement->published_at);
         $this->assertSame('penting', $announcement->level);
+    }
+
+    public function test_wib_is_round_tripped_and_expires_at_the_exact_utc_boundary(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-25 16:59:59', 'UTC'));
+        $this->actingAs($this->admin)->post('/admin/pengumuman', [
+            'title' => 'Info deposit', 'body' => 'Kanal QRIS aktif.', 'level' => 'info', 'is_published' => '1',
+            'active_until' => '2026-12-26T00:00',
+        ])->assertSessionHasNoErrors();
+        $this->assertSame('2026-12-25 17:00:00', Announcement::visible()->sole()->active_until->toDateTimeString());
+        $this->get('/admin/pengumuman')->assertSee('2026-12-26T00:00')->assertSee('Pengumuman');
+        $this->travel(1)->second();
+        $this->assertFalse(Announcement::visible()->exists());
     }
 
     public function test_announcement_validation_rejects_unknown_level(): void

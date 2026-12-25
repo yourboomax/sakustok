@@ -18,7 +18,8 @@ Route::prefix('v1')->middleware(AuthenticateH2h::class)->controller(H2hControlle
 Route::post('callbacks/tripay', [DepositController::class, 'callback'])->name('callbacks.tripay');
 
 Route::post('callbacks/digiflazz', function (DigiflazzCallbackRequest $request, TransactionProcessor $processor) {
-    $processor->callback($request->input('data'));
+    // Jangan pakai input(): middleware global sudah memangkas spasi dan mengubah string kosong.
+    $processor->callback($request->rawData(), $request->getContent());
 
     return ['success' => true];
 });

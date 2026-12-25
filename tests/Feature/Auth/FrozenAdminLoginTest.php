@@ -60,8 +60,10 @@ class FrozenAdminLoginTest extends TestCase
         Notification::fake();
         $admin = User::factory()->create(['role' => 'admin']);
         $response = $this->post('/'.AdminEntry::segment(), ['email' => $admin->email, 'password' => 'password'])
-            ->assertRedirect('/admin');
+            ->assertRedirect('/two-factor-challenge');
         $cookie = config('session.cookie');
+        $this->withCookie($cookie, $response->getCookie($cookie)->getValue());
+        $response = $this->post('/two-factor-challenge', ['code' => $this->otp($admin)])->assertRedirect('/admin');
         $this->withCookie($cookie, $response->getCookie($cookie)->getValue());
         $admin->forceFill(['status' => 'frozen'])->save();
         $this->app['auth']->forgetGuards();

@@ -9,6 +9,7 @@ use App\Models\BalanceMutation;
 use App\Models\Deposit;
 use App\Models\Transaction;
 use App\Models\User;
+use App\Services\TwoFactorGate;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -34,8 +35,7 @@ class ProfileController extends Controller
      */
     public function update(ProfileUpdateRequest $request): RedirectResponse
     {
-        DB::transaction(function () use ($request) {
-            $user = User::lockForUpdate()->findOrFail($request->user()->id);
+        app(TwoFactorGate::class)->accountChange($request, function (User $user) use ($request) {
             abort_if($user->isFrozen(), 403);
             $user->fill($request->safe()->only(['name', 'email']));
             $user->whatsapp = $request->validated('whatsapp');
@@ -45,7 +45,7 @@ class ProfileController extends Controller
             }
 
             $user->save();
-        }, 3);
+        });
 
         return Redirect::route('profile.edit')->with('status', 'profile-updated');
     }

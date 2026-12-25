@@ -7,13 +7,40 @@ use Illuminate\Support\Facades\DB;
 
 class AdminAudit
 {
+    /**
+     * Audit admin ditulis di transaksi yang sama dengan mutasinya. Kewenangan pelaksana dibaca ulang
+     * dari basis data (kunci bersama) di sini, sehingga admin yang dibekukan atau diturunkan saat
+     * sesi lamanya masih aktif tidak bisa menyelesaikan mutasi: transaksi dibatalkan seluruhnya.
+     */
     public static function record(User $actor, string $action, string $type, int $id, array $before, array $after, ?string $requestId = null): void
     {
-        abort_unless($actor->isAdmin(), 403);
+        self::authorize($actor);
         DB::table('audit_logs')->insert([
             'actor_id' => $actor->id, 'action' => $action, 'subject_type' => $type, 'subject_id' => $id, 'request_id' => $requestId,
             'before' => json_encode($before, JSON_THROW_ON_ERROR), 'after' => json_encode($after, JSON_THROW_ON_ERROR),
             'ip' => request()->ip(), 'created_at' => now(),
+        ]);
+    }
+
+    /**
+     * Panggil sebagai langkah pertama transaksi admin. Akun pelaksana dikunci sebelum baris lain,
+     * sama dengan urutan ApprovalService, sehingga mutasi admin tidak saling mengunci terbalik.
+     */
+    public static function authorize(User $actor, bool $exclusive = false): void
+    {
+        abort_unless($actor->isAdmin(), 403);
+        abort_unless(ActiveAccount::lock($actor->id, $exclusive)->isAdmin(), 403);
+    }
+
+    /**
+     * Catatan tanpa pemeriksaan kewenangan, untuk proses CLI dan untuk kegagalan operasi yang sudah
+     * dimulai admin: admin yang dibekukan di tengah proses tidak boleh menghilangkan jejaknya.
+     */
+    public static function note(?User $actor, string $action, string $type, int $id, array $after): void
+    {
+        DB::table('audit_logs')->insert([
+            'actor_id' => $actor?->id, 'action' => $action, 'subject_type' => $type, 'subject_id' => $id,
+            'after' => json_encode($after, JSON_THROW_ON_ERROR), 'ip' => $actor ? request()->ip() : null, 'created_at' => now(),
         ]);
     }
 }

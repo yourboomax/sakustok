@@ -17,6 +17,8 @@ class UserFactory extends Factory
      */
     protected static ?string $password;
 
+    public const OTP_SECRET = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
+
     /**
      * Define the model's default state.
      *
@@ -30,7 +32,16 @@ class UserFactory extends Factory
             'email_verified_at' => now(),
             'password' => static::$password ??= Hash::make('password'),
             'remember_token' => Str::random(10),
+            // 2FA wajib untuk admin. Admin uji langsung memiliki autentikator. Kunci uji, bukan rahasia.
+            'two_factor_secret' => fn (array $attributes) => ($attributes['role'] ?? null) === 'admin' ? self::OTP_SECRET : null,
+            'two_factor_confirmed_at' => fn (array $attributes) => ($attributes['role'] ?? null) === 'admin' ? now() : null,
         ];
+    }
+
+    /** Admin yang belum memasang 2FA. */
+    public function withoutTwoFactor(): static
+    {
+        return $this->state(['two_factor_secret' => null, 'two_factor_confirmed_at' => null]);
     }
 
     /**

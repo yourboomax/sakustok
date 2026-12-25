@@ -36,7 +36,7 @@
                     <p class="mt-2 text-xs text-slate-500">
                         {{ $announcement->author?->name ?? 'Sistem' }} ·
                         {{ $announcement->is_published && $announcement->published_at ? 'terbit '.$announcement->published_at->timezone('Asia/Jakarta')->format('d/m/Y H:i').' WIB' : 'belum terbit' }}
-                        @if ($announcement->active_until) · aktif sampai {{ $announcement->active_until->timezone('Asia/Jakarta')->format('d/m/Y H:i') }} WIB @endif
+                        @if ($announcement->active_until) · aktif sampai {{ $announcement->active_until->copy()->timezone('Asia/Jakarta')->format('d/m/Y H:i') }} WIB @endif
                     </p>
                     <details class="mt-2">
                         <summary class="cursor-pointer text-xs font-bold text-indigo-700">Edit</summary>
@@ -47,7 +47,7 @@
                             <select name="level" class="block min-h-11 w-full rounded-xl border-slate-300 text-sm">
                                 @foreach ($levels as $key => $label)<option value="{{ $key }}" @selected($announcement->level === $key)>{{ $label }}</option>@endforeach
                             </select>
-                            <input name="active_until" type="datetime-local" value="{{ $announcement->active_until?->format('Y-m-d\TH:i') }}" class="block min-h-11 w-full rounded-xl border-slate-300 text-sm">
+                            <input name="active_until" type="datetime-local" value="{{ $announcement->active_until?->copy()->timezone('Asia/Jakarta')->format('Y-m-d\TH:i') }}" class="block min-h-11 w-full rounded-xl border-slate-300 text-sm">
                             <label class="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" name="is_published" value="1" @checked($announcement->is_published)> Terbit</label>
                             <div><x-admin.button>Simpan perubahan</x-admin.button></div>
                         </form>

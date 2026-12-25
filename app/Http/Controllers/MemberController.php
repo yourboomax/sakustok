@@ -85,7 +85,7 @@ class MemberController
             fputcsv($stream, ['tanggal', 'trx_id', 'ref_id', 'sku', 'produk', 'tujuan', 'zona', 'harga', 'status', 'sn'], ',', '"', '');
             foreach ($orders->lazyById(500) as $order) {
                 $row = [$order->created_at->timezone('Asia/Jakarta')->format('Y-m-d H:i:s'), $order->trx_id, $order->ref_id, $order->sku,
-                    $order->product?->name, $order->destination, $order->zone, $order->price, MemberPanel::STATUSES[$order->status], $order->sn];
+                    $order->product?->name, $order->destination, $order->zone, $order->price, MemberPanel::STATUSES[$order->status], $order->memberSn()];
                 // Cegah spreadsheet menjalankan isi kolom sebagai formula.
                 fputcsv($stream, array_map(fn ($field) => is_string($field) && preg_match('/^\s*[=+@-]/u', $field) ? "'".$field : $field, $row), ',', '"', '');
             }

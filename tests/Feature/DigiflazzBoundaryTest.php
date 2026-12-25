@@ -12,6 +12,7 @@ use App\Services\TransactionProcessor;
 use App\Services\TransactionService;
 use App\Services\WalletService;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Illuminate\Foundation\Testing\RefreshDatabaseState;
 use Illuminate\Http\Client\Events\RequestSending;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
@@ -29,6 +30,15 @@ class DigiflazzBoundaryTest extends TestCase
     private TransactionProcessor $processor;
 
     private int $posts = 0;
+
+    public function runDatabaseMigrations(): void
+    {
+        // Seperti trait, tanpa migrate:rollback: down() menolak menghapus bukti, dan basis data
+        // :memory: hilang bersama aplikasinya.
+        $this->beforeRefreshingDatabase();
+        $this->refreshTestDatabase();
+        $this->beforeApplicationDestroyed(fn () => RefreshDatabaseState::$migrated = false);
+    }
 
     protected function beforeRefreshingDatabase(): void
     {

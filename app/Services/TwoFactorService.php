@@ -24,20 +24,24 @@ class TwoFactorService
         return 'otpauth://totp/'.$label.'?secret='.$secret.'&issuer='.rawurlencode($issuer).'&algorithm=SHA1&digits=6&period=30';
     }
 
-    public function verify(string $secret, string $code, ?int $timestamp = null): bool
+    /**
+     * Langkah waktu yang cocok dengan kode, atau null. Langkah yang sama atau lebih lama dari
+     * $lastStep ditolak, sehingga pemanggil yang menyimpan hasilnya mencegah pemakaian ulang.
+     */
+    public function step(string $secret, string $code, int $lastStep = 0): ?int
     {
         $code = preg_replace('/\D/', '', $code);
-        if (strlen((string) $code) !== 6) {
-            return false;
+        if ($secret === '' || strlen((string) $code) !== 6) {
+            return null;
         }
-        $counter = intdiv($timestamp ?? time(), 30);
-        for ($offset = -1; $offset <= 1; $offset++) {
-            if (hash_equals($this->code($secret, $counter + $offset), $code)) {
-                return true;
+        $counter = intdiv(now()->getTimestamp(), 30);
+        for ($step = $counter - 1; $step <= $counter + 1; $step++) {
+            if ($step > $lastStep && hash_equals($this->code($secret, $step), $code)) {
+                return $step;
             }
         }
 
-        return false;
+        return null;
     }
 
     public function code(string $secret, int $counter): string

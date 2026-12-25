@@ -31,8 +31,14 @@
                     <p>Tinjauan tidak mengubah saldo atau status pembayaran.</p>
                     <form method="POST" action="{{ route('admin.deposits.update', $deposit) }}" class="space-y-3">
                         @csrf
+                        <input type="hidden" name="request_id" value="{{ Str::uuid() }}">
                         <x-admin.field name="reason" label="Catatan pemeriksaan" minlength="5" maxlength="200" />
-                        <x-admin.button name="action" value="{{ $deposit->needs_review ? 'resolve' : 'flag' }}">{{ $deposit->needs_review ? 'Selesaikan tinjauan' : 'Tandai untuk ditinjau' }}</x-admin.button>
+                        <x-admin.field name="password" label="Kata sandi admin" type="password" />
+                        @if ($deposit->needs_review)
+                            <p class="text-slate-600">Tinjauan baru ditutup setelah admin lain menyetujui di halaman Persetujuan.</p>
+                            <x-admin.field name="otp" label="Kode autentikator" inputmode="numeric" autocomplete="one-time-code" />
+                        @endif
+                        <x-admin.button name="action" value="{{ $deposit->needs_review ? 'resolve' : 'flag' }}">{{ $deposit->needs_review ? 'Ajukan penutupan tinjauan' : 'Tandai untuk ditinjau' }}</x-admin.button>
                     </form>
                 </div>
             </details>

@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Admin\ApprovalController;
 use App\Http\Controllers\AdminController;
 use App\Http\Controllers\MonitoringController;
 use App\Http\Controllers\SellerComparisonController;
@@ -7,7 +8,7 @@ use App\Http\Controllers\SupplierCatalogController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('admin')->name('admin.')->controller(AdminController::class)
-    ->middleware(['auth', 'verified', 'can:admin', 'cache.headers:no_store;private'])->group(function () {
+    ->middleware(['auth', 'verified', 'can:admin', 'admin.2fa', 'cache.headers:no_store;private'])->group(function () {
         Route::get('/', 'index')->name('index');
         Route::get('/pemasok/{id?}', [SellerComparisonController::class, '__invoke'])->whereNumber('id')->name('sellers');
         Route::prefix('monitoring')->name('monitor.')->controller(MonitoringController::class)->group(function () {
@@ -49,15 +50,20 @@ Route::prefix('admin')->name('admin.')->controller(AdminController::class)
         Route::get('/pengaturan/retensi-log', 'logRetention')->name('retention');
         Route::get('/company', 'inbox')->name('inbox');
         Route::get('/audit', 'audit')->name('audit');
+        Route::get('/persetujuan', [ApprovalController::class, 'index'])->name('approvals.index');
+        Route::get('/persetujuan/{approval}/artefak', [ApprovalController::class, 'artifact'])->whereNumber('approval')->middleware('throttle:30,1,admin-artifact')->name('approvals.artifact');
 
         Route::middleware('throttle:30,1,admin-actions')->group(function () {
             Route::post('/saldo', 'refresh')->middleware('throttle:5,1,admin-sensitive')->name('balance');
             Route::post('/member', 'storeMember')->middleware('throttle:5,1,admin-sensitive')->name('members.store');
             Route::post('/member/{member}/edit', 'saveMemberProfile')->whereNumber('member')->middleware('throttle:5,1,admin-sensitive')->name('members.profile');
             Route::post('/member/{member}', 'updateMember')->middleware('throttle:5,1,admin-sensitive')->name('members.update');
+            Route::post('/transaksi/{transaction}/persetujuan', [ApprovalController::class, 'store'])->middleware('throttle:5,1,admin-sensitive')->name('approvals.store');
+            Route::post('/persetujuan/{approval}', [ApprovalController::class, 'decide'])->whereNumber('approval')->middleware('throttle:5,1,admin-sensitive')->name('approvals.decide');
+            Route::post('/transaksi/{transaction}/webhook', [ApprovalController::class, 'resendWebhook'])->middleware('throttle:5,1,admin-sensitive')->name('transactions.webhook');
             Route::post('/transaksi/{transaction}', 'updateTransaction')->middleware('throttle:5,1,admin-sensitive')->name('transactions.update');
             Route::post('/deposit/aktivasi', 'updateDepositActivation')->middleware('throttle:5,1,admin-sensitive')->name('deposits.activation.update');
-            Route::post('/deposit/{deposit}', 'updateDeposit')->whereNumber('deposit')->name('deposits.update');
+            Route::post('/deposit/{deposit}', 'updateDeposit')->whereNumber('deposit')->middleware('throttle:5,1,admin-sensitive')->name('deposits.update');
             // Didaftarkan sebelum /produk/{product?} agar "massal" tidak terbaca sebagai ID produk.
             Route::post('/produk/massal/pratinjau', 'previewBulkProducts')->middleware('throttle:30,1,admin-actions')->name('products.bulk.preview');
             Route::post('/produk/massal', 'applyBulkProducts')->middleware('throttle:5,1,admin-sensitive')->name('products.bulk.apply');

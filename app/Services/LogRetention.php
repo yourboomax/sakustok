@@ -59,6 +59,7 @@ class LogRetention
         $days = $this->validated($days);
 
         DB::transaction(function () use ($actor, $days, $reason) {
+            AdminAudit::authorize($actor);
             $before = $this->days(lock: true);
             DB::table('settings')->updateOrInsert(['key' => self::KEY], [
                 'value' => json_encode($days, JSON_THROW_ON_ERROR),
@@ -90,17 +91,45 @@ class LogRetention
             }
             $candidates = clone $query;
             if ($table === 'webhook_deliveries') {
-                // WebhookService memakai bukti sukses untuk mencegah pengiriman ulang.
-                // Subquery tabel yang sama hanya di SELECT agar kompatibel dengan MySQL.
-                $candidates->whereNotExists(fn (Builder $pending) => $pending->selectRaw('1')
-                    ->from('webhook_deliveries as pending')
-                    ->whereColumn('pending.transaction_id', 'webhook_deliveries.transaction_id')
-                    ->whereNotNull('pending.next_retry_at'));
+                $results[] = [$table, $days[$table], $this->pruneEvents($query, $now->subDays($days[$table])->toDateTimeString(), $dryRun)];
+
+                continue;
             }
             $results[] = [$table, $days[$table], $dryRun ? $candidates->count() : $this->deleteBatches($candidates, $query)];
         }
 
         return $results;
+    }
+
+    private function pruneEvents(Builder $query, string $cutoff, bool $dryRun): int
+    {
+        $total = 0;
+        $query->select('transaction_id')->distinct()->chunkById(200, function ($orders) use (&$total, $cutoff, $dryRun) {
+            foreach ($orders as $order) {
+                $prune = function () use ($order, $cutoff, $dryRun) {
+                    $query = DB::table('webhook_deliveries')->where('transaction_id', $order->transaction_id);
+                    $rows = (clone $query)->orderBy('attempt')->lockForUpdate()->get();
+                    $count = 0;
+                    if ($rows->contains(fn ($row) => $row->event_id === null && ($row->next_retry_at || $row->claim_token))) {
+                        return 0;
+                    }
+                    $first = $rows->sortBy('id')->whereNotNull('event_id')->first()?->event_id;
+                    foreach ($rows->groupBy(fn ($row) => $row->event_id ?? $first ?? 'legacy') as $event) {
+                        if (! $event->contains(fn ($row) => $row->delivered_at !== null)
+                            || $event->contains(fn ($row) => $row->next_retry_at || $row->claim_token
+                                || $row->delivered_at >= $cutoff || $row->outcome === 'snapshot_invalid')) {
+                            continue;
+                        }
+                        $count += $dryRun ? $event->count() : (clone $query)->whereIntegerInRaw('id', $event->pluck('id'))->delete();
+                    }
+
+                    return $count;
+                };
+                $total += $dryRun ? $prune() : DB::transaction($prune, 3);
+            }
+        }, 'transaction_id');
+
+        return $total;
     }
 
     private function deleteBatches(Builder $candidates, Builder $query): int
