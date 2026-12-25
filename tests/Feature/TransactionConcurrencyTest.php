@@ -17,11 +17,15 @@ use App\Services\LedgerInspection;
 use App\Services\Suppliers\DigiflazzSendLock;
 use App\Services\TransactionProcessor;
 use App\Services\TransactionService;
+use App\Services\TwoFactorService;
 use App\Services\WalletService;
+use Database\Factories\UserFactory;
 use Illuminate\Database\Connection;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
@@ -831,6 +835,35 @@ class TransactionConcurrencyTest extends RaceTestCase
         foreach (['account.admin_credentials_revoked', 'account.two_factor_reset'] as $action) {
             $this->assertSame(1, DB::table('audit_logs')->where('action', $action)->count());
         }
+    }
+
+    public static function promotionCodes(): iterable
+    {
+        yield 'tanpa OTP' => [false];
+        yield 'OTP benar' => [true];
+    }
+
+    #[DataProvider('promotionCodes')]
+    public function test_password_change_waiting_for_a_promotion_follows_the_committed_role(bool $valid): void
+    {
+        $user = User::factory()->create();
+        $holder = $this->holder();
+        $holder->beginTransaction();
+        $holder->table('users')->where('id', $user->id)->update(['role' => 'admin',
+            'two_factor_secret' => Crypt::encryptString(UserFactory::OTP_SECRET), 'two_factor_confirmed_at' => now()]);
+        $child = $this->actor(['mode' => 'password', 'user' => $user->id,
+            'otp' => $valid ? app(TwoFactorService::class)->code(UserFactory::OTP_SECRET, intdiv(now()->timestamp, 30)) : null]);
+        $this->assertWaiting($child, 'row');
+        $holder->commit();
+        [$result] = $this->finish($child);
+
+        // Anak membaca peran member sebelum promosi dikomit; keputusan tetap memakai baris terkunci.
+        $this->assertSame(['member', $valid ? 'ok' : 'otp'], $result);
+        $this->assertSame($valid, Hash::check('another-Strong1!', $user->fresh()->password));
+        $this->assertSame($valid ? 0 : 1, DB::table('security_events')->where('user_id', $user->id)
+            ->where('event', 'auth.two_factor_failed.account')->count());
+        $this->assertSame($valid ? 1 : 0, DB::table('security_events')->where('user_id', $user->id)
+            ->where('event', 'auth.admin_password_changed')->count());
     }
 
     public function test_two_processes_can_consume_the_same_recovery_code_only_once(): void

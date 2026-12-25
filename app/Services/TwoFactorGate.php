@@ -51,8 +51,8 @@ class TwoFactorGate
     }
 
     /**
-     * Panggil di dalam transaksi. Mengunci akun secara eksklusif lalu memakai satu kode TOTP.
-     * Akun tanpa 2FA selalu ditolak.
+     * Ubah akun sendiri di bawah kunci baris. Peran dari baris terkunci yang menentukan apakah kode,
+     * pembatas dan pencatatan 2FA berlaku, bukan peran yang dimuat sesi sebelum kunci diperoleh.
      */
     public function accountChange(Request $request, Closure $change): User
     {
@@ -60,6 +60,9 @@ class TwoFactorGate
         $work = function () use ($request, $change, $id) {
             $user = User::lockForUpdate()->findOrFail($id);
             if ($user->role === 'admin') {
+                if ($this->limited($id)) {
+                    throw $this->limitError();
+                }
                 if (! Hash::check((string) $request->input('current_password'), $user->password)) {
                     throw ValidationException::withMessages(['current_password' => 'Kata sandi tidak cocok.']);
                 }
@@ -71,12 +74,15 @@ class TwoFactorGate
             return $user;
         };
         try {
-            if ($request->user()->role === 'admin') {
-                return $this->transaction($id, 'account', $work);
-            }
-
             return DB::transaction($work, 3);
         } catch (H2hException $error) {
+            // Dicatat sesudah transaksi dibatalkan, agar catatannya tidak ikut hilang.
+            if ($error instanceof TwoFactorFailed) {
+                $this->failed($id, 'account');
+            } elseif ($error->http === 429) {
+                $this->event('auth.two_factor_limited', $id, 429);
+            }
+
             throw ValidationException::withMessages(['otp' => $error->getMessage()]);
         }
     }
@@ -122,6 +128,10 @@ class TwoFactorGate
         });
     }
 
+    /**
+     * Panggil di dalam transaksi. Mengunci akun secara eksklusif lalu memakai satu kode TOTP.
+     * Akun tanpa 2FA selalu ditolak.
+     */
     public function consume(int $userId, ?string $code): void
     {
         $user = User::query()->whereKey($userId)->lockForUpdate()
@@ -155,12 +165,22 @@ class TwoFactorGate
 
     public function ensureNotLimited(int $userId): void
     {
-        if (RateLimiter::tooManyAttempts($this->accountKey($userId), self::MAX_PER_ACCOUNT)
-            || RateLimiter::tooManyAttempts($this->ipKey(), self::MAX_PER_IP)) {
+        if ($this->limited($userId)) {
             $this->event('auth.two_factor_limited', $userId, 429);
 
-            throw new H2hException('29', 'Terlalu banyak kode salah. Coba lagi dalam beberapa menit.', 429);
+            throw $this->limitError();
         }
+    }
+
+    private function limited(int $userId): bool
+    {
+        return RateLimiter::tooManyAttempts($this->accountKey($userId), self::MAX_PER_ACCOUNT)
+            || RateLimiter::tooManyAttempts($this->ipKey(), self::MAX_PER_IP);
+    }
+
+    private function limitError(): H2hException
+    {
+        return new H2hException('29', 'Terlalu banyak kode salah. Coba lagi dalam beberapa menit.', 429);
     }
 
     public function failed(int $userId, string $context): void

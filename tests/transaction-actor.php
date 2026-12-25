@@ -31,6 +31,7 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Tests\RaceDatabase;
 
 require __DIR__.'/../vendor/autoload.php';
@@ -112,6 +113,24 @@ $result = match ($op['mode']) {
         app(LogRetention::class)->prune([], false);
 
         return 'pruned';
+    })(),
+    'password' => (function () use ($app, $op) {
+        // Akun dimuat sebelum promosi dikomit, seperti sesi yang perannya sudah usang.
+        $user = User::findOrFail($op['user']);
+        $role = $user->role;
+        $request = Request::create('/password', 'PUT', array_filter([
+            'current_password' => 'password', 'otp' => $op['otp'] ?? null,
+        ]), server: ['REMOTE_ADDR' => '127.0.0.1']);
+        $app->instance('request', $request);
+        // Sesudah instance(): pengikatan ulang request memasang resolver bawaan auth.
+        $request->setUserResolver(fn () => $user);
+        try {
+            app(TwoFactorGate::class)->changePassword($request, 'another-Strong1!');
+
+            return [$role, 'ok'];
+        } catch (ValidationException $error) {
+            return [$role, array_key_first($error->errors())];
+        }
     })(),
     'recovery' => DB::transaction(fn () => app(TwoFactorGate::class)
         ->consumeRecovery($op['admin'], $op['code'])) ? 'ok' : 'denied',
