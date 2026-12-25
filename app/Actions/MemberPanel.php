@@ -2,6 +2,7 @@
 
 namespace App\Actions;
 
+use App\Models\Announcement;
 use App\Models\BalanceMutation;
 use App\Models\Deposit;
 use App\Models\Product;
@@ -64,7 +65,7 @@ class MemberPanel
             'categoryCounts' => $this->categoryCounts($this->catalog->brands('production')),
             'recent' => $this->orders($user)->with('product:id,name,brand')->latest('id')->limit(5)->get(),
             'recentDeposits' => Deposit::where('user_id', $user->id)->latest('id')->limit(3)->get(),
-            'announcements' => \App\Models\Announcement::visible()->latest('published_at')->limit(3)->get(['id', 'title', 'body', 'level', 'published_at']),
+            'announcements' => Announcement::visible()->latest('published_at')->limit(3)->get(['id', 'title', 'body', 'level', 'published_at']),
         ];
     }
 
@@ -154,7 +155,7 @@ class MemberPanel
             return [];
         }
 
-        return $this->orders($user)->whereKey($ids)->get(['id', 'product_id', 'status', 'sn', 'sn_release_hash', 'needs_review', 'message', 'finalized_at'])
+        return $this->orders($user)->whereKey($ids)->get(['id', 'product_id', 'status', 'sn', 'sn_release_hash', 'sn_approval_id', 'cost', 'max_cost', 'needs_review', 'message', 'finalized_at'])
             ->map(fn (Transaction $order) => [
                 'id' => $order->id, 'status' => $order->status,
                 'label' => self::STATUSES[$order->status] ?? $order->status,

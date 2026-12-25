@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Actions\MemberPanel;
 use App\Services\ApprovalGrant;
 use App\Services\ApprovalService;
 use App\Services\Suppliers\SupplierEvidence;
@@ -92,6 +93,48 @@ class ExcessCostTest extends TestCase
         $this->assertSame(1500, json_decode($audit->after, true)['loss']);
         $this->assertSame(1, $this->audits('approval.approved'));
         $this->assertTrue(SupplierEvidence::intact($this->order->id));
+    }
+
+    public function test_member_polling_verifies_the_consumed_cost_grant_and_exact_serial(): void
+    {
+        $this->hold();
+        $id = $this->propose($this->admin(), ApprovalService::EXCESS, $this->order->id, self::NOTE);
+        $poll = fn () => app(MemberPanel::class)->orderStatuses($this->member, [$this->order->id])[0]['sn'];
+        $this->assertNull($poll());
+        $this->order->sn = 'GAME-123';
+        $this->assertNull($this->order->memberSn());
+        $this->approve($this->admin(), $id);
+        $this->assertSame('GAME-123', $poll());
+        $this->assertSame($id, $this->order->refresh()->sn_approval_id);
+        $this->order->sn = 'OTHER';
+        $this->assertNull($this->order->memberSn());
+        $this->order->update(['sn_approval_id' => null, 'sn_release_hash' => null]);
+        $this->assertNull($poll());
+    }
+
+    public function test_audit_failure_rolls_back_cost_grant_serial_and_webhook(): void
+    {
+        $this->hold();
+        $cost = $this->order->cost;
+        $id = $this->propose($this->admin(), ApprovalService::EXCESS, $this->order->id, self::NOTE);
+        $checker = $this->admin();
+        DB::connection()->beforeExecuting(function ($sql, $bindings) {
+            if (str_contains($sql, 'audit_logs') && in_array('transaction.excess_cost_reconciled', $bindings, true)) {
+                throw new \RuntimeException('audit gagal');
+            }
+        });
+        try {
+            $this->approve($checker, $id);
+            $this->fail('Harus dibatalkan.');
+        } catch (\RuntimeException $error) {
+            $this->assertSame('audit gagal', $error->getMessage());
+        }
+        $this->assertMoney('pending', 0);
+        $this->assertSame([$cost, null, null, null], [$this->order->cost, $this->order->sn, $this->order->sn_approval_id, $this->order->sn_release_hash]);
+        $this->assertSame('pending', $this->approval($id)->status);
+        $this->assertNull($this->approval($id)->executed_at);
+        $this->assertNull($checker->refresh()->two_factor_last_step);
+        $this->assertDatabaseCount('webhook_deliveries', 0);
     }
 
     public function test_admin_form_shows_loss_and_accepts_no_price_override(): void

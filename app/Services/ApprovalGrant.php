@@ -96,11 +96,20 @@ final class ApprovalGrant
             return false;
         }
         $row = DB::table('approval_requests')->useWritePdo()->find($order->sn_approval_id);
-        if (! $row || ! $row->executed_at || ! ($row->data = self::approved($row, 'transaction.release_sn', $order->id))) {
+        if (! $row || ! $row->executed_at) {
             return false;
         }
+        if ($row->action_type === ApprovalService::EXCESS) {
+            // Persetujuan biaya tidak boleh mengesampingkan kebijakan kontak, termasuk setelah kebijakan berubah.
+            $row->data = self::approved($row, ApprovalService::EXCESS, $order->id);
 
-        return IntegrityKey::verify('sn.release.v2', self::releaseFields($row, $sn), $order->sn_release_hash);
+            return $row->data && $row->data['actual_cost'] === $order->cost && $row->data['max_cost'] === $order->max_cost
+                && $order->inspectSerial($sn)[0] === $sn
+                && IntegrityKey::verify('sn.excess.v1', self::releaseFields($row, $sn), $order->sn_release_hash);
+        }
+        $row->data = self::approved($row, 'transaction.release_sn', $order->id);
+
+        return $row->data && IntegrityKey::verify('sn.release.v2', self::releaseFields($row, $sn), $order->sn_release_hash);
     }
 
     private static function approved(object $row, string $type, int $targetId): ?array

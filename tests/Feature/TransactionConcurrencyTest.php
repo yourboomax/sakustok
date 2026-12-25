@@ -317,9 +317,12 @@ class TransactionConcurrencyTest extends RaceTestCase
                 $children[] = $child;
                 $this->assertWaiting($child, 'session', $holder);
             }
+            $callback = $this->actor(['mode' => 'callback', 'data' => $this->order->attempts()->sole()->raw_response]);
+            $this->assertWaiting($callback, 'session', $holder);
         } finally {
             $holder->selectOne('select release_lock(?) as released', [$name]);
         }
+        $this->assertSame('200', $this->finish($callback)[0]);
         $this->assertEqualsCanonicalizing(['24', 'ok'], array_map(fn ($child) => $this->finish($child)[0], $children));
         $this->assertCounts('success', 1, 1, 0);
         $this->assertSame(21000, $this->order->refresh()->cost);

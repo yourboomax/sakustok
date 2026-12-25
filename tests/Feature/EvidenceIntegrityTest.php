@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\BalanceMutation;
+use App\Services\ApprovalService;
 use App\Services\EvidenceArtifact;
 use App\Services\IntegrityKey;
 use App\Services\Suppliers\AttemptEvidence;
@@ -101,6 +102,19 @@ class EvidenceIntegrityTest extends RaceTestCase
         $this->assertSame('pending', $attempt->refresh()->result);
         $this->assertTrue($this->order->refresh()->needs_review);
         $this->assertMoney('pending', 0);
+    }
+
+    public function test_missing_success_evidence_prevents_excess_cost_approval(): void
+    {
+        $this->supplier(fn ($request) => $this->success($request, ['price' => 21000]));
+        $this->processor->process($this->order->id);
+        $id = $this->propose($this->admin(), ApprovalService::EXCESS, $this->order->id, ['note' => 'Tagihan diperiksa']);
+        $this->dropTrigger('supplier_evidence_no_delete');
+        DB::table('supplier_evidence')->where('transaction_id', $this->order->id)->delete();
+        $this->assertRefused('22', fn () => $this->approve($this->admin(), $id));
+        $this->assertNull($this->approval($id)->executed_at);
+        $this->assertMoney('pending', 0);
+        $this->assertDatabaseCount('webhook_deliveries', 0);
     }
 
     public function test_financial_triggers_and_pending_evidence_checkpoint(): void

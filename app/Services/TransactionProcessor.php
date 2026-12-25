@@ -554,7 +554,7 @@ class TransactionProcessor
         [$sn, $issue] = $order->inspectSerial($attempt->raw_response['sn'] ?? null);
         $order->cost = $snapshot['actual_cost'];
         $order->needs_review = $issue !== null || $this->heldForReview($order);
-        if (! $this->finish($order, 'success', $sn)) {
+        if (! $this->finish($order, 'success', $sn, $grant)) {
             throw new H2hException('24', 'Pesanan tidak dapat diselesaikan.', 409);
         }
         AdminAudit::record($checker, 'transaction.excess_cost_reconciled', 'transaction', $order->id,
@@ -575,13 +575,17 @@ class TransactionProcessor
         return is_int($price) && $price > 0 ? $price : null;
     }
 
-    private function finish(Transaction $order, string $status, ?string $sn = null): bool
+    private function finish(Transaction $order, string $status, ?string $sn = null, ?object $costGrant = null): bool
     {
         $values = [
             'status' => $status, 'sn' => $sn, 'finalized_at' => now(), 'cost' => $order->cost,
             'needs_review' => $order->needs_review,
             'message' => $status === 'success' ? 'Transaksi berhasil.' : 'Transaksi gagal.',
         ];
+        if ($costGrant && $sn !== null) {
+            $values['sn_approval_id'] = $costGrant->id;
+            $values['sn_release_hash'] = IntegrityKey::mac('sn.excess.v1', ApprovalGrant::releaseFields($costGrant, $sn));
+        }
         if ($status === 'failed' && $order->mode === 'production') {
             if (($reason = AttemptEvidence::refundBlock($order->refresh())) !== null) {
                 $this->holdRefund($order, $reason);
