@@ -159,6 +159,15 @@ $result = match ($op['mode']) {
     })(),
     'settle' => app(TransactionProcessor::class)->settleStoppedSend($op['trx_id'], $op['token'], $op['admin'], 'Uji konkurensi',
         app(TwoFactorService::class)->code(UserFactory::OTP_SECRET, intdiv(now()->timestamp, 30)), $op['release'] ?? false) ? 'settled' : 'refused',
+    'reset-admin' => (function () use ($op) {
+        try {
+            app(TwoFactorGate::class)->resetAdmin(User::findOrFail($op['target']), User::findOrFail($op['admin']), 'Ponsel hilang', $op['otp']);
+
+            return 'reset';
+        } catch (H2hException $error) {
+            return $error->reason;
+        }
+    })(),
     'approve' => (function () use ($op) {
         try {
             app(ApprovalService::class)->approve(User::findOrFail($op['admin']), $op['approval'], $op['decision'] ?? (string) Str::uuid(), 'Uji konkurensi', $op['otp'], $op['check'] ?? []);

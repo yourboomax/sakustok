@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Middleware\RequireAdminTwoFactor;
 use App\Models\User;
+use App\Services\CredentialService;
 use App\Services\H2hException;
 use App\Services\TwoFactorFailed;
 use App\Services\TwoFactorGate;
@@ -105,6 +106,7 @@ class TwoFactorController extends Controller
                 ])->save();
                 if ($locked->role === 'admin') {
                     $locked->revokeAdminSessions();
+                    app(CredentialService::class)->revokeForAdminReset($locked, $locked);
                 }
                 $this->log($request, $locked, 'disabled');
             });

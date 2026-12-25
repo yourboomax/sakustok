@@ -79,6 +79,35 @@ class TwoFactorGate
         }
     }
 
+    public function resetAdmin(User $target, User $approver, string $reason, string $code): void
+    {
+        if ($target->is($approver) || mb_strlen(trim($reason)) < 5 || mb_strlen($reason) > 200) {
+            throw new H2hException('13', 'Pilih admin berbeda dan isi alasan yang valid.', 403);
+        }
+        $this->transaction($approver->id, 'reset', function () use ($approver, $target, $reason, $code) {
+            // Urutan kunci akun menaik, sama dengan ApprovalService.
+            foreach ($approver->id < $target->id ? [$approver, $target] : [$target, $approver] as $user) {
+                User::whereKey($user->id)->lockForUpdate()->firstOrFail();
+            }
+            if (! ActiveAccount::lock($approver->id, exclusive: true)->isAdmin()) {
+                throw new H2hException('13', 'Admin yang menyetujui tidak aktif.', 403);
+            }
+            $this->consume($approver->id, $code);
+            $locked = User::where('role', 'admin')->lockForUpdate()->find($target->id);
+            if (! $locked?->hasTwoFactor()) {
+                throw new H2hException('13', 'Akun sudah direset.', 409);
+            }
+            $locked->revokeAdminSessions();
+            app(CredentialService::class)->revokeForAdminReset($locked, $approver);
+            $locked->forceFill([
+                'two_factor_secret' => null, 'two_factor_recovery_codes' => null, 'two_factor_confirmed_at' => null,
+            ])->save();
+            DB::table('security_events')->insert(['event' => 'auth.two_factor_reset', 'user_id' => $target->id, 'created_at' => now()]);
+            DB::table('audit_logs')->insert(['actor_id' => $approver->id, 'action' => 'account.two_factor_reset', 'subject_type' => 'user',
+                'subject_id' => $target->id, 'after' => json_encode(['reason' => $reason, 'operator' => get_current_user()], JSON_THROW_ON_ERROR), 'created_at' => now()]);
+        });
+    }
+
     public function consume(int $userId, ?string $code): void
     {
         $user = User::query()->whereKey($userId)->lockForUpdate()

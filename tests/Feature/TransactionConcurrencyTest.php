@@ -816,6 +816,20 @@ class TransactionConcurrencyTest extends RaceTestCase
         $this->assertSame(2, BalanceMutation::where('type', 'adjustment')->count());
     }
 
+    public function test_two_admin_resets_revoke_both_modes_once(): void
+    {
+        app(CredentialService::class)->issue($this->member, 'sandbox', [], null);
+        $this->member->forceFill(['role' => 'admin', 'two_factor_confirmed_at' => now()])->save();
+        $results = $this->race('users', $this->member->id, array_map(fn ($actor) => fn () => $this->actor([
+            'mode' => 'reset-admin', 'admin' => $actor->id, 'target' => $this->member->id, 'otp' => $this->otp($actor),
+        ]), [$this->admin(), $this->admin()]));
+        $this->assertEqualsCanonicalizing(['13', 'reset'], array_column($results, 0));
+        $this->assertSame(2, $this->member->apiCredentials()->whereNotNull('revoked_at')->count());
+        foreach (['account.admin_credentials_revoked', 'account.two_factor_reset'] as $action) {
+            $this->assertSame(1, DB::table('audit_logs')->where('action', $action)->count());
+        }
+    }
+
     public function test_two_processes_can_consume_the_same_recovery_code_only_once(): void
     {
         $admin = $this->admin();
