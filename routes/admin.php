@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\Route;
 
 Route::prefix('admin')->name('admin.')->controller(AdminController::class)
     ->middleware(['auth', 'verified', 'can:admin', 'admin.2fa', 'cache.headers:no_store;private'])->group(function () {
-        Route::get('/', 'index')->name('index');
+        Route::get('/', 'index')->middleware('throttle:30,1,admin-finance')->name('index');
         Route::get('/pemasok/{id?}', [SellerComparisonController::class, '__invoke'])->whereNumber('id')->name('sellers');
         Route::prefix('monitoring')->name('monitor.')->controller(MonitoringController::class)->group(function () {
             Route::get('/', 'index')->name('index');
@@ -43,7 +43,7 @@ Route::prefix('admin')->name('admin.')->controller(AdminController::class)
         Route::get('/produk/massal', 'bulkProducts')->name('products.bulk');
         Route::get('/produk/baru', 'product')->name('products.create');
         Route::get('/produk/{product}', 'product')->name('products.show');
-        Route::get('/rekonsiliasi', 'reconciliation')->name('reconciliation');
+        Route::get('/rekonsiliasi', 'reconciliation')->middleware('throttle:30,1,admin-finance')->name('reconciliation');
         Route::get('/pengumuman', 'announcements')->name('announcements.index');
     Route::post('/pengumuman/{announcement?}', 'saveAnnouncement')->whereNumber('announcement')->middleware('throttle:5,1,admin-sensitive')->name('announcements.save');
         Route::get('/pengaturan', 'settings')->name('settings');

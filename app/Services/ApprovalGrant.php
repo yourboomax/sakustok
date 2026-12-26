@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Transaction;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -123,20 +124,50 @@ final class ApprovalGrant
         return self::validDecision($row, $type, $targetId) ? self::payload($row) : null;
     }
 
-    /** Pemeriksaan baca saja untuk laporan. Tidak memberikan izin eksekusi. */
+    /**
+     * Pemeriksaan baca saja untuk laporan, per pesanan. Tidak memberikan izin eksekusi.
+     * Dua persetujuan terpakai untuk pesanan yang sama ditolak (null).
+     */
     public static function reconciledCosts(array $ids): array
     {
-        $grants = DB::table('approval_requests')->where('target_type', 'transaction')->whereIntegerInRaw('target_id', $ids)
-            ->where('action_type', ApprovalService::EXCESS)->whereNotNull('executed_at')->get();
-        $audits = DB::table('audit_logs')->whereIn('request_id', $grants->pluck('request_id'))->get()->keyBy('request_id');
         $result = [];
-        foreach ($grants as $grant) {
+        foreach (self::executedBatch(ApprovalService::EXCESS, 'target_id', $ids) as [$grant, $payload]) {
             $id = (int) $grant->target_id;
-            $result[$id] = ! array_key_exists($id, $result) && self::validDecision($grant, ApprovalService::EXCESS, $id)
-                ? self::verifiedPayload($grant, $audits->get($grant->request_id)) : null;
+            $result[$id] = array_key_exists($id, $result) || $payload === null ? null : $payload + ['approval_id' => (int) $grant->id];
         }
 
         return $result;
+    }
+
+    /** Versi batch dari executed() untuk laporan, per ID persetujuan: target pesanan dan isi pengajuan. */
+    public static function executedPayloads(array $approvalIds, string $type): array
+    {
+        $result = [];
+        foreach (self::executedBatch($type, 'id', $approvalIds) as [$grant, $payload]) {
+            if ($payload !== null) {
+                $result[(int) $grant->id] = ['target' => (int) $grant->target_id, 'data' => $payload];
+            }
+        }
+
+        return $result;
+    }
+
+    /** @return list<array{0: object, 1: ?array}> */
+    private static function executedBatch(string $type, string $column, array $ids): array
+    {
+        if (! $ids) {
+            return [];
+        }
+        $grants = DB::table('approval_requests')->where('target_type', 'transaction')->whereIntegerInRaw($column, $ids)
+            ->where('action_type', $type)->whereNotNull('executed_at')->get();
+        $audits = DB::table('audit_logs')->whereIn('request_id', $grants->pluck('request_id'))->get()->keyBy('request_id');
+
+        return $grants->map(fn ($grant) => [$grant,
+            self::validDecision($grant, $type, (int) $grant->target_id)
+                // consume() menolak persetujuan kedaluwarsa. Eksekusi sesudah tenggat tidak sah.
+                && Carbon::parse($grant->executed_at)->lte(Carbon::parse($grant->expires_at))
+                ? self::verifiedPayload($grant, $audits->get($grant->request_id)) : null,
+        ])->all();
     }
 
     private static function validDecision(object $row, string $type, int $targetId): bool

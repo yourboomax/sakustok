@@ -85,8 +85,9 @@ class PerformanceRegressionTest extends TestCase
         }
 
         $this->assertSame($counts[1_000], $counts[100_000], 'Jumlah kueri harus tetap saat volume naik 100 kali.');
-        $this->assertLessThanOrEqual(10, $counts[100_000]['/admin']);
-        $this->assertLessThanOrEqual(10, $counts[100_000]['month']);
+        // Satu kueri tambahan menghitung sukses tanpa waktu selesai.
+        $this->assertLessThanOrEqual(11, $counts[100_000]['/admin']);
+        $this->assertLessThanOrEqual(11, $counts[100_000]['month']);
         $this->assertLessThanOrEqual(3, $counts[100_000]['/admin/transaksi']);
 
         $this->actingAs($members->first())->get('/admin')->assertForbidden();

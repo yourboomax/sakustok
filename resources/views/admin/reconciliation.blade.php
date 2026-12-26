@@ -24,7 +24,7 @@
                                 'estimated' => 'Estimasi harga', 'transcription' => 'Estimasi operator',
                                 'disputed' => 'Sengketa', 'held' => 'Pending di atas batas', default => 'Tidak diketahui',
                             } }}</td>
-                            <td class="p-3">{{ $item->state === 'held' ? 'Belum selesai' : $item->since->format('d/m/Y H:i') }}</td>
+                            <td class="p-3">{{ $item->status === 'pending' ? 'Belum selesai' : $item->since->format('d/m/Y H:i') }}</td>
                             <td class="p-3">{{ $item->since->locale('id')->diffForHumans(null, true) }}</td>
                             <td class="min-w-40 p-3">{{ $item->reason }}</td>
                             <td class="p-3"><a class="font-semibold text-indigo-700 underline" aria-label="Detail transaksi {{ $item->trx_id }}" href="{{ route('admin.transactions.show', $item->id) }}">Lihat</a></td>
@@ -36,6 +36,9 @@
             </table>
         </div>
         {{ $costQueue->links() }}
+        @if ($costQueue->currentPage() === \App\Services\FinancialReport::MAX_PAGE)
+            <p class="text-sm text-slate-700">Ini halaman terakhir yang dapat dibuka. Persempit rentang tanggal untuk melihat data lainnya.</p>
+        @endif
     </x-admin.card>
     <x-admin.card title="Selisih saldo member saat ini">
         <p class="text-sm text-slate-600">Saldo tersimpan dibandingkan dengan jumlah seluruh mutasi per akun, tanpa mengubah saldo.</p>

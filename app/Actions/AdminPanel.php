@@ -191,7 +191,7 @@ class AdminPanel
     public function reconcile(AdminReconciliationService $service, array $filters = []): array
     {
         $report = new FinancialReport($filters);
-        $input = validator($filters, ['cost_page' => ['sometimes', 'integer', 'min:1', 'max:1000000']])->validate();
+        $input = validator($filters, ['cost_page' => ['sometimes', 'integer', 'min:1', 'max:'.FinancialReport::MAX_PAGE]])->validate();
 
         return [
             'reportPeriod' => $report,

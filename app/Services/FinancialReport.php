@@ -29,6 +29,11 @@ final class FinancialReport
         'held' => 'Biaya di atas batas, menunggu rekonsiliasi',
     ];
 
+    private const PAGE_SIZE = 25;
+
+    /** Paginasi memakai offset. Halaman lebih dalam dicapai dengan mempersempit rentang tanggal. */
+    public const MAX_PAGE = 200;
+
     public readonly CarbonImmutable $start;
 
     public readonly CarbonImmutable $until;
@@ -68,7 +73,8 @@ final class FinancialReport
             $verifiedRevenue = $verifiedCost = $estimatedRevenue = $estimatedCost = $revenue = $exposure = 0;
             $oldest = null;
             foreach ($this->classified() as [$order, $state]) {
-                $counts[$state]++;
+                // Pending yang tidak dapat direkonsiliasi tetap pending di atas batas pada hitungan uang.
+                $counts[$order->status === 'pending' && $state === 'disputed' ? 'held' : $state]++;
                 if ($state !== 'verified') {
                     $since = $order->status === 'pending' ? $order->created_at : $order->finalized_at;
                     if (! $oldest || $since < $oldest) {
@@ -100,15 +106,30 @@ final class FinancialReport
                 'provisionalProfit' => $estimatedRevenue - $estimatedCost,
                 'unverifiedCount' => $counts['estimated'] + $counts['transcription'] + $counts['unknown'] + $counts['disputed'],
                 'pending' => $counts['pending'] + $counts['held'], 'counts' => $counts, 'oldest' => $oldest ? CarbonImmutable::parse($oldest, 'UTC') : null,
-            ];
+            ] + $this->unfinalized();
         });
+    }
+
+    /** Anomali di luar periode: sukses tanpa waktu selesai tidak bisa diakui pada tanggal mana pun. */
+    private function unfinalized(): array
+    {
+        $query = DB::table('transactions')->where('environment', TradingMode::current())->where('mode', 'production')
+            ->where('status', 'success')->whereNull('finalized_at');
+        $count = (clone $query)->count();
+
+        return [
+            'unfinalizedSuccessCount' => $count,
+            'unfinalizedSuccess' => $count ? $query->orderBy('id')->limit(5)->get(['id', 'trx_id']) : collect(),
+        ];
     }
 
     /** Urut berdasarkan waktu pengakuan, atau waktu dibuat untuk pending di atas batas. */
     public function queue(int $page = 1): Paginator
     {
+        $page = max(1, min($page, self::MAX_PAGE));
+
         return DB::transaction(function () use ($page) {
-            $size = 25;
+            $size = self::PAGE_SIZE;
             $skip = ($page - 1) * $size;
             $states = [];
             foreach ($this->classified(true) as [$order, $state]) {
@@ -126,15 +147,26 @@ final class FinancialReport
                 ->leftJoin('products as p', 't.product_id', '=', 'p.id')
                 ->leftJoin('supplier_products as sp', 't.supplier_product_id', '=', 'sp.id')
                 ->whereIn('t.id', array_keys($states))
-                ->get(['t.id', 't.trx_id', 't.cost', 't.created_at', 't.finalized_at', 'p.name as product', 'u.name as member', 'sp.supplier'])
+                ->get(['t.id', 't.trx_id', 't.status', 't.cost', 't.created_at', 't.finalized_at', 'p.name as product', 'u.name as member', 'sp.supplier'])
                 ->keyBy('id');
             $items = [];
             foreach ($states as $id => $state) {
                 $row = $details->get($id);
+                $since = $row?->status === 'pending' ? $row->created_at : $row?->finalized_at;
+                // Baris dapat berubah di antara dua kueri pada isolasi READ COMMITTED.
+                if (! $since) {
+                    continue;
+                }
                 $row->state = $state;
-                $row->reason = self::REASONS[$state];
-                $row->since = CarbonImmutable::parse($state === 'held' ? $row->created_at : $row->finalized_at, 'UTC')->timezone('Asia/Jakarta');
+                $row->reason = $row->status === 'pending' && $state === 'disputed'
+                    ? 'Bukti pemasok ditolak, biaya tidak dapat direkonsiliasi' : self::REASONS[$state];
+                $row->since = CarbonImmutable::parse($since, 'UTC')->timezone('Asia/Jakarta');
                 $items[] = $row;
+            }
+
+            // Halaman terakhir tidak menawarkan halaman berikutnya yang pasti ditolak.
+            if ($page === self::MAX_PAGE) {
+                $items = array_slice($items, 0, $size);
             }
 
             return new Paginator($items, $size, $page, ['pageName' => 'cost_page', 'path' => Paginator::resolveCurrentPath()]);
@@ -150,6 +182,8 @@ final class FinancialReport
         return $total + $amount;
     }
 
+    private const REJECTED_EVIDENCE = ['conflict', 'buyer_mismatch', 'expired'];
+
     private const AUDIT_ACTIONS = [
         'transaction.conflict', 'transaction.review_required', 'transaction.success_review', 'transaction.excess_cost_reconciled',
     ];
@@ -162,57 +196,122 @@ final class FinancialReport
             return $query->where('status', $status)->where($field, '>=', $this->start->utc())
                 ->where($field, '<', $this->until->addDay()->utc());
         };
-        $orders->select(['id', 'price', 'cost', 'status', 'created_at', 'finalized_at', 'max_cost', 'conflict_at', 'evidence_count'])
-            ->selectSub(DB::table('audit_logs')->select('id')->where('subject_type', 'transaction')
-                ->whereColumn('subject_id', 'transactions.id')->whereIn('action', self::AUDIT_ACTIONS)->limit(1), 'audit_id');
+        $orders->select(['id', 'price', 'cost', 'status', 'created_at', 'finalized_at', 'max_cost', 'conflict_at', 'evidence_count']);
+        // Pesanan berbukti selalu diperiksa. Penanda audit dan bukti yatim hanya dicari untuk yang tanpa bukti.
+        // CASE mencegah pencarian indeks sama sekali; syarat di dalam subkueri tidak mencegahnya.
+        foreach ([
+            'audit_id' => DB::table('audit_logs')->select('id')->where('subject_type', 'transaction')
+                ->whereColumn('subject_id', 'transactions.id')->whereIn('action', self::AUDIT_ACTIONS)->limit(1),
+            'orphan_id' => DB::table('supplier_evidence')->select('id')->whereColumn('transaction_id', 'transactions.id')
+                ->whereIn('classification', self::REJECTED_EVIDENCE)->limit(1),
+        ] as $alias => $lookup) {
+            $orders->selectRaw("CASE WHEN evidence_count = 0 THEN ({$lookup->toSql()}) END AS {$alias}", $lookup->getBindings());
+        }
         $success = $range(clone $orders, 'success', 'finalized_at')->addSelect('finalized_at as moment');
         $pending = $range(clone $orders, 'pending', 'created_at')->addSelect('created_at as moment');
-        $ids = $success->unionAll($pending);
         if ($queue) {
-            $ids->orderBy('moment')->orderBy('id');
+            // Pending biasa tidak pernah masuk antrean. Jangan ikut diurutkan.
+            $pending->whereExists(DB::table('audit_logs')->selectRaw('1')->where('subject_type', 'transaction')
+                ->whereColumn('subject_id', 'transactions.id')->where('action', 'transaction.review_required'));
         }
-        foreach ($ids->cursor()->chunk($queue ? 100 : 1000) as $chunk) {
+        $rows = $success->unionAll($pending);
+        if ($queue) {
+            $rows->orderBy('moment')->orderBy('id');
+        }
+        // Halaman pertama antrean biasanya cukup dari kelompok kecil. Antrean jarang dibaca per 500.
+        foreach (self::batches($rows->cursor(), $queue ? 100 : 1000, $queue ? 500 : 1000) as $chunk) {
             $inspect = $chunk->filter(fn ($row) => $row->audit_id !== null || $row->conflict_at !== null
                 || $row->cost > $row->max_cost || $row->evidence_count > 0)->pluck('id')->all();
             $states = $inspect ? $this->classifications($inspect) : [];
             foreach ($chunk as $row) {
-                yield [$row, $states[$row->id] ?? ($row->status === 'pending' ? 'pending' : 'unknown')];
+                yield [$row, $row->orphan_id !== null && $row->status === 'success' ? 'disputed'
+                    : $states[$row->id] ?? ($row->status === 'pending' ? 'pending' : 'unknown')];
             }
         }
     }
 
+    private static function batches(iterable $rows, int $first, int $rest): \Generator
+    {
+        $batch = [];
+        $size = $first;
+        foreach ($rows as $row) {
+            $batch[] = $row;
+            if (count($batch) === $size) {
+                yield collect($batch);
+                $batch = [];
+                $size = $rest;
+            }
+        }
+        if ($batch) {
+            yield collect($batch);
+        }
+    }
+
+    /** Baca semua pembanding secara batch. Data yang hilang di antara kueri selalu gagal tertutup. */
     private function classifications(array $batch): array
     {
         $states = [];
-        $transactions = DB::table('transactions')->whereIntegerInRaw('id', $batch)->get(['id', 'trx_id', 'user_id', 'product_id', 'status', 'cost', 'price', 'max_cost',
-            'destination', 'zone', 'supplier_product_id', 'send_token', 'buyer_hash', 'evidence_count', 'conflict_at', 'finalized_at', 'created_at'])->keyBy('id');
+        $transactions = DB::table('transactions')->whereIntegerInRaw('id', $batch)->get(['id', 'trx_id', 'user_id', 'product_id', 'environment',
+            'status', 'cost', 'price', 'max_cost', 'destination', 'zone', 'supplier_product_id', 'send_token', 'buyer_hash', 'evidence_count',
+            'conflict_at', 'finalized_at', 'created_at'])->keyBy('id');
         $logs = DB::table('audit_logs')->where('subject_type', 'transaction')->whereIntegerInRaw('subject_id', $batch)
             ->whereIn('action', self::AUDIT_ACTIONS)
             ->get(['subject_id', 'action', 'after'])->groupBy('subject_id');
-        $evidenced = $transactions->filter(fn ($o) => $o->status === 'success' && $o->evidence_count > 0)->keys()->all();
+        $success = $transactions->filter(fn ($o) => $o->status === 'success');
+        $evidenced = $success->filter(fn ($o) => $o->evidence_count > 0)->keys()->all();
         $attempts = TransactionAttempt::whereIntegerInRaw('transaction_id', $evidenced)->get()->sortBy('id')->groupBy('transaction_id');
         $anchors = DB::table('supplier_evidence_anchors')->whereIntegerInRaw('transaction_id', $evidenced)->get()->keyBy('transaction_id');
-        $proofs = DB::table('supplier_evidence')->whereIntegerInRaw('transaction_id', $evidenced)->orderBy('sequence')->get()->groupBy('transaction_id');
-        $excess = $transactions->filter(fn ($o) => $o->status === 'success' && $o->cost > $o->max_cost)->keys()->all();
-        $grants = $excess ? ApprovalGrant::reconciledCosts($excess) : [];
-        foreach ($batch as $id) {
-            $order = $transactions->get($id);
+        // Pending di atas batas juga memerlukan buktinya untuk tahu apakah masih dapat direkonsiliasi.
+        $held = $transactions->filter(fn ($o) => $o->status === 'pending' && $o->evidence_count > 0
+            && $logs->get($o->id, collect())->contains('action', 'transaction.review_required'))->keys()->all();
+        $proofs = DB::table('supplier_evidence')->whereIntegerInRaw('transaction_id', [...$evidenced, ...$held])
+            ->orderBy('sequence')->get()->groupBy('transaction_id');
+        $ledger = DB::table('balance_mutations')->where('reference_type', 'transaction')->whereIntegerInRaw('reference_id', $success->keys()->all())
+            ->get(['reference_id', 'type', 'user_id', 'amount'])->groupBy('reference_id');
+        $sellers = DB::table('supplier_products')->whereIntegerInRaw('id', $success->pluck('supplier_product_id')->filter()->unique()->values()->all())
+            ->get(['id', 'product_id', 'supplier', 'buyer_sku_code'])->keyBy('id');
+        $excess = $success->filter(fn ($o) => $o->cost > $o->max_cost)->keys()->all();
+        $grants = ApprovalGrant::reconciledCosts($excess);
+        $operator = ApprovalGrant::executedPayloads($proofs->flatten(1)->where('trust', SupplierEvidence::TRANSCRIPTION)
+            ->pluck('approval_id')->filter()->unique()->values()->all(), 'transaction.evidence');
+        foreach ($transactions as $id => $order) {
             $states[$id] = $this->classify((new Transaction)->newFromBuilder($order), $logs->get($id, collect()), $attempts->get($id, collect()),
-                $anchors->get($id), $proofs->get($id, collect())->all(), $grants[$id] ?? null);
+                $anchors->get($id), $proofs->get($id, collect())->all(), $grants[$id] ?? null, $ledger->get($id, collect()),
+                $sellers->get($order->supplier_product_id), $operator);
         }
 
         return $states;
     }
 
-    private function classify(Transaction $order, Collection $logs, Collection $attempts, ?object $anchor, array $rows, ?array $grant): string
+    private function classify(Transaction $order, Collection $logs, Collection $attempts, ?object $anchor, array $rows, ?array $grant,
+        Collection $ledger, ?object $seller, array $operator): string
     {
-        $review = $logs->firstWhere('action', 'transaction.review_required');
+        $reviews = $logs->where('action', 'transaction.review_required');
+        $rejected = collect($rows)->contains(fn ($row) => in_array($row->classification, self::REJECTED_EVIDENCE, true));
         if ($order->status === 'pending') {
-            return $review && (json_decode($review->after, true)['reason'] ?? null) === 'above_max_cost' ? 'held' : 'pending';
+            if (! $reviews->contains(fn ($log) => (json_decode($log->after ?? '', true)['reason'] ?? null) === 'above_max_cost')) {
+                return 'pending';
+            }
+
+            // Sama dengan excessCost(): bukti ditolak pada upaya mana pun menutup rekonsiliasi.
+            return $rejected ? 'disputed' : 'held';
         }
-        if ($order->conflict_at || $logs->contains('action', 'transaction.conflict')
-            || (($review || $order->cost > $order->max_cost || $logs->contains('action', 'transaction.excess_cost_reconciled')) && ! $grant)) {
+        // Konflik yang dapat dibuktikan didahulukan, juga bila rantai atau hitungan bukti sudah rusak.
+        if ($order->conflict_at || $logs->contains('action', 'transaction.conflict') || $rejected
+            || (($reviews->isNotEmpty() || $order->cost > $order->max_cost || $logs->contains('action', 'transaction.excess_cost_reconciled')) && ! $grant)
+            || ($grant && ! $logs->contains(fn ($log) => $log->action === 'transaction.excess_cost_reconciled'
+                && (json_decode($log->after ?? '', true)['approval_id'] ?? null) === $grant['approval_id']))) {
             return 'disputed';
+        }
+        // Setiap penjualan sukses production mendebit dompet sekali dalam transaksi pembuatannya, dan
+        // pengembalian dana hanya untuk pesanan gagal. Data yang bertentangan berbeda dari data yang hilang.
+        $purchase = $ledger->firstWhere('type', 'purchase');
+        if ($ledger->contains('type', 'refund')
+            || ($purchase && ((int) $purchase->user_id !== (int) $order->user_id || (int) $purchase->amount !== -$order->price))) {
+            return 'disputed';
+        }
+        if (! $purchase || $order->price <= 0) {
+            return 'unknown';
         }
         $estimated = false;
         foreach ($logs->where('action', 'transaction.success_review') as $log) {
@@ -228,8 +327,13 @@ final class FinancialReport
             }
         }
         $attempt = $attempts->last();
-        if (! $attempt || $attempt->result !== 'success' || $attempt->send_state !== AttemptEvidence::STARTED
+        $transcribed = $attempt?->trust === SupplierEvidence::TRANSCRIPTION;
+        // Data lama tanpa status kirim hanya sah untuk jalur bukti alternatif, sama dengan evidenceTarget().
+        if (! $attempt || $attempt->result !== 'success'
+            || ! ($attempt->send_state === AttemptEvidence::STARTED || ($transcribed && $attempt->send_state === null))
             || $order->send_token !== null || ! $order->supplier_product_id || $order->supplier_product_id !== $attempt->supplier_product_id
+            || ! $seller || (int) $seller->product_id !== (int) $order->product_id || $seller->supplier === 'sandbox'
+            || $seller->buyer_sku_code !== ($attempt->request['buyer_sku_code'] ?? null)
             || $attempts->slice(0, -1)->contains(fn ($a) => $a->result !== 'failed')) {
             return $estimated ? 'estimated' : 'unknown';
         }
@@ -239,11 +343,10 @@ final class FinancialReport
         }
         $covered = [];
         $signed = null;
+        $approved = false;
+        $unusable = false;
         foreach ($rows as $row) {
             $covered[$row->transaction_attempt_id] = true;
-            if (in_array($row->classification, ['conflict', 'buyer_mismatch', 'expired'], true)) {
-                return 'disputed';
-            }
             if (! in_array($row->classification, ['acknowledged', 'pending', 'failed', 'success'], true)) {
                 return 'unknown';
             }
@@ -258,25 +361,35 @@ final class FinancialReport
                     || AttemptEvidence::result($order, $attempt, $row->data) !== 'success') {
                     return 'unknown';
                 }
-                $price = TransactionProcessor::providerPrice($row->data['price'] ?? null);
+                $raw = $row->data['price'] ?? null;
+                $price = TransactionProcessor::providerPrice($raw);
                 if ($price !== null && $price !== $order->cost) {
                     return 'disputed';
                 }
-                if ($price === null && ! $estimated) {
-                    return 'unknown';
+                if ($price !== null) {
+                    $signed ??= $row;
+                } elseif ($raw !== null && ! $estimated) {
+                    // Nilai tidak terbaca bukan sekadar duplikat tanpa harga.
+                    $unusable = true;
                 }
-                $signed ??= $row;
-            } elseif ($attempt->trust !== SupplierEvidence::TRANSCRIPTION) {
+            } elseif (! $transcribed) {
                 return 'disputed';
+            } else {
+                $approved = $approved || $this->approvedStatement($order, $attempt, $row, $operator);
             }
         }
-        if ($attempt->trust === SupplierEvidence::TRANSCRIPTION) {
-            return 'transcription';
+        if ($unusable) {
+            return 'unknown';
+        }
+        if ($transcribed) {
+            return $approved ? 'transcription' : 'unknown';
         }
         if ($estimated) {
             return 'estimated';
         }
-        if (! $signed || $attempt->approval_id || array_diff($attempts->pluck('id')->all(), array_keys($covered))
+        // Callback tanpa harga tidak membatalkan bukti harga sebelumnya, tetapi juga tidak membuktikan apa pun.
+        if (! $signed || $attempt->approval_id || ($order->environment === 'live' && ! $order->buyer_hash)
+            || array_diff($attempts->pluck('id')->all(), array_keys($covered))
             || TransactionProcessor::providerPrice($attempt->raw_response['price'] ?? null) !== $order->cost
             || ! AttemptEvidence::verified($order, $attempt, 'success', $rows)) {
             return 'unknown';
@@ -296,5 +409,18 @@ final class FinancialReport
         }
 
         return 'verified';
+    }
+
+    /** Baris transkripsi harus berasal dari persetujuan bukti dua admin yang sudah dijalankan untuk upaya ini. */
+    private function approvedStatement(Transaction $order, TransactionAttempt $attempt, object $row, array $operator): bool
+    {
+        $grant = $operator[(int) $row->approval_id] ?? null;
+        $statement = $row->data['statement'] ?? null;
+
+        return $row->trust === SupplierEvidence::TRANSCRIPTION && $row->source === 'dual_control'
+            && (int) $row->approval_id === (int) $attempt->approval_id && $grant && $grant['target'] === $order->id
+            && ($grant['data']['attempt_id'] ?? null) === $attempt->id && ($grant['data']['result'] ?? null) === 'success'
+            && is_array($statement) && ($statement['status'] ?? null) === 'Sukses'
+            && AttemptEvidence::matches($order, $attempt, $statement);
     }
 }

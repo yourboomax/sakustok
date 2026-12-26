@@ -120,6 +120,11 @@ class AdminAnnouncementsAndFinanceTest extends TestCase
                 'created_at' => '2026-12-30 10:00:00', 'finalized_at' => $status === 'pending' ? null : $created,
             ]);
             if ($status === 'success') {
+                // Setiap pesanan production didebit saat dibuat.
+                DB::table('balance_mutations')->insert([
+                    'user_id' => $member->id, 'type' => 'purchase', 'amount' => -$price, 'balance_after' => 0,
+                    'reference_type' => 'transaction', 'reference_id' => $order, 'created_at' => $created,
+                ]);
                 DB::table('audit_logs')->insert([
                     'action' => 'transaction.success_review', 'subject_type' => 'transaction', 'subject_id' => $order,
                     'after' => json_encode(['issues' => ['price' => 'unverified']]), 'created_at' => $created,
@@ -154,6 +159,35 @@ class AdminAnnouncementsAndFinanceTest extends TestCase
         $this->get('/admin?from=2027-01-01&until=2027-01-31')->assertOk()
             ->assertSeeText(['Hari ini', 'Kemarin', '7 hari terakhir', '30 hari terakhir', 'Bulan ini', 'Bulan lalu', 'Tidak tersedia']);
         $this->assertSame([], $writes);
+    }
+
+    public function test_financial_pages_share_a_rate_limit(): void
+    {
+        $this->actingAs($this->admin);
+        foreach (range(1, 15) as $i) {
+            $this->get('/admin')->assertOk();
+            $this->get('/admin/rekonsiliasi')->assertOk();
+        }
+        $this->get('/admin')->assertTooManyRequests();
+        $this->get('/admin/rekonsiliasi')->assertTooManyRequests();
+        $this->travel(61)->seconds();
+        $this->get('/admin')->assertOk();
+    }
+
+    public function test_cost_queue_page_is_bounded_before_any_report_query(): void
+    {
+        $this->actingAs($this->admin);
+        $unions = 0;
+        DB::listen(function ($query) use (&$unions) {
+            $unions += str_contains($query->sql, 'union all') ? 1 : 0;
+        });
+        foreach (['1000000', '201', '0', '-1', 'abc'] as $page) {
+            $this->get('/admin/rekonsiliasi?cost_page='.$page)->assertRedirect()->assertSessionHasErrors('cost_page');
+        }
+        $this->assertSame(0, $unions);
+        $this->get('/admin/rekonsiliasi?cost_page=2')->assertOk()->assertDontSeeText('Ini halaman terakhir');
+        $this->get('/admin/rekonsiliasi?cost_page=200')->assertOk()->assertSeeText('Ini halaman terakhir');
+        $this->assertSame(2, $unions);
     }
 
     public function test_admin_transaction_filters_accept_dates_and_sandbox_and_export_csv(): void

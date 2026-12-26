@@ -19,6 +19,17 @@
     </section>
     <x-admin.card title="Keuangan transaksi sukses">
         <x-admin.financial-period :report="$report" />
+        @if ($finance['unfinalizedSuccessCount'] > 0)
+            <div role="alert" class="rounded-2xl border border-rose-300 bg-rose-50 p-4 text-sm leading-6 text-rose-900">
+                <p class="font-bold">{{ $finance['unfinalizedSuccessCount'] }} transaksi sukses tidak memiliki waktu selesai.</p>
+                <p>Transaksi ini tidak masuk omzet, biaya, atau laba pada periode mana pun. Periksa datanya.</p>
+                <p class="flex flex-wrap gap-x-4 gap-y-1">
+                    @foreach ($finance['unfinalizedSuccess'] as $anomaly)
+                        <a class="break-all font-semibold underline" href="{{ route('admin.transactions.show', $anomaly->id) }}">{{ $anomaly->trx_id }}</a>
+                    @endforeach
+                </p>
+            </div>
+        @endif
         @php
             $rupiah = static fn (int $value) => ($value < 0 ? '−' : '').'Rp'.number_format(abs($value), 0, ',', '.');
             $countsByCost = $finance['counts'];
