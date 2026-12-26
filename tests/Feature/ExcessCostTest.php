@@ -3,8 +3,10 @@
 namespace Tests\Feature;
 
 use App\Actions\MemberPanel;
+use App\Models\TransactionAttempt;
 use App\Services\ApprovalGrant;
 use App\Services\ApprovalService;
+use App\Services\FinancialReport;
 use App\Services\Suppliers\SupplierEvidence;
 use App\Services\TransactionProcessor;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -285,5 +287,105 @@ class ExcessCostTest extends TestCase
         $this->assertNull($this->order->memberSn());
         $this->assertDatabaseCount('webhook_deliveries', 0);
         $this->assertCount(1, $this->posts);
+    }
+
+    /**
+     * Upaya pertama gagal dengan bukti sah, upaya kedua sukses dengan harga di atas batas.
+     *
+     * @return array{0: TransactionAttempt, 1: TransactionAttempt}
+     */
+    private function holdAfterFailover(): array
+    {
+        $seller = DB::table('supplier_products')->where('id', DB::table('supplier_products')->where('buyer_sku_code', 'DEMO-ML86')->value('id'))->first();
+        DB::table('supplier_products')->insert([...array_diff_key((array) $seller, ['id' => 1]), 'buyer_sku_code' => 'DEMO-ML86-B', 'priority' => $seller->priority + 1]);
+        $this->supplier(fn ($request) => count($this->posts) === 1 ? $this->failure($request) : $this->success($request, ['price' => 21000, 'sn' => 'GAME-123']));
+        $this->processor->process($this->order->id);
+        $this->processor->process($this->order->id);
+        $this->assertMoney('pending', 0);
+        $attempts = $this->order->attempts()->oldest('id')->get();
+        $this->assertSame(['failed', 'success'], $attempts->pluck('result')->all());
+
+        return [$attempts[0], $attempts[1]];
+    }
+
+    /** Callback susulan untuk upaya lama, dari akun pemasok lain atau sesudah 89 hari. */
+    private function rejectedCallback(TransactionAttempt $attempt, string $classification): void
+    {
+        if ($classification === 'expired') {
+            $this->travel(90)->days();
+            $this->processor->callback($this->failure($attempt->request));
+        } else {
+            config(['h2h.username' => 'buyer-b']);
+            $this->processor->callback($this->failure($attempt->request));
+            config(['h2h.username' => 'buyer-a']);
+        }
+        $this->assertDatabaseHas('supplier_evidence', ['transaction_attempt_id' => $attempt->id, 'classification' => $classification]);
+    }
+
+    private function reportState(): array
+    {
+        $report = new FinancialReport(['from' => $this->order->created_at->timezone('Asia/Jakarta')->toDateString(),
+            'until' => $this->order->created_at->timezone('Asia/Jakarta')->toDateString()]);
+
+        return [array_filter($report->summary()['counts']), collect($report->queue()->items())->pluck('state')->all()];
+    }
+
+    public static function rejectedClassifications(): iterable
+    {
+        yield 'akun pemasok lain' => ['buyer_mismatch'];
+        yield 'bukti kedaluwarsa' => ['expired'];
+    }
+
+    #[DataProvider('rejectedClassifications')]
+    public function test_rejected_evidence_on_prior_attempt_blocks_reconciliation(string $classification): void
+    {
+        [$first] = $this->holdAfterFailover();
+        $this->rejectedCallback($first, $classification);
+        $this->assertNull(DB::transaction(fn () => $this->processor->excessCost($this->order->refresh(), self::NOTE['note'])));
+        $this->assertRefused('22', fn () => $this->propose($this->admin(), ApprovalService::EXCESS, $this->order->id, self::NOTE));
+        $this->assertDatabaseCount('approval_requests', 0);
+        $this->assertMoney('pending', 0);
+        // Pesanan tetap pending pada hitungan uang, tetapi antrean menandainya sengketa.
+        $this->assertSame([['held' => 1], ['disputed']], $this->reportState());
+    }
+
+    #[DataProvider('rejectedClassifications')]
+    public function test_existing_grant_cannot_bypass_rejected_prior_evidence(string $classification): void
+    {
+        [$first] = $this->holdAfterFailover();
+        $id = $this->propose($this->admin(), ApprovalService::EXCESS, $this->order->id, self::NOTE);
+        $this->rejectedCallback($first, $classification);
+        // Pengajuan lama kedaluwarsa sesudah 90 hari; keduanya tidak boleh menjalankan rekonsiliasi.
+        $this->assertRefused($classification === 'expired' ? '24' : '22', fn () => $this->approve($this->admin(), $id));
+        $this->assertNull($this->approval($id)->executed_at);
+        $this->assertMoney('pending', 0);
+        $this->assertDatabaseCount('webhook_deliveries', 0);
+    }
+
+    public function test_clean_prior_attempt_reconciles_and_other_orders_do_not_interfere(): void
+    {
+        $this->holdAfterFailover();
+        DB::transaction(function () {
+            $other = $this->order->refresh()->replicate(['trx_id', 'ref_id', 'evidence_count']);
+            $other->forceFill(['trx_id' => 'OTHER', 'ref_id' => 'OTHER', 'evidence_count' => 0])->save();
+            SupplierEvidence::record($other, null, 'callback', ['ref_id' => 'OTHER'], 'buyer_mismatch');
+            SupplierEvidence::record($other, null, 'callback', ['ref_id' => 'OTHER'], 'expired');
+        });
+        $id = $this->propose($this->admin(), ApprovalService::EXCESS, $this->order->id, self::NOTE);
+        $this->assertSame('approved', $this->approve($this->admin(), $id));
+        $this->assertMoney('success', 0);
+        [$counts] = $this->reportState();
+        $this->assertSame(1, $counts['verified']);
+    }
+
+    #[DataProvider('rejectedClassifications')]
+    public function test_rejected_evidence_after_reconciliation_is_reported_as_disputed(string $classification): void
+    {
+        [$first] = $this->holdAfterFailover();
+        $id = $this->propose($this->admin(), ApprovalService::EXCESS, $this->order->id, self::NOTE);
+        $this->approve($this->admin(), $id);
+        $this->assertSame([['verified' => 1], []], $this->reportState());
+        $this->rejectedCallback($first, $classification);
+        $this->assertSame([['disputed' => 1], ['disputed']], $this->reportState());
     }
 }

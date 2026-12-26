@@ -514,13 +514,12 @@ class TransactionProcessor
         }
         $proof = null;
         foreach ($rows as $row) {
-            if ((int) $row->transaction_attempt_id !== $attempt->id) {
-                continue;
-            }
+            // Callback dari akun pemasok lain atau terlambat pada upaya mana pun pesanan ini, termasuk
+            // yang sudah gagal, dapat berarti pembelian ganda. Biayanya tidak boleh direkonsiliasi.
             if (in_array($row->classification, ['buyer_mismatch', 'expired'], true)) {
                 return null;
             }
-            if ($row->classification !== 'success') {
+            if ((int) $row->transaction_attempt_id !== $attempt->id || $row->classification !== 'success') {
                 continue;
             }
             // Duplikat identik tidak menggeser referensi asli. Bukti berbeda perlu investigasi.
@@ -566,7 +565,7 @@ class TransactionProcessor
     }
 
     // Harga aktual pemasok sebagai integer rupiah positif. Selain itu tidak terverifikasi.
-    private static function providerPrice(mixed $price): ?int
+    public static function providerPrice(mixed $price): ?int
     {
         if (is_string($price) && preg_match('/\A[1-9]\d{0,14}\z/', $price)) {
             $price = (int) $price;

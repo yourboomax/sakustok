@@ -112,20 +112,82 @@ class AdminAnnouncementsAndFinanceTest extends TestCase
             ['2027-01-01 17:02:00', 'failed', 18000, 16000],
         ];
         foreach ($rows as $id => [$created, $status, $price, $cost]) {
-            DB::table('transactions')->insert([
+            $order = DB::table('transactions')->insertGetId([
                 'user_id' => $member->id, 'product_id' => $product, 'sku' => 'KPI',
                 'trx_id' => 'KPI-'.$id, 'ref_id' => 'KPI-'.$id, 'destination' => 'TEST',
                 'environment' => 'mock', 'mode' => 'production', 'status' => $status,
-                'price' => $price, 'cost' => $cost, 'max_cost' => $price, 'created_at' => $created,
+                'price' => $price, 'cost' => $cost, 'max_cost' => $price,
+                'created_at' => '2026-12-30 10:00:00', 'finalized_at' => $status === 'pending' ? null : $created,
             ]);
+            if ($status === 'success') {
+                // Setiap pesanan production didebit saat dibuat.
+                DB::table('balance_mutations')->insert([
+                    'user_id' => $member->id, 'type' => 'purchase', 'amount' => -$price, 'balance_after' => 0,
+                    'reference_type' => 'transaction', 'reference_id' => $order, 'created_at' => $created,
+                ]);
+                DB::table('audit_logs')->insert([
+                    'action' => 'transaction.success_review', 'subject_type' => 'transaction', 'subject_id' => $order,
+                    'after' => json_encode(['issues' => ['price' => 'unverified']]), 'created_at' => $created,
+                ]);
+            }
         }
 
-        $page = $this->actingAs($this->admin)->get('/admin')->assertOk()
-            ->assertSeeText('Omzet Hari ini')->assertSeeText('Omzet Bulan ini')->assertSeeText('Laba');
-        $this->assertSame(['today' => 30500, 'month' => 65501], $page->viewData('revenue'));
-        $this->assertSame(['today' => 28003, 'month' => 59003], $page->viewData('cost'));
-        $page->assertSeeTextInOrder(['Omzet Hari ini', 'Rp30.500', 'Rp28.003', 'Rp2.497',
-            'Omzet Bulan ini', 'Rp65.501', 'Rp59.003', 'Rp6.498']);
+        $this->actingAs($this->admin);
+        foreach (['today' => [30500, 28003, 2497], 'month' => [65501, 59003, 6498]] as $period => [$sales, $cost, $profit]) {
+            $page = $this->get('/admin?period='.$period)->assertOk()->assertSeeText('Laba sementara');
+            $data = $page->viewData('finance');
+            $this->assertSame([$sales, $cost, $profit, 0], [$data['revenue'], $data['estimatedCost'], $data['provisionalProfit'], $data['verifiedProfit']]);
+            $page->assertSeeTextInOrder(array_map(fn ($n) => 'Rp'.number_format($n, 0, ',', '.'), [$sales, $cost, $profit]));
+        }
+    }
+
+    public function test_dashboard_is_admin_only_validates_dates_and_never_updates_financial_state(): void
+    {
+        $this->actingAs(User::factory()->create())->get('/admin')->assertForbidden();
+        $this->actingAs($this->admin);
+        $this->get('/admin?period=invalid')->assertSessionHasErrors('period');
+        $this->get('/admin?from=2027-02-30&until=2027-03-01')->assertSessionHasErrors('from');
+        $this->get('/admin?from=2027-03-01&until=2027-02-01')->assertSessionHasErrors('until');
+        $this->get('/admin?from=2027-01-01&until=2027-02-01')->assertSessionHasErrors('until');
+        DB::table('settings')->where('key', 'trading_mode')->delete();
+        $writes = [];
+        DB::listen(function ($event) use (&$writes) {
+            if (preg_match('/^\s*(update|delete|insert|replace)/i', $event->sql) && preg_match('/transactions|evidence|attempts|balance|audit_logs|approval|settings|deposits|reconciliations|webhook/i', $event->sql)) {
+                $writes[] = $event->sql;
+            }
+        });
+        $this->get('/admin?from=2027-01-01&until=2027-01-31')->assertOk()
+            ->assertSeeText(['Hari ini', 'Kemarin', '7 hari terakhir', '30 hari terakhir', 'Bulan ini', 'Bulan lalu', 'Tidak tersedia']);
+        $this->assertSame([], $writes);
+    }
+
+    public function test_financial_pages_share_a_rate_limit(): void
+    {
+        $this->actingAs($this->admin);
+        foreach (range(1, 15) as $i) {
+            $this->get('/admin')->assertOk();
+            $this->get('/admin/rekonsiliasi')->assertOk();
+        }
+        $this->get('/admin')->assertTooManyRequests();
+        $this->get('/admin/rekonsiliasi')->assertTooManyRequests();
+        $this->travel(61)->seconds();
+        $this->get('/admin')->assertOk();
+    }
+
+    public function test_cost_queue_page_is_bounded_before_any_report_query(): void
+    {
+        $this->actingAs($this->admin);
+        $unions = 0;
+        DB::listen(function ($query) use (&$unions) {
+            $unions += str_contains($query->sql, 'union all') ? 1 : 0;
+        });
+        foreach (['1000000', '201', '0', '-1', 'abc'] as $page) {
+            $this->get('/admin/rekonsiliasi?cost_page='.$page)->assertRedirect()->assertSessionHasErrors('cost_page');
+        }
+        $this->assertSame(0, $unions);
+        $this->get('/admin/rekonsiliasi?cost_page=2')->assertOk()->assertDontSeeText('Ini halaman terakhir');
+        $this->get('/admin/rekonsiliasi?cost_page=200')->assertOk()->assertSeeText('Ini halaman terakhir');
+        $this->assertSame(2, $unions);
     }
 
     public function test_admin_transaction_filters_accept_dates_and_sandbox_and_export_csv(): void

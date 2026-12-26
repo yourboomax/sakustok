@@ -2,6 +2,7 @@
 
 namespace App\Actions;
 
+use App\Models\Announcement;
 use App\Models\BalanceMutation;
 use App\Models\Category;
 use App\Models\Deposit;
@@ -12,6 +13,8 @@ use App\Services\AdminBulkCatalog;
 use App\Services\AdminOperations;
 use App\Services\AdminReconciliationService;
 use App\Services\AdminWebhookHistory;
+use App\Services\FinancialReport;
+use App\Services\ServiceReadiness;
 use App\Services\TradingMode;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
@@ -20,31 +23,28 @@ use Illuminate\Support\LazyCollection;
 
 class AdminPanel
 {
-    public function dashboard(): array
+    public function dashboard(array $filters = []): array
     {
         $mode = TradingMode::current();
         $orders = Transaction::where('environment', $mode)->where('mode', 'production');
         $local = now('Asia/Jakarta');
         $today = $local->copy()->startOfDay()->utc();
         $cutoff = $local->copy()->subMinutes(15)->utc();
+        $operationsFrom = $today->copy()->subDays(30);
+        $orders->where('created_at', '>=', $operationsFrom)->where('created_at', '<', $today->copy()->addDay());
         $stale = (clone $orders)->where('status', 'pending')->where('created_at', '<', $cutoff);
         $snapshot = json_decode(DB::table('settings')->where('key', 'supplier_balance')->value('value') ?? 'null', true);
 
-        // Hari ini bagian dari bulan berjalan. Hitung keempat KPI dalam satu pembacaan.
-        $money = (clone $orders)->where('status', 'success')
-            ->where('created_at', '>=', $local->copy()->startOfMonth()->utc())
-            ->selectRaw('SUM(price) AS revenue_month, SUM(cost) AS cost_month')
-            ->selectRaw('SUM(CASE WHEN created_at >= ? THEN price ELSE 0 END) AS revenue_today', [$today])
-            ->selectRaw('SUM(CASE WHEN created_at >= ? THEN cost ELSE 0 END) AS cost_today', [$today])
-            ->first();
+        $report = new FinancialReport($filters);
 
         return [
             'counts' => (clone $orders)->where('created_at', '>=', $today)->selectRaw('status, COUNT(*) AS total')->groupBy('status')->pluck('total', 'status'),
-            'revenue' => ['today' => (int) $money->revenue_today, 'month' => (int) $money->revenue_month],
-            'cost' => ['today' => (int) $money->cost_today, 'month' => (int) $money->cost_month],
+            'report' => $report,
+            'finance' => $report->summary(),
+            'operationsFrom' => $operationsFrom->copy()->timezone('Asia/Jakarta')->toDateString(),
             'stale' => $stale->count(),
             'openAlerts' => DB::table('fraud_alerts')->whereIn('state', ['open', 'investigating'])->count(),
-            'lastScan' => \App\Services\ServiceReadiness::lastScan(),
+            'lastScan' => ServiceReadiness::lastScan(),
             'balance' => TradingMode::ordersEnabled() && ($snapshot['environment'] ?? null) === $mode ? $snapshot : null,
             'members' => User::where('role', 'member')->count(),
             'deposits' => Deposit::where('environment', $mode)->where('needs_review', true)->count(),
@@ -56,8 +56,8 @@ class AdminPanel
 
     public function announcements(): array
     {
-        return ['announcements' => \App\Models\Announcement::with('author:id,name')->latest('id')->paginate(20),
-            'levels' => \App\Models\Announcement::LEVELS];
+        return ['announcements' => Announcement::with('author:id,name')->latest('id')->paginate(20),
+            'levels' => Announcement::LEVELS];
     }
 
     public function members(array $filters): array
@@ -89,8 +89,8 @@ class AdminPanel
             ->when($filters['mode'] ?? null, fn ($query, $mode) => $query->where('mode', $mode))
             ->when($filters['today'] ?? null, fn ($query) => $query->where('created_at', '>=', now('Asia/Jakarta')->startOfDay()->utc())
                 ->where('created_at', '<', now('Asia/Jakarta')->addDay()->startOfDay()->utc()))
-            ->when($filters['from'] ?? null, fn ($query, $from) => $query->where('created_at', '>=', \Illuminate\Support\Carbon::parse($from, 'Asia/Jakarta')->startOfDay()->utc()))
-            ->when($filters['until'] ?? null, fn ($query, $until) => $query->where('created_at', '<', \Illuminate\Support\Carbon::parse($until, 'Asia/Jakarta')->startOfDay()->addDay()->utc()))
+            ->when($filters['from'] ?? null, fn ($query, $from) => $query->where('created_at', '>=', Carbon::parse($from, 'Asia/Jakarta')->startOfDay()->utc()))
+            ->when($filters['until'] ?? null, fn ($query, $until) => $query->where('created_at', '<', Carbon::parse($until, 'Asia/Jakarta')->startOfDay()->addDay()->utc()))
             ->when($filters['review'] ?? null, fn ($query) => $query->where('needs_review', true))
             ->when($filters['stale'] ?? null, fn ($query) => $query->where('status', 'pending')->where('created_at', '<', now()->subMinutes(15)));
 
@@ -159,7 +159,7 @@ class AdminPanel
         ];
     }
 
-    private function productQuery(array $filters): \Illuminate\Database\Eloquent\Builder
+    private function productQuery(array $filters): Builder
     {
         return Product::with(['category', 'price', 'sellers'])->where('environment', TradingMode::current())
             ->when($filters['q'] ?? null, fn ($query, $q) => $query->where(fn ($query) => $query
@@ -188,9 +188,14 @@ class AdminPanel
         ];
     }
 
-    public function reconcile(AdminReconciliationService $service): array
+    public function reconcile(AdminReconciliationService $service, array $filters = []): array
     {
+        $report = new FinancialReport($filters);
+        $input = validator($filters, ['cost_page' => ['sometimes', 'integer', 'min:1', 'max:'.FinancialReport::MAX_PAGE]])->validate();
+
         return [
+            'reportPeriod' => $report,
+            'costQueue' => $report->queue((int) ($input['cost_page'] ?? 1))->withQueryString(),
             'wallets' => $service->discrepancies()->orderBy('u.id')->paginate(20, ['*'], 'wallet_page')->withQueryString(),
             'reports' => DB::table('reconciliations')->orderByDesc('day')->paginate(15)->withQueryString(),
         ];

@@ -2,10 +2,15 @@
 
 namespace Tests\Feature;
 
+use App\Models\Category;
+use App\Models\Product;
 use App\Models\User;
+use App\Services\CatalogSyncService;
+use App\Services\ImportAllCatalogOffers;
 use App\Services\TransactionService;
 use App\Services\WalletService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Symfony\Component\Process\ExecutableFinder;
@@ -66,21 +71,21 @@ class OperationalPagesTest extends TestCase
         $assets = json_decode(file_get_contents($manifest), true, flags: JSON_THROW_ON_ERROR);
         $css = file_get_contents(public_path('build/'.$assets['resources/css/app.css']['file']));
         $frames = '';
-        $product = \App\Models\Product::where('sku', 'ML86')->sole();
+        $product = Product::where('sku', 'ML86')->sole();
         $product->update(['status' => 'inactive', 'resume_on_sync' => true]);
-        $pages = ['/admin', '/admin/transaksi', '/admin/deposit', '/admin/deposit/aktivasi', '/admin/produk/'.$product->id, '/admin/produk/massal'];
-        app(\App\Services\CatalogSyncService::class)->run();
-        $id = \Illuminate\Support\Facades\DB::table('catalog_offers')->where('buyer_sku_code', 'DEMO-TSEL20')->value('id');
-        \Illuminate\Support\Facades\DB::table('catalog_offers')->where('id', $id)->update(['category' => 'eSIM']);
+        $pages = ['/admin', '/admin/rekonsiliasi', '/admin/transaksi', '/admin/deposit', '/admin/deposit/aktivasi', '/admin/produk/'.$product->id, '/admin/produk/massal'];
+        app(CatalogSyncService::class)->run();
+        $id = DB::table('catalog_offers')->where('buyer_sku_code', 'DEMO-TSEL20')->value('id');
+        DB::table('catalog_offers')->where('id', $id)->update(['category' => 'eSIM']);
         array_push($pages, '/admin/katalog', '/admin/katalog/'.$id, '/admin/produk');
         $pages[] = '/admin/company';
         $pages[] = '/admin/katalog/kurasi';
         foreach ($pages as $url) {
             if ($url === '/admin/katalog/kurasi') {
                 // Petakan setelah halaman penawaran baru diperiksa.
-                $category = \App\Models\Category::create(['type' => 'ppob', 'name' => 'eSIM', 'slug' => 'esim']);
-                app(\App\Services\ImportAllCatalogOffers::class)->import(null, 500);
-                \App\Models\Product::where('sku', 'DEMO-TSEL20')->update([
+                $category = Category::create(['type' => 'ppob', 'name' => 'eSIM', 'slug' => 'esim']);
+                app(ImportAllCatalogOffers::class)->import(null, 500);
+                Product::where('sku', 'DEMO-TSEL20')->update([
                     'category_id' => $category->id, 'locked' => false, 'input_profile' => 'numeric',
                 ]);
             }

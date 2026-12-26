@@ -18,6 +18,7 @@ use App\Http\Requests\Admin\RestoreSellerRequest;
 use App\Http\Requests\Admin\ReviewRequest;
 use App\Http\Requests\Admin\SellerRequest;
 use App\Http\Requests\Admin\SettingRequest;
+use App\Models\Announcement;
 use App\Models\Category;
 use App\Models\Deposit;
 use App\Models\Product;
@@ -45,9 +46,9 @@ class AdminController
 {
     public function __construct(private AdminPanel $panel, private AdminOperations $operations) {}
 
-    public function index(): View
+    public function index(Request $request): View
     {
-        return view('admin.index', $this->panel->dashboard());
+        return view('admin.index', $this->panel->dashboard($request->only('period', 'from', 'until')));
     }
 
     public function refresh(Request $request, SupplierDriver $driver): RedirectResponse
@@ -110,7 +111,7 @@ class AdminController
         return view('admin.announcements', $this->panel->announcements());
     }
 
-    public function saveAnnouncement(AnnouncementRequest $request, AnnouncementService $service, ?\App\Models\Announcement $announcement = null): RedirectResponse
+    public function saveAnnouncement(AnnouncementRequest $request, AnnouncementService $service, ?Announcement $announcement = null): RedirectResponse
     {
         $announcement = $service->save($request->user(), $announcement?->id, $request->validated(), $request->boolean('is_published'));
 
@@ -282,9 +283,9 @@ class AdminController
         return back()->with('notice', 'Kategori disimpan.');
     }
 
-    public function reconciliation(AdminReconciliationService $service): View
+    public function reconciliation(AdminReconciliationService $service, Request $request): View
     {
-        return view('admin.reconciliation', $this->panel->reconcile($service));
+        return view('admin.reconciliation', $this->panel->reconcile($service, $request->only('period', 'from', 'until', 'cost_page')));
     }
 
     public function report(ReconcileRequest $request, AdminReconciliationService $service): RedirectResponse

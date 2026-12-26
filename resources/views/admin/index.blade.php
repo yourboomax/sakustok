@@ -17,6 +17,73 @@
         </div>
         <a class="rounded-xl bg-indigo-700 px-4 py-3 text-sm font-bold text-white hover:bg-indigo-800" href="{{ route('admin.monitor.index') }}">Buka monitoring</a>
     </section>
+    <x-admin.card title="Keuangan transaksi sukses">
+        <x-admin.financial-period :report="$report" />
+        @if ($finance['unfinalizedSuccessCount'] > 0)
+            <div role="alert" class="rounded-2xl border border-rose-300 bg-rose-50 p-4 text-sm leading-6 text-rose-900">
+                <p class="font-bold">{{ $finance['unfinalizedSuccessCount'] }} transaksi sukses tidak memiliki waktu selesai.</p>
+                <p>Transaksi ini tidak masuk omzet, biaya, atau laba pada periode mana pun. Periksa datanya.</p>
+                <p class="flex flex-wrap gap-x-4 gap-y-1">
+                    @foreach ($finance['unfinalizedSuccess'] as $anomaly)
+                        <a class="break-all font-semibold underline" href="{{ route('admin.transactions.show', $anomaly->id) }}">{{ $anomaly->trx_id }}</a>
+                    @endforeach
+                </p>
+            </div>
+        @endif
+        @php
+            $rupiah = static fn (int $value) => ($value < 0 ? '−' : '').'Rp'.number_format(abs($value), 0, ',', '.');
+            $countsByCost = $finance['counts'];
+        @endphp
+        <div class="rounded-2xl bg-slate-900 p-5 text-white">
+            <h3 class="text-sm font-medium">Total omzet penjualan sukses</h3>
+            <p class="my-1 break-all text-2xl font-bold tabular-nums sm:text-3xl">{{ $rupiah($finance['revenue']) }}</p>
+            <p class="text-sm text-slate-200">Berdasarkan waktu selesai (WIB). Termasuk penjualan dengan biaya belum pasti. Deposit dan transaksi pending dikecualikan.</p>
+        </div>
+        <div class="grid gap-4 lg:grid-cols-2">
+            @foreach ([
+                'Biaya terverifikasi' => [
+                    'Omzet terverifikasi' => $rupiah($finance['verifiedRevenue']),
+                    'Biaya provider terverifikasi' => $rupiah($finance['verifiedCost']),
+                    'Laba kotor terverifikasi' => $rupiah($finance['verifiedProfit']),
+                    'Margin terverifikasi' => $finance['margin'] === null ? 'Tidak tersedia' : number_format($finance['margin'], 2, ',', '.').'%',
+                ],
+                'Biaya belum terverifikasi' => [
+                    'Omzet sukses dengan biaya belum terverifikasi' => $rupiah($finance['unverifiedRevenue']),
+                    'Omzet dengan biaya estimasi' => $rupiah($finance['estimatedRevenue']),
+                    'Biaya estimasi' => $rupiah($finance['estimatedCost']),
+                    'Laba sementara' => $rupiah($finance['provisionalProfit']),
+                ],
+            ] as $title => $metrics)
+                <section @class(['min-w-0 rounded-2xl border p-4', 'border-teal-200 bg-teal-50' => $loop->first, 'border-amber-200 bg-amber-50' => $loop->last])>
+                    <h3 class="mb-3 font-bold">{{ $title }}</h3>
+                    <dl class="space-y-3 text-sm">
+                        @foreach ($metrics as $label => $value)
+                            <div class="flex flex-wrap justify-between gap-2"><dt>{{ $label }}</dt><dd class="break-all font-bold tabular-nums">{{ $value }}</dd></div>
+                        @endforeach
+                    </dl>
+                </section>
+            @endforeach
+        </div>
+        <p class="text-sm leading-6 text-slate-700">Laba sementara dapat berubah setelah verifikasi pemasok. Perhitungan ini hanya mencakup transaksi dengan harga estimasi atau transkripsi operator. Biaya tidak diketahui dan biaya dalam sengketa tidak masuk perhitungan laba.</p>
+        <dl class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            @foreach ([
+                'Eksposur biaya belum terverifikasi' => $rupiah($finance['exposure']),
+                'Transaksi sukses belum terverifikasi' => $finance['unverifiedCount'],
+                'Biaya tidak diketahui' => $countsByCost['unknown'],
+                'Biaya dalam sengketa' => $countsByCost['disputed'],
+                'Transaksi pending' => $finance['pending'],
+                'Pending di atas batas biaya' => $countsByCost['held'],
+                'Usia tertua yang belum selesai' => $finance['oldest']?->locale('id')->diffForHumans(null, true) ?? 'Tidak ada',
+            ] as $label => $value)
+                <div class="min-w-0 rounded-xl bg-slate-50 p-3">
+                    <dt class="text-sm text-slate-600">{{ $label }}</dt>
+                    <dd class="mt-1 break-all text-lg font-bold tabular-nums">{{ $value }}</dd>
+                </div>
+            @endforeach
+        </dl>
+        <p class="text-sm text-slate-600">Eksposur adalah total biaya tercatat untuk semua penjualan sukses yang biayanya belum terverifikasi. Pending dihitung berdasarkan tanggal pembuatan. Usia mencakup pending dan penjualan yang biayanya belum pasti dalam periode ini.</p>
+        <a class="inline-flex rounded-xl bg-indigo-700 px-4 py-3 text-sm font-bold text-white" href="{{ route('admin.reconciliation', ['from' => $report->start->toDateString(), 'until' => $report->until->toDateString()]) }}">Periksa biaya pemasok</a>
+    </x-admin.card>
     <h2 class="text-lg font-bold">Transaksi hari ini</h2>
     <div class="grid grid-cols-2 gap-3 xl:grid-cols-3">
         @foreach (['success' => 'Berhasil', 'pending' => 'Diproses', 'failed' => 'Gagal'] as $status => $label)
@@ -24,20 +91,15 @@
                 <x-admin.status :value="$status" /><p class="mt-2 text-3xl font-bold">{{ $counts[$status] ?? 0 }}</p>
             </a>
         @endforeach
-        @foreach ([['Tertahan lebih dari 15 menit', $stale, route('admin.transactions.index', ['stale' => 1, 'mode' => 'production'])], ['Deposit perlu tinjauan', $deposits, route('admin.deposits.index', ['review' => 1])], ['Total member', $members, route('admin.members.index')]] as [$title, $count, $href])
+        @foreach ([['Tertahan lebih dari 15 menit (31 hari terakhir)', $stale, route('admin.transactions.index', ['stale' => 1, 'mode' => 'production', 'from' => $operationsFrom])], ['Deposit perlu tinjauan', $deposits, route('admin.deposits.index', ['review' => 1])], ['Total member', $members, route('admin.members.index')]] as [$title, $count, $href])
             <a href="{{ $href }}" class="portal-service rounded-2xl border bg-white p-5"><span class="text-sm font-semibold text-slate-600">{{ $title }}</span><p class="mt-2 text-3xl font-bold">{{ $count }}</p></a>
         @endforeach
     </div>
-    <h2 class="text-lg font-bold">Keuangan transaksi sukses</h2>
-    <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        @foreach (['Hari ini' => 'today', 'Bulan ini' => 'month'] as $label => $period)
-            @php($omzet = $revenue[$period]) @php($modal = $cost[$period])
-            <a class="portal-service rounded-2xl border bg-white p-5" href="{{ route('admin.transactions.index', ['mode' => 'production', 'status' => 'success']) }}">
-                <span class="text-sm font-semibold text-slate-600">Omzet {{ $label }}</span>
-                <p class="mt-2 text-2xl font-bold tabular-nums">Rp{{ number_format($omzet, 0, ',', '.') }}</p>
-                <p class="mt-1 text-xs text-slate-600">Modal Rp{{ number_format($modal, 0, ',', '.') }} · Laba <strong class="text-teal-800">Rp{{ number_format($omzet - $modal, 0, ',', '.') }}</strong></p>
-            </a>
-        @endforeach
-    </div>
-    <x-admin.card title="Antrean tinjauan"><x-admin.orders :orders="$orders" /></x-admin.card>
+    <x-admin.card title="Antrean tinjauan · 31 hari terakhir">
+        <x-admin.orders :orders="$orders" />
+        <div class="flex flex-wrap gap-4 text-sm font-semibold text-indigo-700">
+            <a href="{{ route('admin.transactions.index', ['mode' => 'production', 'review' => 1]) }}">Semua tinjauan</a>
+            <a href="{{ route('admin.transactions.index', ['mode' => 'production', 'stale' => 1]) }}">Semua transaksi tertahan</a>
+        </div>
+    </x-admin.card>
 </x-admin.layout>
