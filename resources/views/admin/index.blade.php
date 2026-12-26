@@ -71,6 +71,7 @@
             @endforeach
         </dl>
         <p class="text-sm text-slate-600">Eksposur adalah total biaya tercatat untuk semua penjualan sukses yang biayanya belum terverifikasi. Pending dihitung berdasarkan tanggal pembuatan. Usia mencakup pending dan penjualan yang biayanya belum pasti dalam periode ini.</p>
+        <a class="inline-flex rounded-xl bg-indigo-700 px-4 py-3 text-sm font-bold text-white" href="{{ route('admin.reconciliation', ['from' => $report->start->toDateString(), 'until' => $report->until->toDateString()]) }}">Periksa biaya pemasok</a>
     </x-admin.card>
     <h2 class="text-lg font-bold">Transaksi hari ini</h2>
     <div class="grid grid-cols-2 gap-3 xl:grid-cols-3">

@@ -7,6 +7,7 @@ use App\Models\TransactionAttempt;
 use App\Services\Suppliers\AttemptEvidence;
 use App\Services\Suppliers\SupplierEvidence;
 use Carbon\CarbonImmutable;
+use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -100,6 +101,43 @@ final class FinancialReport
                 'unverifiedCount' => $counts['estimated'] + $counts['transcription'] + $counts['unknown'] + $counts['disputed'],
                 'pending' => $counts['pending'] + $counts['held'], 'counts' => $counts, 'oldest' => $oldest ? CarbonImmutable::parse($oldest, 'UTC') : null,
             ];
+        });
+    }
+
+    /** Urut berdasarkan waktu pengakuan, atau waktu dibuat untuk pending di atas batas. */
+    public function queue(int $page = 1): Paginator
+    {
+        return DB::transaction(function () use ($page) {
+            $size = 25;
+            $skip = ($page - 1) * $size;
+            $states = [];
+            foreach ($this->classified(true) as [$order, $state]) {
+                if (! isset(self::REASONS[$state]) || $skip-- > 0) {
+                    continue;
+                }
+                $states[$order->id] = $state;
+                if (count($states) > $size) {
+                    break;
+                }
+            }
+            // Ambil hanya kolom aman. Jangan teruskan model transaksi atau bukti mentah ke Blade.
+            $details = DB::table('transactions as t')
+                ->leftJoin('users as u', 't.user_id', '=', 'u.id')
+                ->leftJoin('products as p', 't.product_id', '=', 'p.id')
+                ->leftJoin('supplier_products as sp', 't.supplier_product_id', '=', 'sp.id')
+                ->whereIn('t.id', array_keys($states))
+                ->get(['t.id', 't.trx_id', 't.cost', 't.created_at', 't.finalized_at', 'p.name as product', 'u.name as member', 'sp.supplier'])
+                ->keyBy('id');
+            $items = [];
+            foreach ($states as $id => $state) {
+                $row = $details->get($id);
+                $row->state = $state;
+                $row->reason = self::REASONS[$state];
+                $row->since = CarbonImmutable::parse($state === 'held' ? $row->created_at : $row->finalized_at, 'UTC')->timezone('Asia/Jakarta');
+                $items[] = $row;
+            }
+
+            return new Paginator($items, $size, $page, ['pageName' => 'cost_page', 'path' => Paginator::resolveCurrentPath()]);
         });
     }
 

@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Services\ApprovalService;
 use App\Services\FinancialReport;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Tests\LiveOrderScenario;
 use Tests\TestCase;
@@ -101,6 +102,52 @@ class FinancialReportTest extends TestCase
         $this->assertSame(1, $s['counts']['unknown']);
         $this->assertSame(19500, $s['revenue']);
         $this->assertSame(0, $s['verifiedCost']);
+    }
+
+    public function test_queue_paginates_oldest_first_with_safe_fields_and_batched_queries(): void
+    {
+        $this->actingAs($this->member)->get('/admin/rekonsiliasi')->assertForbidden();
+        $this->actingAs($this->admin());
+        $this->get('/admin/rekonsiliasi?cost_page=0')->assertSessionHasErrors('cost_page');
+        $this->get('/admin/rekonsiliasi?from=2026-02-01&until=2026-03-05')->assertSessionHasErrors('until');
+        $rows = [];
+        foreach (range(26, 1) as $i) {
+            $rows[] = ['trx_id' => 'LEGACY-'.$i, 'ref_id' => 'private-ref-'.$i, 'user_id' => $this->member->id,
+                'sku' => 'ML86', 'environment' => 'live', 'mode' => 'production', 'status' => 'success', 'cost' => 10000, 'price' => 15000,
+                'max_cost' => 11000, 'product_id' => $this->order->product_id, 'sn' => 'PRIVATE-SERIAL',
+                'destination' => 'PRIVATE-DEST', 'message' => 'PRIVATE-RESPONSE', 'finalized_at' => now()->subMinutes(27 - $i), 'created_at' => now()->subDays(50)];
+        }
+        DB::table('transactions')->insert($rows);
+        $queries = [];
+        DB::listen(function ($query) use (&$queries) {
+            if (str_contains($query->sql, 'supplier_evidence') || str_contains($query->sql, 'transaction_attempts') || str_contains($query->sql, 'audit_logs')) {
+                $queries[] = $query->sql;
+            }
+        });
+        $response = $this->get('/admin/rekonsiliasi?period=week')->assertOk()
+            ->assertSeeText('Menutup tinjauan tidak otomatis memverifikasi biaya pemasok.')
+            ->assertDontSee('PRIVATE-SERIAL')->assertDontSee('PRIVATE-DEST')->assertDontSee('PRIVATE-RESPONSE')->assertDontSee('private-ref-');
+        $queue = $response->viewData('costQueue');
+        $this->assertCount(25, $queue);
+        $this->assertSame('LEGACY-1', $queue[0]->trx_id);
+        $this->assertSame('LEGACY-25', $queue[24]->trx_id);
+        $this->assertLessThanOrEqual(5, count($queries));
+        $response->assertSee(route('admin.transactions.show', $queue[0]->id));
+        $this->assertStringContainsString('period=week', $queue->nextPageUrl());
+        $page = $this->get($queue->nextPageUrl())->assertOk()->viewData('costQueue');
+        $this->assertCount(1, $page);
+        $this->assertSame('LEGACY-26', $page[0]->trx_id);
+    }
+
+    public function test_queue_separates_held_pending_and_omits_verified_success(): void
+    {
+        $attempt = $this->ambiguous();
+        $this->processor->callback($this->success($attempt->request, ['price' => 21000, 'sn' => 'RESTRICTED-SN']));
+        $this->actingAs($this->admin())->get('/admin/rekonsiliasi?period=week')->assertOk()
+            ->assertSeeText(['Pending di atas batas', 'Belum selesai'])->assertDontSee('RESTRICTED-SN')->assertDontSee($this->order->destination);
+        $id = $this->propose($this->admin(), ApprovalService::EXCESS, $this->order->id, ['note' => 'Pemeriksaan tagihan']);
+        $this->approve($this->admin(), $id);
+        $this->assertCount(0, (new FinancialReport(['period' => 'week']))->queue());
     }
 
     public function test_finalized_at_half_open_day_and_presets_in_wib(): void

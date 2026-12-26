@@ -283,9 +283,9 @@ class AdminController
         return back()->with('notice', 'Kategori disimpan.');
     }
 
-    public function reconciliation(AdminReconciliationService $service): View
+    public function reconciliation(AdminReconciliationService $service, Request $request): View
     {
-        return view('admin.reconciliation', $this->panel->reconcile($service));
+        return view('admin.reconciliation', $this->panel->reconcile($service, $request->only('period', 'from', 'until', 'cost_page')));
     }
 
     public function report(ReconcileRequest $request, AdminReconciliationService $service): RedirectResponse

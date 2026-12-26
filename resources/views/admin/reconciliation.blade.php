@@ -1,4 +1,42 @@
 <x-admin.layout title="Rekonsiliasi">
+    <x-admin.card title="Antrean biaya pemasok">
+        <x-admin.financial-period :report="$reportPeriod" />
+        <p class="text-sm text-slate-700">Urutan terlama berdasarkan waktu selesai, atau waktu dibuat untuk pending di atas batas. Menutup tinjauan tidak otomatis memverifikasi biaya pemasok.</p>
+        <div class="overflow-x-auto" role="region" aria-label="Daftar biaya pemasok yang belum terverifikasi" tabindex="0">
+            <table class="w-full text-left text-sm">
+                <caption class="sr-only">Biaya belum terverifikasi dan pending di atas batas biaya</caption>
+                <thead class="bg-slate-100 text-slate-700">
+                    <tr>
+                        @foreach (['Referensi transaksi', 'Produk', 'Member', 'Pemasok', 'Estimasi biaya', 'Klasifikasi', 'Selesai (WIB)', 'Usia', 'Alasan tinjauan', 'Detail'] as $heading)
+                            <th scope="col" class="px-3 py-3">{{ $heading }}</th>
+                        @endforeach
+                    </tr>
+                </thead>
+                <tbody class="divide-y">
+                    @forelse ($costQueue as $item)
+                        <tr class="align-top">
+                            <th scope="row" class="max-w-48 break-all p-3">{{ $item->trx_id }}</th>
+                            <td class="p-3">{{ $item->product ?? 'Tidak tersedia' }}</td>
+                            <td class="p-3">{{ $item->member ?? 'Tidak tersedia' }}</td>
+                            <td class="p-3">{{ $item->supplier ?? 'Tidak tersedia' }}</td>
+                            <td class="p-3 tabular-nums">Rp{{ number_format($item->cost, 0, ',', '.') }}</td>
+                            <td class="p-3 font-semibold">{{ match ($item->state) {
+                                'estimated' => 'Estimasi harga', 'transcription' => 'Estimasi operator',
+                                'disputed' => 'Sengketa', 'held' => 'Pending di atas batas', default => 'Tidak diketahui',
+                            } }}</td>
+                            <td class="p-3">{{ $item->state === 'held' ? 'Belum selesai' : $item->since->format('d/m/Y H:i') }}</td>
+                            <td class="p-3">{{ $item->since->locale('id')->diffForHumans(null, true) }}</td>
+                            <td class="min-w-40 p-3">{{ $item->reason }}</td>
+                            <td class="p-3"><a class="font-semibold text-indigo-700 underline" aria-label="Detail transaksi {{ $item->trx_id }}" href="{{ route('admin.transactions.show', $item->id) }}">Lihat</a></td>
+                        </tr>
+                    @empty
+                        <tr><td colspan="10" class="p-4 text-center">Tidak ada biaya yang perlu diperiksa pada halaman ini.</td></tr>
+                    @endforelse
+                </tbody>
+            </table>
+        </div>
+        {{ $costQueue->links() }}
+    </x-admin.card>
     <x-admin.card title="Selisih saldo member saat ini">
         <p class="text-sm text-slate-600">Saldo tersimpan dibandingkan dengan jumlah seluruh mutasi per akun, tanpa mengubah saldo.</p>
         @forelse ($wallets as $wallet)

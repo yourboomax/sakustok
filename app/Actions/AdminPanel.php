@@ -188,9 +188,14 @@ class AdminPanel
         ];
     }
 
-    public function reconcile(AdminReconciliationService $service): array
+    public function reconcile(AdminReconciliationService $service, array $filters = []): array
     {
+        $report = new FinancialReport($filters);
+        $input = validator($filters, ['cost_page' => ['sometimes', 'integer', 'min:1', 'max:1000000']])->validate();
+
         return [
+            'reportPeriod' => $report,
+            'costQueue' => $report->queue((int) ($input['cost_page'] ?? 1))->withQueryString(),
             'wallets' => $service->discrepancies()->orderBy('u.id')->paginate(20, ['*'], 'wallet_page')->withQueryString(),
             'reports' => DB::table('reconciliations')->orderByDesc('day')->paginate(15)->withQueryString(),
         ];
