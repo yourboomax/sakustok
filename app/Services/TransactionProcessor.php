@@ -566,7 +566,7 @@ class TransactionProcessor
     }
 
     // Harga aktual pemasok sebagai integer rupiah positif. Selain itu tidak terverifikasi.
-    private static function providerPrice(mixed $price): ?int
+    public static function providerPrice(mixed $price): ?int
     {
         if (is_string($price) && preg_match('/\A[1-9]\d{0,14}\z/', $price)) {
             $price = (int) $price;

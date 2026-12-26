@@ -32,12 +32,18 @@ final class ApprovalGrant
     /** Payload pengajuan bila seluruh tanda tangan dan audit pengajuan cocok, selain itu null. */
     public static function payload(object $row): ?array
     {
+        $audit = DB::table('audit_logs')->useWritePdo()->where('request_id', $row->request_id)->first(['actor_id', 'action', 'subject_id', 'after']);
+
+        return self::verifiedPayload($row, $audit);
+    }
+
+    private static function verifiedPayload(object $row, ?object $audit): ?array
+    {
         $payload = json_decode($row->payload, true);
         if (! is_array($payload) || ! IntegrityKey::verify('approval.payload', $payload, $row->payload_hash)
             || ! IntegrityKey::verify('approval.request', self::requestFields($row), $row->request_mac)) {
             return null;
         }
-        $audit = DB::table('audit_logs')->useWritePdo()->where('request_id', $row->request_id)->first(['actor_id', 'action', 'subject_id', 'after']);
         $after = $audit ? json_decode($audit->after, true) : null;
 
         return $audit && $audit->action === 'approval.proposed' && (int) $audit->subject_id === (int) $row->id
@@ -114,10 +120,30 @@ final class ApprovalGrant
 
     private static function approved(object $row, string $type, int $targetId): ?array
     {
+        return self::validDecision($row, $type, $targetId) ? self::payload($row) : null;
+    }
+
+    /** Pemeriksaan baca saja untuk laporan. Tidak memberikan izin eksekusi. */
+    public static function reconciledCosts(array $ids): array
+    {
+        $grants = DB::table('approval_requests')->where('target_type', 'transaction')->whereIntegerInRaw('target_id', $ids)
+            ->where('action_type', ApprovalService::EXCESS)->whereNotNull('executed_at')->get();
+        $audits = DB::table('audit_logs')->whereIn('request_id', $grants->pluck('request_id'))->get()->keyBy('request_id');
+        $result = [];
+        foreach ($grants as $grant) {
+            $id = (int) $grant->target_id;
+            $result[$id] = ! array_key_exists($id, $result) && self::validDecision($grant, ApprovalService::EXCESS, $id)
+                ? self::verifiedPayload($grant, $audits->get($grant->request_id)) : null;
+        }
+
+        return $result;
+    }
+
+    private static function validDecision(object $row, string $type, int $targetId): bool
+    {
         return $row->action_type === $type && (int) $row->target_id === $targetId && $row->status === 'approved'
             && $row->approver_id !== null && (int) $row->approver_id !== (int) $row->maker_id
-            && IntegrityKey::verify('approval.decision', self::decisionFields($row), $row->decision_mac)
-            ? self::payload($row) : null;
+            && IntegrityKey::verify('approval.decision', self::decisionFields($row), $row->decision_mac);
     }
 
     private static function strings(object $row, array $names): array

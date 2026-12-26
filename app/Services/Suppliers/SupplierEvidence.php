@@ -94,6 +94,14 @@ final class SupplierEvidence
     {
         $anchor = DB::table('supplier_evidence_anchors')->useWritePdo()->where('transaction_id', $transactionId)->first();
         $rows = DB::table('supplier_evidence')->useWritePdo()->where('transaction_id', $transactionId)->orderBy('sequence')->get()->all();
+        $rows = self::verifyChain($transactionId, $anchor, $rows);
+
+        return $rows !== null && self::complete($transactionId, $rows) ? $rows : null;
+    }
+
+    /** Untuk laporan batch. Pemanggil juga harus memeriksa jumlah pada pesanan dan cakupan upaya. */
+    public static function verifyChain(int $transactionId, ?object $anchor, array $rows): ?array
+    {
         if (count($rows) !== (int) $anchor?->evidence_count || ($anchor && ! IntegrityKey::verify('evidence.anchor',
             self::anchorFields($transactionId, (int) $anchor->evidence_count, $anchor->last_evidence_hash), $anchor->mac))) {
             return null;
@@ -113,7 +121,7 @@ final class SupplierEvidence
             $previous = $row->chain_hash;
             $row->data = self::data($body);
         }
-        if ($previous !== $anchor?->last_evidence_hash || ! self::complete($transactionId, $rows)) {
+        if ($previous !== $anchor?->last_evidence_hash) {
             return null;
         }
 
