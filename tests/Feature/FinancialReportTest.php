@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Services\ApprovalService;
 use App\Services\FinancialReport;
+use App\Services\Suppliers\SupplierEvidence;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -50,6 +51,57 @@ class FinancialReportTest extends TestCase
         $this->assertSame(19500 - $s['estimatedCost'], $s['provisionalProfit']);
         $this->assertSame(0, $s['verifiedProfit']);
         $this->assertNull($s['margin']);
+    }
+
+    public function test_mixed_cohorts_never_subtract_only_verified_cost_from_total_sales(): void
+    {
+        $this->settleWithTranscription($this->ambiguous(), 'Sukses');
+        $since = now()->subHour();
+        $verified = DB::transaction(function () {
+            $other = $this->order->refresh()->replicate(['trx_id', 'ref_id', 'evidence_count']);
+            $other->forceFill(['trx_id' => 'SIGNED', 'ref_id' => 'SIGNED', 'cost' => 18800, 'evidence_count' => 0])->save();
+            $request = ['ref_id' => 'SIGN-1', 'customer_no' => $other->destination.$other->zone, 'buyer_sku_code' => 'ML86', 'max_price' => 19000];
+            $reply = $this->success($request);
+            $attempt = $other->attempts()->create([
+                'supplier_product_id' => $other->supplier_product_id, 'supplier_ref_id' => 'SIGN-1',
+                'request' => $request, 'raw_response' => $reply, 'send_state' => 'started', 'result' => 'success', 'trust' => SupplierEvidence::VERIFIED,
+            ]);
+            SupplierEvidence::record($other, $attempt, 'send', $reply, 'success');
+
+            return $other;
+        });
+        // Catatan bebas yang menyerupai marker harga tidak boleh dipakai.
+        $audit = function (int $id, string $action, array $after) {
+            DB::table('audit_logs')->insert([
+                'subject_type' => 'transaction', 'subject_id' => $id, 'action' => $action,
+                'after' => json_encode($after, JSON_THROW_ON_ERROR), 'created_at' => now(),
+            ]);
+        };
+        $audit($verified->id, 'transaction.success_review', ['issues' => ['sn' => 'contact'], 'note' => 'price unverified']);
+        foreach (['estimated' => 9000, 'unknown' => 8500, 'disputed' => 7500] as $category => $cost) {
+            $id = DB::table('transactions')->insertGetId([
+                'user_id' => $this->member->id, 'product_id' => $verified->product_id,
+                'sku' => 'ML86', 'ref_id' => $category, 'trx_id' => $category, 'destination' => 'TEST',
+                'environment' => 'live', 'mode' => 'production', 'status' => 'success',
+                'price' => 10000, 'cost' => $cost, 'max_cost' => 9500, 'created_at' => now()->subMonth(),
+                'finalized_at' => now()->subHour(),
+            ]);
+            if ($category === 'estimated') {
+                $audit($id, 'transaction.success_review', ['issues' => ['price' => 'unverified']]);
+            } elseif ($category === 'disputed') {
+                $audit($id, 'transaction.conflict', ['rejected' => 'failed']);
+            }
+        }
+        $s = $this->totals();
+        $this->assertSame(69000, $s['revenue']);
+        $this->assertSame([19500, 18800, 700], [$s['verifiedRevenue'], $s['verifiedCost'], $s['verifiedProfit']]);
+        $this->assertEqualsWithDelta(3.58974, $s['margin'], 0.00001);
+        $this->assertSame([49500, 4, 44000], [$s['unverifiedRevenue'], $s['unverifiedCount'], $s['exposure']]);
+        $this->assertSame([29500, 28000, 1500], [$s['estimatedRevenue'], $s['estimatedCost'], $s['provisionalProfit']]);
+        foreach (['verified', 'estimated', 'unknown', 'transcription', 'disputed'] as $key) {
+            $this->assertSame(1, $s['counts'][$key]);
+        }
+        $this->assertSame($since->toDateTimeString(), $s['oldest']->toDateTimeString());
     }
 
     public function test_operator_success_is_provisional(): void
