@@ -514,13 +514,12 @@ class TransactionProcessor
         }
         $proof = null;
         foreach ($rows as $row) {
-            if ((int) $row->transaction_attempt_id !== $attempt->id) {
-                continue;
-            }
+            // Callback dari akun pemasok lain atau terlambat pada upaya mana pun pesanan ini, termasuk
+            // yang sudah gagal, dapat berarti pembelian ganda. Biayanya tidak boleh direkonsiliasi.
             if (in_array($row->classification, ['buyer_mismatch', 'expired'], true)) {
                 return null;
             }
-            if ($row->classification !== 'success') {
+            if ((int) $row->transaction_attempt_id !== $attempt->id || $row->classification !== 'success') {
                 continue;
             }
             // Duplikat identik tidak menggeser referensi asli. Bukti berbeda perlu investigasi.
