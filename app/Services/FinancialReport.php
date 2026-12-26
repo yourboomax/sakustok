@@ -150,7 +150,11 @@ final class FinancialReport
         return $total + $amount;
     }
 
-    /** Satu snapshot. Hanya ID diurutkan untuk antrean, bukti dibaca per kelompok. */
+    private const AUDIT_ACTIONS = [
+        'transaction.conflict', 'transaction.review_required', 'transaction.success_review', 'transaction.excess_cost_reconciled',
+    ];
+
+    /** Satu snapshot. Kandidat tanpa bukti dan tanpa audit tidak memerlukan pembacaan lanjutan. */
     private function classified(bool $queue = false): \Generator
     {
         $orders = DB::table('transactions')->where('environment', TradingMode::current())->where('mode', 'production');
@@ -158,37 +162,46 @@ final class FinancialReport
             return $query->where('status', $status)->where($field, '>=', $this->start->utc())
                 ->where($field, '<', $this->until->addDay()->utc());
         };
-        $success = $range(clone $orders, 'success', 'finalized_at')->select('id', 'finalized_at as moment');
-        $pending = $range(clone $orders, 'pending', 'created_at')->select('id', 'created_at as moment');
+        $orders->select(['id', 'price', 'cost', 'status', 'created_at', 'finalized_at', 'max_cost', 'conflict_at', 'evidence_count'])
+            ->selectSub(DB::table('audit_logs')->select('id')->where('subject_type', 'transaction')
+                ->whereColumn('subject_id', 'transactions.id')->whereIn('action', self::AUDIT_ACTIONS)->limit(1), 'audit_id');
+        $success = $range(clone $orders, 'success', 'finalized_at')->addSelect('finalized_at as moment');
+        $pending = $range(clone $orders, 'pending', 'created_at')->addSelect('created_at as moment');
         $ids = $success->unionAll($pending);
         if ($queue) {
             $ids->orderBy('moment')->orderBy('id');
         }
         foreach ($ids->cursor()->chunk($queue ? 100 : 1000) as $chunk) {
-            $batch = $chunk->pluck('id')->all();
-            $transactions = DB::table('transactions')->whereIntegerInRaw('id', $batch)->get(['id', 'trx_id', 'user_id', 'product_id', 'status', 'cost', 'price', 'max_cost',
-                'destination', 'zone', 'supplier_product_id', 'send_token', 'buyer_hash', 'evidence_count', 'conflict_at', 'finalized_at', 'created_at'])->keyBy('id');
-            $logs = DB::table('audit_logs')->where('subject_type', 'transaction')->whereIntegerInRaw('subject_id', $batch)
-                ->whereIn('action', ['transaction.conflict', 'transaction.review_required', 'transaction.success_review', 'transaction.excess_cost_reconciled'])
-                ->get(['subject_id', 'action', 'after'])->groupBy('subject_id');
-            $evidenced = $transactions->filter(fn ($o) => $o->status === 'success' && $o->evidence_count > 0)->keys()->all();
-            $attempts = TransactionAttempt::whereIntegerInRaw('transaction_id', $evidenced)->get()->sortBy('id')->groupBy('transaction_id');
-            $anchors = DB::table('supplier_evidence_anchors')->whereIntegerInRaw('transaction_id', $evidenced)->get()->keyBy('transaction_id');
-            $proofs = DB::table('supplier_evidence')->whereIntegerInRaw('transaction_id', $evidenced)->orderBy('sequence')->get()->groupBy('transaction_id');
-            $excess = $transactions->filter(fn ($o) => $o->status === 'success' && $o->cost > $o->max_cost)->keys()->all();
-            $grants = $excess ? ApprovalGrant::reconciledCosts($excess) : [];
-            foreach ($batch as $id) {
-                $order = $transactions->get($id);
-                if (! $logs->has($id) && ! $order->conflict_at && $order->cost <= $order->max_cost && ! $order->evidence_count) {
-                    // Riwayat kosong tidak pernah dapat membuktikan biaya.
-                    $state = $order->status === 'pending' ? 'pending' : 'unknown';
-                } else {
-                    $state = $this->classify((new Transaction)->newFromBuilder($order), $logs->get($id, collect()), $attempts->get($id, collect()),
-                        $anchors->get($id), $proofs->get($id, collect())->all(), $grants[$id] ?? null);
-                }
-                yield [$order, $state];
+            $inspect = $chunk->filter(fn ($row) => $row->audit_id !== null || $row->conflict_at !== null
+                || $row->cost > $row->max_cost || $row->evidence_count > 0)->pluck('id')->all();
+            $states = $inspect ? $this->classifications($inspect) : [];
+            foreach ($chunk as $row) {
+                yield [$row, $states[$row->id] ?? ($row->status === 'pending' ? 'pending' : 'unknown')];
             }
         }
+    }
+
+    private function classifications(array $batch): array
+    {
+        $states = [];
+        $transactions = DB::table('transactions')->whereIntegerInRaw('id', $batch)->get(['id', 'trx_id', 'user_id', 'product_id', 'status', 'cost', 'price', 'max_cost',
+            'destination', 'zone', 'supplier_product_id', 'send_token', 'buyer_hash', 'evidence_count', 'conflict_at', 'finalized_at', 'created_at'])->keyBy('id');
+        $logs = DB::table('audit_logs')->where('subject_type', 'transaction')->whereIntegerInRaw('subject_id', $batch)
+            ->whereIn('action', self::AUDIT_ACTIONS)
+            ->get(['subject_id', 'action', 'after'])->groupBy('subject_id');
+        $evidenced = $transactions->filter(fn ($o) => $o->status === 'success' && $o->evidence_count > 0)->keys()->all();
+        $attempts = TransactionAttempt::whereIntegerInRaw('transaction_id', $evidenced)->get()->sortBy('id')->groupBy('transaction_id');
+        $anchors = DB::table('supplier_evidence_anchors')->whereIntegerInRaw('transaction_id', $evidenced)->get()->keyBy('transaction_id');
+        $proofs = DB::table('supplier_evidence')->whereIntegerInRaw('transaction_id', $evidenced)->orderBy('sequence')->get()->groupBy('transaction_id');
+        $excess = $transactions->filter(fn ($o) => $o->status === 'success' && $o->cost > $o->max_cost)->keys()->all();
+        $grants = $excess ? ApprovalGrant::reconciledCosts($excess) : [];
+        foreach ($batch as $id) {
+            $order = $transactions->get($id);
+            $states[$id] = $this->classify((new Transaction)->newFromBuilder($order), $logs->get($id, collect()), $attempts->get($id, collect()),
+                $anchors->get($id), $proofs->get($id, collect())->all(), $grants[$id] ?? null);
+        }
+
+        return $states;
     }
 
     private function classify(Transaction $order, Collection $logs, Collection $attempts, ?object $anchor, array $rows, ?array $grant): string

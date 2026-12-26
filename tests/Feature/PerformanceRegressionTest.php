@@ -39,8 +39,11 @@ class PerformanceRegressionTest extends TestCase
 
         // Kompilasi Blade sebelum pengukuran sekaligus periksa hasil SUM tanpa transaksi.
         $empty = $this->get('/admin')->assertOk();
-        $this->assertSame(['today' => 0, 'month' => 0], $empty->viewData('revenue'));
-        $this->assertSame(['today' => 0, 'month' => 0], $empty->viewData('cost'));
+        foreach ([$empty, $this->get('/admin?period=month')->assertOk()] as $page) {
+            $this->assertSame(0, $page->viewData('finance')['revenue']);
+            $this->assertSame(0, $page->viewData('finance')['exposure']);
+            $this->assertSame(0, $page->viewData('finance')['verifiedCost']);
+        }
         $this->assertSame(0, $this->get('/admin/transaksi')->assertOk()->viewData('orders')->total());
 
         $counts = [];
@@ -56,8 +59,16 @@ class PerformanceRegressionTest extends TestCase
             $groups = intdiv($total, 10);
 
             [$dashboard, $counts[$total]['/admin']] = $this->measureAdminPage('/admin', $total);
-            $this->assertSame(['today' => 3 * $groups * 12000, 'month' => 4 * $groups * 12000], $dashboard->viewData('revenue'));
-            $this->assertSame(['today' => 3 * $groups * 10000, 'month' => 4 * $groups * 10000], $dashboard->viewData('cost'));
+            [$month, $counts[$total]['month']] = $this->measureAdminPage('/admin?period=month', $total);
+            foreach ([3 => $dashboard, 4 => $month] as $factor => $period) {
+                // Tanpa bukti, seluruh modal lama tetap terhitung dalam eksposur.
+                $finance = $period->viewData('finance');
+                $this->assertSame($factor * $groups * 12000, $finance['revenue']);
+                $this->assertSame($factor * $groups * 10000, $finance['exposure']);
+                $this->assertSame($factor * $groups, $finance['counts']['unknown']);
+                $this->assertSame(0, $finance['verifiedCost']);
+                $this->assertSame(0, $finance['verifiedProfit']);
+            }
             $this->assertSame($groups, $dashboard->viewData('stale'));
             $this->assertSame(3 * $groups, (int) $dashboard->viewData('counts')['success']);
             $this->assertSame(2 * $groups, (int) $dashboard->viewData('counts')['pending']);
@@ -75,6 +86,7 @@ class PerformanceRegressionTest extends TestCase
 
         $this->assertSame($counts[1_000], $counts[100_000], 'Jumlah kueri harus tetap saat volume naik 100 kali.');
         $this->assertLessThanOrEqual(10, $counts[100_000]['/admin']);
+        $this->assertLessThanOrEqual(10, $counts[100_000]['month']);
         $this->assertLessThanOrEqual(3, $counts[100_000]['/admin/transaksi']);
 
         $this->actingAs($members->first())->get('/admin')->assertForbidden();
@@ -137,7 +149,13 @@ class PerformanceRegressionTest extends TestCase
                     'price' => 12000, 'cost' => 10000, 'max_cost' => 11000,
                     'mode' => $case === 5 ? 'sandbox' : 'production',
                     'environment' => $case === 6 ? 'testing' : 'mock',
-                    'status' => match ($case) { 7, 9 => 'pending', 8 => 'failed', default => 'success' },
+                    'status' => match ($case) {
+                        7, 9 => 'pending', 8 => 'failed', default => 'success'
+                    },
+                    'finalized_at' => match ($case) {
+                        1 => $startOfDay, 3 => $yesterday, 4 => $lastMonth,
+                        7, 9 => null, default => $today,
+                    },
                     'created_at' => match ($case) {
                         1 => $startOfDay, 3 => $yesterday, 4 => $lastMonth,
                         7 => $stale, 9 => $atCutoff, default => $today,
