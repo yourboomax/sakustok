@@ -345,6 +345,25 @@ class FinancialReportTest extends TestCase
         $this->assertCount(1, (new FinancialReport(['period' => 'week']))->queue());
     }
 
+    /** Tinjauan sukses dibaca berurutan: yang pertama menentukan. Cara baca jurnal tidak boleh membaliknya. */
+    public function test_first_success_review_log_decides_between_unknown_and_disputed(): void
+    {
+        $this->order->update(['status' => 'failed']);
+        $broken = ['attempt' => 1];
+        $excess = ['attempt' => 1, 'issues' => ['price' => 'above_max_cost']];
+        foreach (['BROKEN-FIRST' => [$broken, $excess], 'EXCESS-FIRST' => [$excess, $broken]] as $ref => $logs) {
+            $order = $this->signed($ref);
+            foreach ($logs as $after) {
+                DB::table('audit_logs')->insert(['subject_type' => 'transaction', 'subject_id' => $order->id,
+                    'action' => 'transaction.success_review', 'after' => json_encode($after), 'created_at' => now()]);
+            }
+        }
+
+        $counts = $this->totals()['counts'];
+
+        $this->assertSame(['unknown' => 1, 'disputed' => 1], array_filter($counts));
+    }
+
     public function test_queue_skips_a_row_that_disappears_between_queries(): void
     {
         $this->order->update(['status' => 'success', 'finalized_at' => now()->subMinute()]);
