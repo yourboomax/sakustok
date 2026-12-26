@@ -7,6 +7,7 @@ use App\Models\TransactionAttempt;
 use App\Services\Suppliers\AttemptEvidence;
 use App\Services\Suppliers\SupplierEvidence;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -247,6 +248,22 @@ final class FinancialReport
         }
     }
 
+    /**
+     * Jurnal audit untuk satu batch pesanan. MySQL dan MariaDB dapat salah menaksir daftar ratusan ID
+     * lalu memindai seluruh audit_logs, sehingga indeksnya dipaksa. Petunjuk ini hanya memengaruhi cara
+     * baca, bukan baris yang cocok. Laravel tidak mendukungnya untuk PostgreSQL dan akan melempar galat.
+     */
+    private function batchAuditLogs(array $batch): Builder
+    {
+        $query = DB::table('audit_logs');
+        if (in_array($query->getConnection()->getDriverName(), ['mysql', 'mariadb', 'sqlite'], true)) {
+            $query->forceIndex('audit_subject_action');
+        }
+
+        return $query->where('subject_type', 'transaction')->whereIntegerInRaw('subject_id', $batch)
+            ->whereIn('action', self::AUDIT_ACTIONS);
+    }
+
     /** Baca semua pembanding secara batch. Data yang hilang di antara kueri selalu gagal tertutup. */
     private function classifications(array $batch): array
     {
@@ -254,9 +271,7 @@ final class FinancialReport
         $transactions = DB::table('transactions')->whereIntegerInRaw('id', $batch)->get(['id', 'trx_id', 'user_id', 'product_id', 'environment',
             'status', 'cost', 'price', 'max_cost', 'destination', 'zone', 'supplier_product_id', 'send_token', 'buyer_hash', 'evidence_count',
             'conflict_at', 'finalized_at', 'created_at'])->keyBy('id');
-        $logs = DB::table('audit_logs')->where('subject_type', 'transaction')->whereIntegerInRaw('subject_id', $batch)
-            ->whereIn('action', self::AUDIT_ACTIONS)
-            ->get(['subject_id', 'action', 'after'])->groupBy('subject_id');
+        $logs = $this->batchAuditLogs($batch)->get(['subject_id', 'action', 'after'])->groupBy('subject_id');
         $success = $transactions->filter(fn ($o) => $o->status === 'success');
         $evidenced = $success->filter(fn ($o) => $o->evidence_count > 0)->keys()->all();
         $attempts = TransactionAttempt::whereIntegerInRaw('transaction_id', $evidenced)->get()->sortBy('id')->groupBy('transaction_id');
