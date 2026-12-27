@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Pasang satu rilis SakuStok di ~/sakustok dijalankan dari workflow deploy setelah CI hijau.
+# Pasang satu rilis SakuStok di ~/sakustok. Dijalankan release-command.sh setelah CI hijau.
 # Omnisaku dan SakuPlay tidak disentuh.
 set -Eeuo pipefail
 
@@ -39,14 +39,20 @@ until /usr/bin/flock -n "$lock_fd"; do
 done
 trap 'flock -u "$lock_fd" 2>/dev/null || true' EXIT
 
-PRODUCTS_BEFORE="$("$PHP_BIN" -r 'require "vendor/autoload.php"; $a=require "bootstrap/app.php"; $a->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap(); echo App\Models\Product::count();')"
+# Lewat tabel, bukan model: kode baru yang belum dimigrasi dapat merujuk kolom yang belum ada, sehingga
+# rilis yang berhenti di tengah tidak bisa diulang.
+count_products() {
+    "$PHP_BIN" -r 'require "vendor/autoload.php"; $a=require "bootstrap/app.php"; $a->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap(); echo $a["db"]->table("products")->count();'
+}
+PRODUCTS_BEFORE="$(count_products)"
 say "Produk sebelum rilis: $PRODUCTS_BEFORE"
 
 # 1. Kode dan dependensi. Arsip berisi public/build sehingga manifest dan aset baru tiba bersama.
 tar -xf "$RELEASE" -C "$APP"
 [ -f public/build/manifest.json ] && [ ! -L public/build/manifest.json ] && [ -s public/build/manifest.json ] \
     || fail "Manifest Vite (public/build/manifest.json) hilang, berupa symlink, atau kosong setelah ekstraksi arsip"
-"$COMPOSER_BIN" install --no-dev --optimize-autoloader --no-interaction --no-progress --quiet
+# Jangan lewat shebang: pada PATH penerima, php adalah SAPI web dan Composer berhenti setelah kode tersalin.
+"$PHP_BIN" "$COMPOSER_BIN" install --no-dev --optimize-autoloader --no-interaction --no-progress --quiet
 say "Kode dan dependensi terpasang"
 
 # 2. Migrasi. Semua migrasi wajib lolos review sebelum masuk main; skrip ini tidak menilai isinya.
@@ -83,7 +89,7 @@ echo "Pemeriksaan aplikasi: OK\n";
 echo "Transaksi aktif: ", App\Services\TradingMode::ordersEnabled() ? "ya" : "tidak", "; deposit aktif: ", App\Services\TradingMode::depositsEnabled() ? "ya" : "tidak", PHP_EOL;
 '
 
-PRODUCTS_AFTER="$("$PHP_BIN" -r 'require "vendor/autoload.php"; $a=require "bootstrap/app.php"; $a->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap(); echo App\Models\Product::count();')"
+PRODUCTS_AFTER="$(count_products)"
 [ "$PRODUCTS_AFTER" = "$PRODUCTS_BEFORE" ] || fail "Jumlah produk berubah ($PRODUCTS_BEFORE -> $PRODUCTS_AFTER). Periksa sebelum menyatakan rilis selesai."
 
 echo "$SHA" > storage/app/deployed-sha.txt

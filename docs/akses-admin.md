@@ -14,7 +14,8 @@ Seluruh route `admin.*` memerlukan 2FA aktif dan sesi yang melewati kode autenti
 - Lima kode salah per akun atau dua puluh per IP dalam lima menit menahan percobaan berikutnya. Kegagalan tercatat di `security_events`.
 - Kode pemulihan hanya untuk masuk atau mengganti autentikator, sekali pakai, dan tidak dapat menyetujui tindakan finansial.
 - Bila autentikator dan kode pemulihan hilang: `php artisan admin:2fa-reset EMAIL --approver=EMAIL_ADMIN_LAIN --reason="..."`. Perintah meminta kode autentikator admin lain dan tercatat di audit. Panel tetap terkunci sampai autentikator baru dipasang.
-- **Sebelum rilis pertama dengan aturan ini**, pastikan minimal dua admin aktif memasang 2FA. Dengan satu admin, persetujuan dua orang dan pemulihan tidak dapat dijalankan.
+- Selama penyiapan, pemilik dapat mengisi `ADMIN_2FA_REQUIRED=false` di `.env` lalu menjalankan `php artisan config:cache`. Admin yang belum memasang 2FA dapat membuka panel dengan kata sandinya. Refund, koreksi saldo, persetujuan serta perubahan email dan kata sandi admin tetap meminta kode, dan admin yang sudah memasang 2FA tetap melewati kodenya. Penundaan berakhir sendiri begitu konfigurasi pesanan lengkap atau deposit diaktifkan.
+- **Sebelum pesanan atau deposit dibuka**, pastikan minimal dua admin aktif memasang 2FA. Dengan satu admin, persetujuan dua orang dan pemulihan tidak dapat dijalankan.
 
 ## Tindakan dua admin
 

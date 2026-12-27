@@ -7,6 +7,7 @@ use App\Models\User;
 use App\Services\AdminEntry;
 use App\Services\TwoFactorGate;
 use App\Services\TwoFactorService;
+use App\Support\DepositActivation;
 use Database\Factories\UserFactory;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
@@ -95,6 +96,48 @@ class AdminTwoFactorTest extends TestCase
         $this->getJson('/admin')->assertForbidden();
         $this->assertSame(0, DB::table('audit_logs')->where('actor_id', $admin->id)->count());
         $this->get(route('two-factor.show'))->assertOk()->assertSee('Kunci rahasia');
+    }
+
+    public function test_owner_can_postpone_two_factor_only_while_orders_and_deposits_are_closed(): void
+    {
+        config(['h2h.admin_2fa_required' => false, 'h2h.driver' => 'digiflazz', 'h2h.testing' => false,
+            'h2h.username' => 'buyer-a', 'h2h.key' => 'dummy-key', 'h2h.callback_secret' => null]);
+        DB::table('settings')->where('key', 'trading_mode')->update(['value' => 'live']);
+        $admin = User::factory()->withoutTwoFactor()->create(['role' => 'admin']);
+        $this->login($admin)->assertRedirect('/admin');
+        foreach (['/admin', '/admin/produk', '/admin/pengaturan', '/admin/persetujuan', '/dashboard'] as $uri) {
+            $this->get($uri)->assertOk();
+        }
+        $this->get(route('two-factor.show'))->assertOk()->assertSee('Kunci rahasia')->assertDontSee('wajib memasang 2FA');
+
+        // Saldo dan sandi admin tetap meminta kode, sedangkan akun ini belum punya.
+        $member = User::factory()->create();
+        $this->post(route('admin.members.update', $member), ['action' => 'adjust', 'amount' => 100, 'reason' => 'Koreksi uji',
+            'request_id' => (string) Str::uuid(), 'password' => 'password', 'otp' => '000000'])->assertSessionHasErrors();
+        $this->put('/password', ['current_password' => 'password', 'password' => 'Sandi-Baru-2026', 'password_confirmation' => 'Sandi-Baru-2026',
+            'otp' => '000000'])->assertSessionHasErrors();
+        $this->assertSame(0, DB::table('approval_requests')->count());
+        $this->assertSame([1, 1], [$this->events('auth.two_factor_failed.proposal', $admin), $this->events('auth.two_factor_failed.account', $admin)]);
+
+        // Setiap keadaan ini mengunci panel lagi tanpa menunggu sakelarnya diubah.
+        $locked = fn () => $this->get('/admin')->assertRedirect(route('two-factor.show'));
+        config(['h2h.callback_secret' => 'test-only']);
+        $locked();
+        config(['h2h.callback_secret' => null]);
+        $this->get('/admin')->assertOk();
+        DB::table('settings')->updateOrInsert(['key' => DepositActivation::SETTING], ['value' => DepositActivation::ON]);
+        $locked();
+        DB::table('settings')->where('key', DepositActivation::SETTING)->delete();
+        foreach ([true, null, 'false', 0] as $value) {
+            config(['h2h.admin_2fa_required' => $value]);
+            $locked();
+        }
+
+        // Admin yang sudah memasang 2FA tetap harus melewati kodenya.
+        config(['h2h.admin_2fa_required' => false]);
+        $this->sessionWithoutCode($this->admin);
+        $this->get('/admin')->assertRedirect(route('login'));
+        $this->assertGuest();
     }
 
     public function test_first_admin_does_not_require_trading_and_subsequent_admin_needs_a_fresh_code(): void
