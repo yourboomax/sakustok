@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\User;
+use App\Services\Suppliers\SupplierRegistry;
 use App\Support\ProductInputProfile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -35,14 +36,21 @@ class ImportAllCatalogOffers
         return $margin !== null && $margin <= 10000000 ? $margin : null;
     }
 
-    public function import(?User $actor, int $margin): array
+    public function import(?User $actor, int $margin, ?string $source = null): array
     {
         abort_if($actor && ! $actor->isAdmin(), 403);
         if ($margin < 0 || $margin > 1000000000) {
             throw new H2hException('23', 'Margin tidak valid.');
         }
         $mode = TradingMode::guard();
-        $source = CatalogSyncService::source();
+        $source ??= CatalogSyncService::source();
+        if (! in_array($source, CatalogSyncService::sources(), true)) {
+            throw new H2hException('99', 'Sumber katalog ini belum diaktifkan di server.');
+        }
+        // Daftar VIP banyak mengulang barang Digiflazz. Impor massal akan membuat SKU ganda.
+        if ($source === SupplierRegistry::VIP) {
+            throw new H2hException('22', 'VIP Payment hanya pelengkap. Petakan penawarannya satu per satu.');
+        }
         $stats = ['created' => 0, 'curated' => 0, 'pending_curation' => 0, 'skipped' => 0];
         // SKU dimuat sekali. Kategori dibaca sekali per batch di dalam transaksi.
         $this->usedSkus = array_fill_keys(Product::withTrashed()->pluck('sku')->all(), true);
@@ -64,8 +72,9 @@ class ImportAllCatalogOffers
                     $offers = (clone $eligible)->whereIn('o.id', $batch->pluck('id'))->orderBy('o.id')->lockForUpdate()->get();
                     $this->categoryCache = Category::orderBy('id')->sharedLock()->get()->keyBy('slug')->all();
                     $this->usedSkus = $used;
+                    $rules = H2hPricing::rules($mode);
                     foreach ($offers as $offer) {
-                        $sku = $this->sku($offer->buyer_sku_code);
+                        $sku = $this->sku($source === SupplierRegistry::OMNISAKU ? Str::after($offer->buyer_sku_code, ':') : $offer->buyer_sku_code);
                         if ($sku === null) {
                             $stats['skipped']++;
 
@@ -84,7 +93,8 @@ class ImportAllCatalogOffers
                             'status' => $inputRule['curated'] ? 'active' : 'inactive',
                             'locked' => ! $inputRule['curated'],
                         ]);
-                        $product->price()->create(['tier' => 'public', 'price' => (int) $offer->cost + $margin, 'min_margin' => $margin]);
+                        $quote = H2hPricing::quote((string) $product->brand, (int) $offer->cost, $margin, $rules);
+                        $product->price()->create(['tier' => 'public', 'min_margin' => $margin, ...$quote]);
                         $product->sellers()->create([
                             'supplier' => $source, 'buyer_sku_code' => $offer->buyer_sku_code, 'seller_name' => $offer->seller_name,
                             'cost' => (int) $offer->cost, 'priority' => 1, 'is_active' => true, 'is_blocked' => false,

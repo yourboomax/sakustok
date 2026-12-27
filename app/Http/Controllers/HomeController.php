@@ -47,15 +47,23 @@ class HomeController
     private function data(string $page): array
     {
         $data = $this->company->publicData();
-        $catalog = in_array($page, ['home', 'produk'], true) ? $this->company->catalog() : [];
-        if (in_array($page, ['home', 'faq'], true)) {
-            $data['faq'] = Faq::items(app(ServiceReadiness::class)->publicStatus()['services']);
+        if ($page === 'home') {
+            $data += $this->company->directory();
         }
+        if (in_array($page, ['home', 'faq'], true)) {
+            $data['availability'] = app(ServiceReadiness::class)->publicStatus()['services'];
+            $data['faq'] = Faq::items($data['availability']);
+        }
+        if ($page !== 'produk') {
+            return $data;
+        }
+        $catalog = $this->company->catalog();
         $services = [];
-        foreach (['game' => 'Top up game', 'pulsa' => 'Pulsa reguler', 'data' => 'Paket data', 'listrik' => 'PPOB', 'voucher' => 'Voucher', 'streaming' => 'Streaming'] as $icon => $title) {
-            $key = $icon === 'listrik' ? 'ppob' : $icon;
+        foreach (['game' => 'Top up game', 'pulsa' => 'Pulsa reguler', 'data' => 'Paket data', 'listrik' => 'PPOB', 'voucher' => 'Voucher', 'streaming' => 'Streaming', 'social' => 'Sosial Media', 'catalog' => 'Produk digital'] as $icon => $title) {
+            $key = match ($icon) {
+                'listrik' => 'ppob', 'catalog' => 'digital', default => $icon,
+            };
             $items = $catalog[$key] ?? collect();
-            // Kategori tanpa produk tidak ditampilkan agar tidak ada kartu kosong di beranda.
             if ($items->isNotEmpty()) {
                 $services[$icon] = [$title, $items->pluck('brand')->unique()->take(3)->implode(', '),
                     route('company.page', 'produk').'#'.$key];

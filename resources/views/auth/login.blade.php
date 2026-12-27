@@ -22,7 +22,7 @@
                 <a class="py-2 font-semibold text-indigo-700 hover:underline" href="{{ route('password.request') }}">Lupa kata sandi?</a>
             @endunless
         </div>
-        <x-portal-action icon="masuk" class="w-full">Masuk</x-portal-action>
+        <button type="submit" class="sks-primary w-full"><img src="{{ asset('images/sakustok/services/tombol/ikon-masuk.svg') }}" width="19" height="19" alt="">Masuk</button>
     </form>
     @unless($private)
         <p class="mt-5 text-center text-sm">Belum punya akun? <a class="font-bold text-indigo-700 hover:underline" href="{{ route('register') }}">Daftar gratis</a></p>

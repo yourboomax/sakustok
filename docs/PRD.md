@@ -1,13 +1,14 @@
 # PRD SakuStok: Platform H2H Produk Digital
 
-Versi 1.0, 18 Desember 2026.
+Versi 1.0, 18 Desember 2026. Aturan level, Premium, deposit dan pemasok diperbarui pada 27 Desember 2026.
+Lihat [alur H2H bersama Omnisaku](h2h-omnisaku.md) untuk pemisahan akun kerjasama, margin, dan akses member.
 Sumber: Proposal SakuStok v1.0 (16 Desember 2026), disusun ulang untuk agent pengembang.
 
 ## 1. Ringkasan produk
 
-SakuStok adalah platform pemasok produk digital dengan model host-to-host (H2H). Member mendaftar, mengisi saldo deposit, lalu membeli top-up game, voucher, pulsa, dan PPOB melalui panel web atau API. Stok diambil dari Digiflazz, tetapi katalog sudah dikurasi sehingga setiap produk terhubung ke seller terbaik. Member tidak perlu menambah produk atau memilih seller sendiri.
+SakuStok adalah platform pemasok produk digital dengan model host-to-host (H2H). Member mendaftar, mengisi saldo deposit, lalu membeli top-up game, voucher, pulsa, dan PPOB melalui panel web atau API. Digiflazz adalah pemasok utama. VIP Payment melengkapi layanan yang tidak tersedia di Digiflazz, misalnya Robux lewat username, dan produk digital diambil dari Omnisaku. Katalog sudah dikurasi sehingga setiap produk terhubung ke seller terbaik. Member tidak perlu menambah produk atau memilih seller sendiri.
 
-Nilai jual: satu SKU, satu harga, dan satu format respons untuk setiap produk, apa pun seller di belakangnya. Seller cadangan dipakai otomatis saat seller utama gagal.
+Setiap produk punya satu SKU, satu harga untuk level dan kanal yang dipilih, serta satu format respons terlepas dari seller di belakangnya. Seller cadangan dipakai otomatis saat seller utama gagal.
 
 ### Tujuan
 
@@ -19,7 +20,7 @@ Nilai jual: satu SKU, satu harga, dan satu format respons untuk setiap produk, a
 ### Batasan versi pertama (jangan dibangun)
 
 - Tidak ada toko publik atau pembelian tanpa akun.
-- Belum ada level member dan harga bertingkat. Struktur data tetap disiapkan (kolom tier).
+- Member baru mulai di Basic. Satu pesanan API produksi yang sukses membuka Spesial untuk pesanan API berikutnya.
 - Pembayaran hanya lewat saldo deposit, tanpa pembayaran per transaksi.
 - Belum ada penarikan saldo ke rekening.
 - Belum ada aplikasi mobile. Panel responsif di peramban.
@@ -36,7 +37,7 @@ Nilai jual: satu SKU, satu harga, dan satu format respons untuk setiap produk, a
 ## 3. Alur layanan
 
 1. **Pendaftaran.** Isi data, setujui S&K, verifikasi email (OTP WA menyusul).
-2. **Deposit.** Pilih nominal dan metode. Setelah callback TriPay terverifikasi, saldo bertambah dan mutasi tercatat.
+2. **Deposit.** Pilih nominal dan metode, periksa total bayar dan saldo bersih, lalu setujui ketentuan. Saldo bertambah bersama mutasi setelah pembayaran terverifikasi.
 3. **Pembelian.** Pilih produk dan isi tujuan lewat panel atau API. Saldo dipotong, transaksi tercatat `pending`, respons kurang dari 300 ms.
 4. **Pemrosesan.** Worker mengirim transaksi ke seller terkurasi di Digiflazz dan menunggu status final.
 5. **Penyelesaian.** Status final tampil di panel dan dikirim lewat webhook. Gagal berarti refund otomatis.
@@ -46,14 +47,14 @@ Nilai jual: satu SKU, satu harga, dan satu format respons untuk setiap produk, a
 | Modul           | Cakupan versi pertama                                                                                        |
 | --------------- | ------------------------------------------------------------------------------------------------------------ |
 | Akun            | Daftar, verifikasi email, login, reset sandi, 2FA TOTP opsional, rate limit login, notifikasi perangkat baru |
-| Deposit         | TriPay (QRIS, VA, e-wallet), riwayat deposit, minimal deposit diatur admin                                   |
+| Deposit         | TriPay (QRIS, VA), riwayat, voucher internal, minimum dan tarif diatur admin, metode manual terbatas                                   |
 | Transaksi panel | Pilih produk, isi tujuan, cek nickname, beli, riwayat, cek status, ekspor CSV                                |
 | API H2H         | Cek saldo, daftar harga, cek ID, transaksi, cek status, webhook                                              |
 | Developer       | API key, IP whitelist, URL webhook, log request, sandbox, dokumentasi                                        |
 | Engine          | Antrean, router seller, failover, poller, refund otomatis                                                    |
 | Kurasi seller   | Sinkron daftar harga Digiflazz, skor seller, seller cadangan, pembaruan urutan berkala                       |
 | Admin           | Produk, mapping seller, harga, member, transaksi, refund manual, rekonsiliasi, audit log                     |
-| Harga           | Satu harga untuk semua member, dihitung ulang otomatis dari harga modal plus margin                          |
+| Harga           | Basic dan Spesial dihitung dari modal serta margin SakuStok yang bisa diatur per merek                          |
 | Publik (SEO)    | Landing, katalog tanpa harga, dokumentasi API publik                                                         |
 
 ## 5. Aturan bisnis kritis (wajib, jangan dilanggar)
@@ -66,12 +67,37 @@ Bagian ini paling penting. Kesalahan di sini langsung menyebabkan rugi uang.
 2. **Mutasi adalah sumber kebenaran.** Setiap perubahan saldo wajib punya baris `balance_mutations` (dengan `balance_after`). Kolom `balances.amount` hanya cache yang bisa dihitung ulang dari mutasi.
 3. **Idempotency.** Unique index `(user_id, ref_id)` di `transactions`. Request ulang dengan ref_id sama mengembalikan transaksi yang sudah ada, tidak membuat transaksi baru dan tidak memotong saldo lagi.
 4. **State machine ketat.** Status hanya `pending -> success` atau `pending -> failed`. Update dari status final ditolak, dicatat, dan ditandai untuk review manual. Gunakan update bersyarat `WHERE status = 'pending'`.
-5. **Timeout bukan gagal.** Jika Digiflazz timeout, error jaringan, atau status tidak jelas, transaksi tetap `pending` dan dicek poller. Failover ke seller lain hanya boleh jika Digiflazz jelas menyatakan gagal.
+5. **Timeout bukan gagal.** Jika pemasok timeout, error jaringan, atau status tidak jelas, transaksi tetap `pending` dan dicek poller. Failover ke seller atau pemasok lain hanya boleh jika pemasok sebelumnya jelas menyatakan gagal, dan hanya ke paket yang kesetaraannya sudah dinyatakan admin.
 6. **Refund otomatis.** Transaksi `failed` menghasilkan mutasi `refund` dalam DB transaction yang sama dengan perubahan status. Refund hanya sekali per transaksi.
-7. **Normalisasi respons.** Respons Digiflazz tidak pernah diteruskan mentah. Buang kontak dan identitas seller (field Telegram, WhatsApp, nama seller). Pesan galat diganti kode milik platform. Respons asli hanya disimpan di `transaction_attempts` untuk admin.
+7. **Normalisasi respons.** Respons pemasok tidak pernah diteruskan mentah. Buang kontak dan identitas seller maupun pemasok (field Telegram, WhatsApp, nama seller). Pesan galat diganti kode milik platform. Respons asli hanya disimpan di `transaction_attempts` untuk admin.
 8. **Callback idempotent.** Callback TriPay dan Digiflazz wajib diverifikasi signature-nya dan aman jika datang dua kali.
-9. **Deposit kedaluwarsa.** Deposit `unpaid` yang lewat `expired_at` menjadi `expired`. Callback telat untuk deposit expired tidak menambah saldo otomatis, ditandai untuk review.
+9. **Deposit kedaluwarsa.** Deposit `unpaid` yang mencapai `expired_at` menjadi `expired`. Pengecualian hanya untuk bukti Binance yang sudah masuk sebelum tenggat dan menunggu keputusan admin. Pembayaran telat ditandai untuk tinjauan tanpa kredit otomatis.
 10. **Koreksi saldo manual** wajib disertai alasan dan tercatat di `audit_logs`.
+11. **Level H2H.** Harga Basic berlaku di panel. Pesanan API produksi memakai level member saat saldo dipotong. Sukses API pertama menaikkan Basic ke Spesial. Order panel yang memotong saldo member Spesial memerlukan persetujuan dan mencabut level dalam transaksi basis data yang sama. Hanya admin dengan alasan tercatat dapat memulihkannya. Pengembalian saldo, pemrosesan ulang dan callback terlambat tidak memulihkan level.
+12. **Harga H2H.** Untuk Mobile Legends, tarif awal Basic 3% dan Spesial 2% dari modal. Admin dapat mengubah tarif per merek. Terapkan pembulatan ke atas dalam rupiah dan hormati margin minimum per SKU. Harga Spesial maksimal sama dengan Basic. Anggaran seller harus menjaga tarif dan margin ini.
+13. **Akun pemasok bersama.** Akun Digiflazz dan VIP Payment dipakai bersama Omnisaku. Pisahkan saldo member, mutasi, identitas pesanan pemasok, dan harga kanal. Dalam mode bersama gunakan salinan katalog Omnisaku yang terverifikasi. Tolak pesanan baru bila katalog kedaluwarsa dan tetap proses penyelesaian pesanan lama.
+14. **Konfirmasi deposit.** Rincian yang disetujui member mengikat metode, nominal, biaya, kode unik, lingkungan dan akun. Terapkan sekali dalam batas waktunya. Tolak perubahan atau pemakaian ulang. Saldo bersih dihitung dalam rupiah bulat dan tidak bisa ditarik tunai. Biaya merchant tidak dipotong lagi dari saldo member.
+15. **Binance Pay manual.** Metode nonaktif secara bawaan. Hanya akun yang disetujui dapat memperoleh penawaran dari sumber kurs yang masih segar. Nominal USDT dikunci saat penerbitan. Bukti tepat waktu tetap memakai kuota dan belum menghasilkan saldo. Kredit memerlukan dua admin berbeda yang memeriksa riwayat penerima dan mencocokkan ID penerimaan. Satu bukti dan satu penerimaan hanya boleh dipakai sekali. Callback TriPay tidak memproses tagihan manual.
+16. **Transfer dan voucher.** Izin Premium diberikan admin secara terpisah dari level harga. Pengirim wajib mengonfirmasi nominal dan downline langsung yang aktif serta terverifikasi, menggunakan PIN dan OTP bila 2FA aktif. Transfer mendebit dan mengkredit tepat sekali. Voucher mendebit saldo saat penerbitan dan hanya dapat ditukar oleh penerima dalam 24 jam. Pembatalan atau kedaluwarsa mengembalikan dana sekali. Penggunaan dan pengembalian dana saling meniadakan.
+17. **Urutan pemasok.** Digiflazz selalu didahulukan, juga saat VIP Payment lebih murah. VIP Payment hanya dipakai bila tidak ada seller Digiflazz yang layak atau Digiflazz jelas menyatakan gagal. VIP tidak mengenali referensi SakuStok, jadi satu upaya dikirim paling banyak sekali dan sesudahnya hanya dibaca statusnya. Kode VIP atau Omnisaku yang berganti paket ditahan sampai admin mencocokkannya.
+18. **Produk digital Omnisaku.** Modal Omnisaku dipakai apa adanya tanpa margin antaraplikasi. Harga jual diatur di panel SakuStok. Dana member hanya kembali bila Omnisaku menolak kiriman pertama atau sudah mengembalikan modalnya penuh. Data akun dibaca langsung saat pemilik membukanya dan tidak pernah masuk basis data, log, webhook, SN atau CSV.
+
+### Pengujian aturan bisnis
+
+Gunakan kelas di `tests/Feature` berikut saat mengubah alur terkait. Jalankan pengujian konkurensi pada basis data InnoDB khusus pengujian yang boleh dihapus. SQLite melewati pengujian yang memerlukan penguncian baris.
+
+| Aturan | Perilaku yang diperiksa | Kelas pengujian utama |
+| --- | --- | --- |
+| 1–3 | Saldo, urutan mutasi dan pesanan dengan referensi sama | `H2hTest`, `LedgerInspectionTest`, `WalletRaceTest` |
+| 4–6 | Respons terlambat, pergantian seller dan pengembalian saldo satu kali | `SupplierRaceTest`, `DigiflazzBoundaryTest`, `TransactionConcurrencyTest`, `RefundAuthorizationTest` |
+| 7–8 | Respons aman, validasi callback dan pemberitahuan berulang | `H2hTest`, `SupplierRaceTest`, `TripayReconcileTest`, `TripayRaceTest` |
+| 9–10 | Tenggat, kuota dan audit koreksi saldo | `DepositExpiryTest`, `DepositQuotaAndActivationTest`, `WalletRaceTest`, `LedgerInspectionTest` |
+| 11–13 | Level, harga dan pemisahan transaksi dengan akun Digiflazz bersama | `H2hMemberLevelTest`, `SharedCatalogExportTest`, `SharedDigiflazzAccountTest` |
+| 14 | Rincian biaya, konfirmasi dan pembaruan status deposit | `DepositBreakdownTest`, `TripayRaceTest`, `MemberBrowserTest` |
+| 15 | Kurs, bukti pembayaran dan verifikasi ganda | `BinanceDepositTest`, `BinanceDepositRaceTest`, `MemberBrowserTest` |
+| 16 | Hak Premium, penerima dan pengembalian voucher | `MemberTransfersTest`, `WalletRaceTest`, `LedgerInspectionTest` |
+| 17 | Urutan pemasok, perpindahan dan kode yang berganti paket | `VipSupplierTest`, `ProductMonitorTest` |
+| 18 | Pesanan, pengembalian modal dan kerahasiaan data produk digital | `OmnisakuDigitalTest`, `ResellerApiTest` |
 
 ## 6. Kebutuhan fungsional
 
@@ -89,6 +115,10 @@ Bagian ini paling penting. Kesalahan di sini langsung menyebabkan rugi uang.
 - FR-12 Callback deposit diverifikasi signature dan tahan callback ganda.
 - FR-13 Minimal deposit diatur admin.
 - FR-14 Koreksi saldo manual wajib alasan dan masuk audit log.
+- FR-15 QRIS dan VA tampil di panel. Setelah callback terverifikasi, status dan saldo diperbarui otomatis. Tombol pemeriksaan hanya membaca status.
+- FR-16 Ketentuan, total pembayaran, potongan dan saldo masuk ditampilkan sebelum konfirmasi. Lihat [panduan deposit](deposit.md).
+- FR-17 Untuk [Binance Pay terbatas](binance-pay.md), tampilkan USDT, kurs efektif, batas waktu, tujuan pembayaran dan status verifikasi.
+- FR-18 Jurnal transfer dan voucher mengikat pengirim, penerima, permintaan dan nominal. Lihat [akses Premium](menu-reseller.md#hak-akses-premium).
 
 ### Transaksi
 
@@ -100,23 +130,24 @@ Bagian ini paling penting. Kesalahan di sini langsung menyebabkan rugi uang.
 
 ### Produk, harga, engine
 
-- FR-30 Produk memakai SKU internal yang dipetakan ke beberapa kode produk Digiflazz.
+- FR-30 Produk memakai SKU internal yang dipetakan ke satu atau beberapa kode produk pemasok.
 - FR-31 Harga jual disimpan per tier, dihitung dari harga modal plus margin.
 - FR-32 Daftar harga Digiflazz disinkronkan terjadwal. Produk tanpa seller aktif otomatis nonaktif.
-- FR-40 Router memilih seller berdasarkan prioritas, harga modal, dan status aktif.
+- FR-40 Router memilih seller berdasarkan urutan pemasok, prioritas, harga modal, dan status aktif.
 - FR-41 Failover hanya pada gagal yang pasti. Timeout tetap pending.
-- FR-42 Poller memeriksa transaksi pending berkala dan menandai yang terlalu lama (lebih dari 15 menit) untuk ditinjau.
+- FR-42 Poller memeriksa transaksi pending berkala dan menandai yang terlalu lama (lebih dari 15 menit) untuk ditinjau. Produk digital yang sudah diterima Omnisaku ikut ditandai, tetapi tidak mengubah status layanan publik menjadi terganggu.
 - FR-43 Respons pemasok dinormalisasi. Respons asli hanya untuk admin.
 
 ### Kurasi seller
 
-- FR-60 Setiap SKU dipetakan ke beberapa kode produk Digiflazz yang masing-masing terkunci ke satu seller. Pergantian seller dilakukan router platform, bukan dengan mengubah pengaturan di panel Digiflazz.
+- FR-60 Setiap SKU dipetakan ke beberapa kode produk Digiflazz yang masing-masing terkunci ke satu seller. Pergantian seller dilakukan router platform, bukan dengan mengubah pengaturan di panel Digiflazz. Kode VIP Payment ditambahkan satu per satu setelah admin menyatakan merek, nominal, wilayah dan format tujuannya sama.
 - FR-61 Agent kurasi memberi skor seller dari harga modal, success rate, waktu proses, dan rating.
 - FR-62 Agent hanya memakai API resmi Digiflazz. Tidak ada scraping atau otomatisasi panel web (S&K Digiflazz pasal 2.11).
 - FR-63 Setiap perubahan urutan seller tercatat dan bisa dikembalikan.
 - FR-64 Admin bisa mengunci SKU dari perubahan otomatis dan memblokir seller tertentu.
 - FR-65 Harga jual dihitung ulang otomatis dengan margin minimum agar tidak terjual rugi.
 - FR-66 Kontak dan identitas seller tidak pernah diteruskan ke member.
+- FR-67 Monitoring produk menampilkan pemasok yang melayani tiap SKU, margin, dan alasan pasti bila SKU tidak dapat dijual.
 
 ### Admin
 
@@ -147,6 +178,13 @@ Mode `production` hanya menerima IP yang terdaftar di whitelist. Mode `sandbox` 
 | POST   | `/api/v1/check-id`              | Cek nickname atau ID tujuan game    |
 | POST   | `/api/v1/transactions`          | Buat transaksi dengan `ref_id` unik |
 | GET    | `/api/v1/transactions/{ref_id}` | Cek status transaksi                |
+| GET    | `/api/v1/products/{sku}`        | Harga dan format tujuan satu produk |
+| GET    | `/api/v1/categories`            | Kategori dan merek yang dapat dipesan |
+| POST   | `/api/v1/transactions/search`   | Riwayat pesanan dengan filter       |
+| POST   | `/api/v1/transactions/delivery` | Buka data produk digital milik sendiri |
+| POST   | `/api/v1/mutations/search`      | Riwayat mutasi saldo dengan filter  |
+
+Filter dan referensi pada endpoint baru dikirim lewat body `POST` karena tanda tangan hanya mengikat body, bukan URL.
 
 Contoh request transaksi:
 
@@ -179,7 +217,7 @@ Contoh respons:
 | Status  | Arti                  | Saldo                 |
 | ------- | --------------------- | --------------------- |
 | pending | Sedang diproses       | Sudah terpotong       |
-| success | Berhasil, SN tersedia | Tetap terpotong       |
+| success | Berhasil. SN kosong bila layanannya tidak memberi nomor seri | Tetap terpotong |
 | failed  | Gagal dengan alasan   | Dikembalikan otomatis |
 
 ### Kode respons platform (usulan awal)
@@ -221,19 +259,28 @@ Verifikasi ulang detail berikut dengan dokumentasi resmi: https://developer.my.d
 - Kredensial Digiflazz disimpan terenkripsi atau di `.env`, tidak pernah di repository.
 - Sediakan driver `mock` (`DIGIFLAZZ_DRIVER=mock`) untuk pengembangan lokal tanpa kredensial, dengan SKU uji yang menghasilkan sukses, gagal, pending, dan timeout.
 
+### Pemasok lain
+
+- VIP Payment: `POST` form ke `https://vip-reseller.co.id/api`, endpoint `game-feature` dan `prepaid`, sign `md5(API ID + API key)`. Status dibaca dengan `trxid` dari VIP. SakuStok tidak menerima webhook akun bersama ini.
+- Omnisaku: API privat produk digital v1 dengan HMAC-SHA256, nonce sekali pakai, dan kunci uji serta kunci nyata yang terpisah. Kuncinya bukan kunci Digiflazz atau VIP.
+- Keduanya mati secara bawaan. Konfigurasi, urutan aktivasi dan cara menguji ada di [alur H2H bersama Omnisaku](h2h-omnisaku.md).
+
 ## 9. Model data
 
 | Tabel                | Fungsi                           | Kolom utama                                                                                                                                                                                              |
 | -------------------- | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| users                | Akun member dan admin            | name, email, phone, role (member, admin), status (active, frozen), two_factor_secret                                                                                                                     |
-| api_credentials      | Kunci API                        | user_id, mode (production, sandbox), api_key, secret (encrypted), ip_whitelist (json), webhook_url, last_used_at                                                                                         |
+| users                | Akun member dan admin            | name, email, phone, role (member, admin), h2h_level, status (active, frozen), two_factor_secret                                                                                                                     |
+| api_credentials      | Kunci API                        | user_id, mode (production, sandbox), api_key_hash, api_key_prefix, secret (encrypted), ip_whitelist (json), webhook_url, last_used_at                                                                                         |
 | balances             | Saldo terkini (cache)            | user_id (unique), amount (bigint, rupiah)                                                                                                                                                                |
-| balance_mutations    | Jejak saldo                      | user_id, type (deposit, purchase, refund, adjustment), amount (signed), balance_after, reference_type, reference_id, note                                                                                |
-| deposits             | Invoice deposit                  | user_id, amount, fee, method, gateway_ref, status (unpaid, paid, expired, failed), paid_at, expired_at                                                                                                   |
+| balance_mutations    | Jejak saldo                      | user_id, type (deposit, purchase, refund, adjustment, transfer dan voucher), amount (signed), balance_after, reference_type, reference_id, note                                                                                |
+| deposits             | Tagihan deposit                  | user_id, amount (saldo bersih), fee, admin_fee, unique_code, deduction, merchant_fee, quote_id, terms_accepted_at, method, gateway_ref, invoice_mac, payment_data, manual_submitted_at, manual_approval_id, status, paid_at, expired_at |
+| member_transfers     | Pengiriman saldo dan voucher     | sender_id, recipient_id, request_id, amount, kind, status, code_hash, source_mac, expires_at, completed_at |
 | categories           | Kategori produk                  | name, slug, type (game, pulsa, data, voucher, ppob)                                                                                                                                                      |
 | products             | SKU internal                     | sku (unique), name, brand, category_id, status (active, inactive, disturbed), locked, needs_zone                                                                                                         |
-| product_prices       | Harga jual per tier              | product_id, tier (default `public`), price, min_margin                                                                                                                                                   |
-| supplier_products    | SKU ke kode Digiflazz per seller | product_id, supplier (digiflazz), buyer_sku_code, seller_name, cost, priority, is_active, is_blocked                                                                                                     |
+| product_prices       | Harga jual per tier              | product_id, tier (default `public`), price, min_margin, markup_bps, special_bps, special_price                                                                                                                                                   |
+| h2h_brand_markups    | Tarif H2H per merek              | environment, brand, basic_bps, special_bps |
+| catalog_changes      | Perubahan harga dan layanan      | product_id, previous_price, price, previous_special_price, special_price, previous_status, status, created_at |
+| supplier_products    | SKU ke kode Digiflazz per seller | product_id, supplier (digiflazz, vip, omnisaku), buyer_sku_code, seller_name, cost, priority, is_active, is_blocked                                                                                                     |
 | seller_scores        | Skor seller                      | supplier_product_id, success_rate, avg_final_seconds, rating, scored_at                                                                                                                                  |
 | seller_order_logs    | Riwayat perubahan urutan seller  | product_id, before (json), after (json), actor                                                                                                                                                           |
 | transactions         | Transaksi member                 | trx_id (unique), user_id, ref_id, product_id, destination, zone, price, cost, status, sn, message, channel (panel, api), mode, supplier_product_id, needs_review, finalized_at. Unique (user_id, ref_id) |
@@ -263,6 +310,8 @@ Semua nominal uang disimpan sebagai integer rupiah (bigint), bukan float.
 `/` beranda, `/api-h2h`, `/reseller`, `/produk/{kategori}`, `/produk/{brand}` (katalog tanpa harga), `/docs` dokumentasi API, `/login`, `/register`. Meta title, description, canonical, Open Graph, schema.org, sitemap otomatis.
 
 ### Panel member (wajib login)
+
+Lihat [peta menu member](menu-reseller.md) untuk daftar halaman, letak API key dan syarat akses.
 
 Dashboard (saldo, ringkasan hari ini), Order produk, Riwayat transaksi dan cek status (filter, ekspor CSV), Deposit dan riwayat deposit, Mutasi saldo, Pricelist (unduh CSV), Pengaturan API (key production dan sandbox, regenerate secret, IP whitelist, webhook URL, log request, log webhook dan kirim ulang), Keamanan akun (2FA, sesi aktif), Dokumentasi API.
 

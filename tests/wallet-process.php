@@ -2,13 +2,17 @@
 
 use App\Models\Transaction;
 use App\Models\User;
-use App\Services\TransactionService;
-use Illuminate\Support\Facades\Queue;
+use App\Services\ApprovalService;
+use App\Services\CatalogService;
 use App\Services\H2hException;
+use App\Services\TransactionService;
 use App\Services\WalletService;
 use Illuminate\Contracts\Console\Kernel;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Str;
 use Tests\RaceDatabase;
 
 require __DIR__.'/../vendor/autoload.php';
@@ -37,7 +41,7 @@ if (is_array($operation) && isset($operation['access'])) {
     });
     $raw = json_encode(['ref_id' => 'KEY-RACE', 'sku' => 'ML86', 'destination' => '0012345', 'zone' => '1001']);
     $time = (string) now()->timestamp;
-    $request = Illuminate\Http\Request::create('/api/v1/transactions', 'POST', [], [], [], [
+    $request = Request::create('/api/v1/transactions', 'POST', [], [], [], [
         'REMOTE_ADDR' => '127.0.0.1',
         'HTTP_X_API_KEY' => $operation['access']['key'],
         'HTTP_X_TIMESTAMP' => $time,
@@ -63,11 +67,32 @@ if (is_array($operation) && isset($operation['adjust'])) {
             echo json_encode([DB::selectOne('select connection_id() as id')->id, $wallet->amount($user)])."\n";
             flush();
             // Koreksi saldo hanya lewat persetujuan dua admin: proses ini adalah pemeriksa.
-            app(App\Services\ApprovalService::class)->approve($admin, $operation['approval'], (string) Illuminate\Support\Str::uuid(), 'Koreksi uji', $operation['otp']);
+            app(ApprovalService::class)->approve($admin, $operation['approval'], (string) Str::uuid(), 'Koreksi uji', $operation['otp']);
         });
         echo 'ok';
     } catch (H2hException $e) {
         echo $e->reason;
+    }
+    exit;
+}
+
+if (is_array($operation) && (isset($operation['review']) || isset($operation['redeem']))) {
+    config(['h2h.member_transfers' => true]);
+    DB::statement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+    try {
+        echo DB::transaction(function () use ($user, $operation) {
+            $wallet = app(WalletService::class);
+            $member = User::findOrFail($user);
+            echo json_encode([DB::selectOne('select connection_id() as id')->id, $wallet->amount($user)])."\n";
+            flush();
+            if (isset($operation['redeem'])) {
+                return $wallet->redeemVoucher($member, $operation['redeem'])->status;
+            }
+
+            return $wallet->confirmTransfer($member, $operation['review'], '150029')['duplicate'] ? 'duplicate' : 'new';
+        });
+    } catch (H2hException $error) {
+        echo $error->reason;
     }
     exit;
 }
@@ -79,7 +104,7 @@ if (is_array($operation) && isset($operation['channel'])) {
         $price = DB::transaction(function () use ($user, $operation) {
             // Snapshot lama tetap terlihat pada SELECT biasa, walau admin sudah commit.
             $member = User::findOrFail($user);
-            $quote = app(\App\Services\CatalogService::class)->product('ML86', 'production');
+            $quote = app(CatalogService::class)->product('ML86', 'production');
             if ($quote->price->price !== 19500 || ! $quote->needs_zone || $quote->sellers->count() !== 1) {
                 throw new RuntimeException('Penawaran awal tidak sesuai.');
             }

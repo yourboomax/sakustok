@@ -2,7 +2,8 @@
     <x-member-page heading="Riwayat deposit" description="Semua permintaan isi saldo beserta status pembayarannya.">
         @can('active-account')
             <x-slot:actions>
-                <x-portal-action :href="route('deposits.create')" icon="saldo">Isi saldo</x-portal-action>
+                @can('reseller')<a class="sks-secondary" href="{{ route('vouchers.index') }}">Tukar voucher</a>@endcan
+                <a href="{{ route('deposits.create') }}" class="sks-primary"><x-sks-icon name="wallet" size="17" />Isi saldo</a>
             </x-slot:actions>
         @endcan
         <section class="member-card">

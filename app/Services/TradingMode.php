@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Services\Deposits\DepositMethods;
 use App\Services\Deposits\TripayDriver;
+use App\Services\Suppliers\SharedCatalog;
 use App\Support\DepositActivation;
 use Illuminate\Support\Facades\DB;
 
@@ -20,12 +21,17 @@ class TradingMode
 
     public static function ordersEnabled(): bool
     {
+        return self::transportReady() && (! SharedCatalog::enabled() || SharedCatalog::fresh());
+    }
+
+    public static function transportReady(): bool
+    {
         if (self::current() === 'mock') {
             return app()->runningUnitTests();
         }
 
         return self::current() === 'live' && filled(config('h2h.username')) && filled(config('h2h.key'))
-            && filled(config('h2h.callback_secret'));
+            && filled(config('h2h.callback_secret')) && (! SharedCatalog::enabled() || SharedCatalog::canSend());
     }
 
     /** Pembuatan tagihan baru memerlukan setidaknya satu metode aktif. */
@@ -38,7 +44,7 @@ class TradingMode
     {
         return self::depositGatewayIssue() ?? match (true) {
             ! self::depositActivated() => 'Saklar aktivasi deposit belum menyala.',
-            DepositMethods::active() === [] => 'Tidak ada metode deposit aktif.',
+            DepositMethods::active() === [] => 'Tidak ada metode deposit aktif di TriPay.',
             default => null,
         };
     }

@@ -12,6 +12,13 @@
                     <div><dt class="text-slate-600">Hash isi</dt><dd class="break-all font-mono">{{ $item->payload_hash }}</dd></div>
                     <div><dt class="text-slate-600">Hash bukti</dt><dd class="break-all font-mono">{{ $item->evidence_hash ?? '—' }}</dd></div>
                 </dl>
+                @if ($item->action_type === \App\Services\Deposits\BinanceReview::ACTION && ($verification = \App\Services\ApprovalGrant::payload($item)))
+                    <div class="space-y-2 rounded-xl bg-indigo-50 p-4 text-indigo-950">
+                        <p class="font-bold">{{ $verification['result'] === 'paid' ? 'Tambahkan saldo' : 'Tutup tanpa kredit' }} · Rp{{ number_format($verification['amount'], 0, ',', '.') }} · {{ $verification['usdt'] }} USDT</p>
+                        <p class="break-all">Member #{{ $verification['member'] }} · {{ $verification['reference'] }}</p>
+                        <a class="reseller-link" href="{{ route('admin.binance.index', ['invoice'=>$item->target_id]) }}">Lihat bukti dan rekening penerima</a>
+                    </div>
+                @endif
                 @if ($item->action_type === \App\Services\ApprovalService::EXCESS && ($cost = \App\Services\ApprovalGrant::payload($item)))
                     <div class="rounded-lg bg-amber-50 p-3 text-amber-950">
                         <p>Referensi {{ $cost['supplier_ref'] }} · {{ $cost['provider_sku'] }} · bukti #{{ $cost['evidence_id'] }}</p>
@@ -40,6 +47,10 @@
                     <form method="POST" action="{{ route('admin.approvals.decide', $item->id) }}" class="space-y-3">
                         @csrf
                         <input type="hidden" name="decision_request_id" value="{{ Str::uuid() }}">
+                        @if ($item->action_type === \App\Services\Deposits\BinanceReview::ACTION && ($verification['result'] ?? null) === 'paid')
+                            <p class="text-slate-600">Periksa sendiri pembayaran di riwayat penerima. Cocokkan pengirim, Pay ID, nominal USDT dan waktu. Ketik ID penerimaan dari Binance Pay untuk menyetujui.</p>
+                            <x-admin.field name="check[reference]" label="ID penerimaan dari riwayat Binance Pay" :required="false" maxlength="100" autocomplete="off" />
+                        @endif
                         @if ($item->action_type === 'transaction.evidence')
                             <fieldset class="space-y-3 rounded-xl border p-4">
                                 <legend class="px-1 font-semibold">Pemeriksaan sumber (wajib untuk menyetujui)</legend>

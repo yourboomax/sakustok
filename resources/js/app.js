@@ -1,8 +1,140 @@
 import './bootstrap';
+import depositForm, { depositTracker, depositPopup, paymentCode } from './deposit';
 
 import Alpine from 'alpinejs';
+import focus from '@alpinejs/focus';
 
-Alpine.data('copyField', () => ({
+Alpine.plugin(focus);
+Alpine.data('depositForm', depositForm);
+Alpine.data('depositTracker', depositTracker);
+Alpine.data('depositPopup', depositPopup);
+Alpine.data('paymentCode', paymentCode);
+
+// Hanya contoh Rp100.000 di admin. Perhitungan tagihan aktual sepenuhnya di server.
+Alpine.data('depositTariff', (admin, percent, unique) => ({
+    admin,
+    percent,
+    unique,
+    get example() {
+        const match = /^(\d{1,2})(?:[,.](\d{1,2}))?$/.exec(this.percent);
+        if (!match || !/^\d{1,5}$/.test(this.admin) || Number(this.admin) > 10000) return null;
+        const bps = Number(match[1]) * 100 + Number((match[2] || '').padEnd(2, '0'));
+        if (bps > 1000) return null;
+        const money = (value) => 'Rp' + value.toLocaleString('id-ID');
+        const deduction = 10 * bps;
+        return {
+            total: money(100000 + Number(this.admin) + (this.unique ? 458 : 0)),
+            deduction: money(deduction),
+            credit: money(100000 - deduction),
+        };
+    },
+}));
+
+Alpine.data('memberNotifications', (endpoint) => ({
+    visible: false,
+    busy: false,
+    error: false,
+    items: [],
+    async toggle() {
+        this.visible = !this.visible;
+        if (!this.visible || this.busy) return;
+        this.busy = true;
+        this.error = false;
+        this.items = [];
+        const request = new AbortController();
+        const timeout = setTimeout(() => request.abort(), 7000);
+        try {
+            const response = await fetch(endpoint, {
+                headers: { Accept: 'application/json' },
+                signal: request.signal,
+                credentials: 'same-origin',
+                cache: 'no-store',
+                redirect: 'error',
+            });
+            if (!response.ok) throw new Error('Notifikasi belum tersedia');
+            const { items } = await response.json();
+            this.items = items.filter((item) => new URL(item.url, location.origin).origin === location.origin);
+        } catch {
+            this.error = true;
+        } finally {
+            clearTimeout(timeout);
+            this.busy = false;
+        }
+    },
+}));
+
+// Indeks hanya tautan yang sudah diizinkan oleh Blade untuk sesi ini.
+Alpine.data('menuFinder', () => ({
+    query: '',
+    entries: [],
+    init() {
+        this.$nextTick(() => {
+            const seen = new Set();
+            const add = (link, group) => {
+                const href = link.href;
+                if (seen.has(href)) return;
+                seen.add(href);
+                const label = link.textContent.trim();
+                const parent =
+                    group || link.closest('details')?.querySelector('summary span')?.textContent?.trim() || '';
+                const words = [label, parent, link.dataset.match || ''].join(' ').toLowerCase();
+                const aliases = [
+                    ['sosial media', 'sosmed social media'],
+                    ['2fa live', 'otp totp autentikator authenticator'],
+                    ['deposit baru', 'isi saldo topup qris'],
+                    ['baru deposit', 'isi saldo topup qris'],
+                    ['cek region', 'check mlbb mobile legends nickname'],
+                    ['kalkulator', 'margin untung laba'],
+                    ['cara pakai printer', 'panduan cetak struk thermal termal bluetooth'],
+                    ['cara jadi reseller', 'panduan mulai tutorial jualan'],
+                    ['tiket bantuan', 'kendala keluhan support'],
+                    ['downline', 'kode undangan jaringan'],
+                ]
+                    .filter(([key]) => words.includes(key))
+                    .map(([, value]) => value);
+                this.entries.push({ href, label, parent, search: [words, ...aliases].join(' ') });
+            };
+            this.$refs.navigation.querySelectorAll('a[href]').forEach((link) => add(link, ''));
+            this.$refs.more.content.querySelectorAll('a[href]').forEach((link) => add(link, 'Akun'));
+        });
+    },
+    get matches() {
+        const words = this.query.trim().toLowerCase().split(/\s+/);
+        if (!words[0]) return [];
+        // Dahulukan nama menu sebelum kata yang hanya cocok di judul grup.
+        const byLabel = (entry) => words.every((word) => entry.label.toLowerCase().includes(word));
+        return this.entries
+            .filter((entry) => words.every((word) => entry.search.includes(word)))
+            .sort((a, b) => Number(byLabel(b)) - Number(byLabel(a)));
+    },
+    follow() {
+        if (this.matches.length === 1) this.$refs.results.querySelector('a')?.click();
+        else this.first();
+    },
+    first() {
+        this.$refs.results.querySelector('a')?.focus();
+    },
+    step(direction) {
+        const links = Array.from(this.$refs.results.querySelectorAll('a'));
+        const next = links.indexOf(document.activeElement) + direction;
+        if (next < 0) this.$refs.filter.focus();
+        else links[next]?.focus();
+    },
+    clear() {
+        this.query = '';
+        this.$refs.filter.focus();
+    },
+}));
+
+// Format pratinjau sebagai teks agar nilai rupiah yang dikirim tetap berupa digit.
+Alpine.data('resellerAmount', (nominal = '') => ({
+    nominal,
+    get preview() {
+        return /^[1-9][0-9]{0,11}$/.test(this.nominal) ? 'Rp' + this.nominal.replace(/\B(?=(\d{3})+(?!\d))/g, '.') : '';
+    },
+}));
+
+const copyToClipboard = () => ({
     status: 'idle',
     timer: null,
     async copy() {
@@ -39,7 +171,9 @@ Alpine.data('copyField', () => ({
             this.status = 'idle';
         }, 2500);
     },
-}));
+});
+Alpine.data('copyField', copyToClipboard);
+Alpine.data('copyExample', copyToClipboard);
 
 Alpine.data('submitState', () => ({
     submitting: false,
@@ -54,7 +188,7 @@ Alpine.data('depositCountdown', () => ({
     init() {
         const rows = this.$el.querySelectorAll('[data-remaining]');
         if (!rows.length) return;
-        const last = Math.max(...Array.from(rows, row => Number(row.dataset.remaining)));
+        const last = Math.max(...Array.from(rows, (row) => Number(row.dataset.remaining)));
         // Gunakan sisa waktu dari server. Tab yang sempat tertidur langsung mengejar waktu.
         const start = Date.now();
         this.timer = setInterval(() => {
@@ -68,7 +202,8 @@ Alpine.data('depositCountdown', () => ({
     format(seconds) {
         const left = Math.max(0, seconds - this.elapsed);
         return [Math.floor(left / 3600), Math.floor(left / 60) % 60, left % 60]
-            .map(value => String(value).padStart(2, '0')).join(':');
+            .map((value) => String(value).padStart(2, '0'))
+            .join(':');
     },
 }));
 
@@ -96,7 +231,7 @@ Alpine.data('orderStatus', () => ({
         const notice = root.querySelector('[data-polling]');
         try {
             const url = new URL(root.dataset.url);
-            url.searchParams.set('ids', rows.map(row => row.dataset.order).join(','));
+            url.searchParams.set('ids', rows.map((row) => row.dataset.order).join(','));
             const response = await fetch(url, {
                 headers: { Accept: 'application/json' },
                 cache: 'no-store',
@@ -110,7 +245,7 @@ Alpine.data('orderStatus', () => ({
             if (response.ok) {
                 const { orders } = await response.json();
                 for (const order of orders) {
-                    const row = rows.find(item => item.dataset.order === String(order.id));
+                    const row = rows.find((item) => item.dataset.order === String(order.id));
                     if (row) this.updateRow(row, order);
                 }
                 if (notice) notice.hidden = !root.querySelector('[data-order]');
@@ -143,6 +278,47 @@ Alpine.data('orderStatus', () => ({
         }
         const repeat = row.querySelector('[data-repeat]');
         if (repeat) repeat.hidden = order.status !== 'success';
+        const reload = row.querySelector('[data-reload]');
+        if (reload) reload.hidden = false;
+    },
+}));
+
+Alpine.data('apiEnvironments', (initial) => ({
+    mode: initial,
+    switchTo(value, focus = false) {
+        if (value === this.mode || !['sandbox', 'production'].includes(value)) return;
+        const previous = document.getElementById('api-' + this.mode);
+        previous.querySelectorAll('input[type="password"]').forEach((input) => {
+            input.value = '';
+        });
+        const selector = previous.querySelector('select[aria-describedby^="mode-help-"]');
+        if (selector) selector.value = this.mode;
+        this.mode = value;
+        if (focus)
+            this.$nextTick(() => {
+                const title = document.getElementById('api-heading-' + value);
+                title.focus({ preventScroll: true });
+                title.scrollIntoView({ block: 'start' });
+            });
+    },
+}));
+
+Alpine.data('catalogSearch', (brands) => ({
+    category: '',
+    keyword: '',
+    limit: 8,
+    select(category) {
+        this.category = category;
+        this.keyword = '';
+        this.limit = 8;
+    },
+    get matches() {
+        const keyword = this.keyword.toLowerCase().trim();
+        return brands.filter(
+            (item) =>
+                (!this.category || this.category === item.type) &&
+                (item.name.toLowerCase().includes(keyword) || item.category.toLowerCase().includes(keyword))
+        );
     },
 }));
 

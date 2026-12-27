@@ -13,6 +13,7 @@ class ImportOfferRequest extends FormRequest
             'target' => ['required', 'in:new,existing'],
             'version' => ['required', 'integer', 'min:1'],
             'existing_sku' => ['exclude_unless:target,existing', 'required', 'string', 'alpha_dash:ascii', 'max:64'],
+            'equivalent' => ['exclude_unless:target,existing', 'sometimes', 'boolean'],
             'sku' => ['exclude_unless:target,new', 'required', 'string', 'alpha_dash:ascii', 'max:64', 'unique:products,sku'],
             'name' => ['exclude_unless:target,new', 'required', 'string', 'max:120'],
             'brand' => ['exclude_unless:target,new', 'required', 'string', 'max:100'],

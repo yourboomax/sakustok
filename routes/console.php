@@ -6,13 +6,19 @@ use App\Services\AdminEntry;
 use App\Services\AdminOperations;
 use App\Services\AdminReconciliationService;
 use App\Services\CatalogSyncService;
+use App\Services\Deposits\BinancePay;
+use App\Services\Deposits\BinanceRate;
 use App\Services\Deposits\DepositService;
 use App\Services\FraudMonitor;
 use App\Services\H2hException;
 use App\Services\ImportAllCatalogOffers;
 use App\Services\LogRetention;
 use App\Services\SellerScoring;
+use App\Services\Suppliers\OmnisakuCheck;
+use App\Services\Suppliers\SharedCatalog;
+use App\Services\Suppliers\SupplierRegistry;
 use App\Services\TransactionProcessor;
+use App\Services\WalletService;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
 use Illuminate\Validation\ValidationException;
@@ -21,10 +27,11 @@ Artisan::command('admin:alamat', function () {
     $this->line(url(AdminEntry::segment()));
 })->purpose('Tampilkan alamat masuk di terminal privat');
 
-Artisan::command('h2h:sync', function (CatalogSyncService $sync) {
+Artisan::command('h2h:sync {--source= : vip atau omnisaku. Kosong memakai sumber utama}', function (CatalogSyncService $sync) {
     try {
-        $this->info('Sumber katalog prabayar: '.CatalogSyncService::source());
-        $stats = $sync->run();
+        $source = $this->option('source') ?: CatalogSyncService::source();
+        $this->info('Sumber katalog prabayar: '.$source);
+        $stats = $sync->run(source: $source);
         $this->info("Diterima: {$stats['received']}; terpetakan: {$stats['mapped']}; harga berubah: {$stats['repriced']}; SKU tidak tersedia: {$stats['unavailable']}.");
 
         return 0;
@@ -34,6 +41,19 @@ Artisan::command('h2h:sync', function (CatalogSyncService $sync) {
         return 1;
     }
 })->purpose('Tarik katalog prabayar dan perbarui harga SKU terkurasi');
+
+Artisan::command('h2h:omnisaku-check', function (OmnisakuCheck $check) {
+    try {
+        $results = $check->run();
+    } catch (H2hException $error) {
+        $this->error($error->getMessage());
+
+        return 1;
+    }
+    $this->table(['Pemeriksaan', 'Hasil'], array_map(fn ($name, $passed) => [$name, $passed ? 'Lolos' : 'Tidak sesuai'], array_keys($results), $results));
+
+    return in_array(false, $results, true) ? 1 : 0;
+})->purpose('Uji jalur produk digital dengan data uji Omnisaku, tanpa transaksi atau saldo SakuStok');
 
 Artisan::command('h2h:import-all {--margin= : Margin rupiah per produk}', function (ImportAllCatalogOffers $importer, AdminOperations $operations) {
     $margin = $this->input->hasParameterOption('--margin')
@@ -88,6 +108,7 @@ Artisan::command('h2h:prune-logs
     {--api-logs= : Hari retensi log API}
     {--security-events= : Hari retensi peristiwa keamanan}
     {--catalog-syncs= : Hari retensi sinkronisasi katalog}
+    {--catalog-changes= : Hari retensi perubahan harga dan status produk}
     {--webhook-deliveries= : Hari sejak webhook terkirim}
     {--failed-jobs= : Hari sejak pekerjaan gagal}', function (LogRetention $retention) {
     $overrides = [];
@@ -123,8 +144,18 @@ Schedule::call(fn () => app(TransactionProcessor::class)->poll())->name('h2h:pol
     ->onSuccess(fn () => cache()->put('operations.poll', now()->timestamp, 86400));
 Schedule::call(fn () => app(DepositService::class)->expire())->name('h2h:expire')->everyMinute()->withoutOverlapping(5)
     ->onSuccess(fn () => cache()->put('operations.expire', now()->timestamp, 86400));
-Schedule::command('h2h:sync')->everyThirtyMinutes()->withoutOverlapping(10)
-    ->when(fn () => CatalogSyncService::source() === 'digiflazz' && CatalogSyncService::ready());
+Schedule::call(fn () => app(WalletService::class)->expireVouchers())
+    ->name('h2h:expire-vouchers')->everyMinute()->withoutOverlapping(5);
+Schedule::call(fn () => app(BinanceRate::class)->refresh())->name('h2h:binance-rate')->everyMinute()
+    ->when(fn () => BinancePay::accepting())->withoutOverlapping(2);
+Schedule::command('h2h:sync')->cron(SharedCatalog::enabled() ? '* * * * *' : '*/30 * * * *')->withoutOverlapping(10)
+    ->when(fn () => CatalogSyncService::source() === 'digiflazz' && CatalogSyncService::ready()
+        && SharedCatalog::syncDue());
+// Menit kelipatan 30 dan 15 tetap terpanggil oleh cron hosting tiap 5 atau 6 menit.
+Schedule::command('h2h:sync --source=vip')->cron('*/30 * * * *')->withoutOverlapping(10)
+    ->when(fn () => SupplierRegistry::enabled(SupplierRegistry::VIP));
+Schedule::command('h2h:sync --source=omnisaku')->cron('*/15 * * * *')->withoutOverlapping(10)
+    ->when(fn () => SupplierRegistry::enabled(SupplierRegistry::OMNISAKU));
 Schedule::command('h2h:score-sellers')->hourly()->withoutOverlapping(10);
 Schedule::command('tripay:reconcile')->everyMinute()->when(fn () => config('h2h.tripay.reconcile') === true)
     ->withoutOverlapping(5)->runInBackground();

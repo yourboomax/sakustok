@@ -20,7 +20,19 @@ $app->make(Kernel::class)->bootstrap();
 $race->verify();
 Http::preventStrayRequests();
 config($settings);
-if ($paid === 'create') {
+if (is_array($paid) && isset($paid['quote'])) {
+    $member = User::findOrFail($id);
+    echo DB::selectOne('select connection_id() as id')->id."\n";
+    flush();
+    try {
+        app(DepositService::class)->create($member, $paid);
+        echo 'paid';
+    } catch (H2hException $error) {
+        echo $error->reason;
+    }
+    exit;
+}
+if (is_array($paid) && isset($paid['create'])) {
     $member = User::findOrFail($id);
     $connection = DB::selectOne('select connection_id() as id')->id;
     DB::connection()->beforeExecuting(function ($sql) use ($connection) {
@@ -31,7 +43,7 @@ if ($paid === 'create') {
     });
     Http::fake(['*' => Http::response([], 503)]);
     try {
-        app(DepositService::class)->create($member, ['method' => 'QRIS', 'amount' => 50000]);
+        app(DepositService::class)->create($member, $paid['create']);
         throw new RuntimeException('Tagihan baru tetap dibuat.');
     } catch (H2hException $e) {
         echo Http::recorded()->isEmpty() ? $e->reason : 'gateway-called';

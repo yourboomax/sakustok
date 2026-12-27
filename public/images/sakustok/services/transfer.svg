@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 256 256">
+  <title>Pulsa Transfer</title>
+  <defs>
+    <linearGradient id="indigo" x1="12%" y1="8%" x2="77%" y2="98%">
+      <stop stop-color="#8472ff"/><stop offset="1" stop-color="#493bba"/>
+    </linearGradient>
+    <linearGradient id="aqua" x1="32%" y1="0%" x2="64%" y2="100%">
+      <stop stop-color="#37dfc3"/><stop offset="1" stop-color="#01928e"/>
+    </linearGradient>
+  </defs>
+  <g transform="rotate(-8 128 128)" stroke-linejoin="round">
+    <path d="M32 76h111V40l84 67-84 67v-37H32z" fill="#2d286e" stroke="#2d286e" stroke-width="14"/>
+    <path d="M31 63h111V28l83 67-83 65v-37H31z" fill="url(#indigo)" stroke="#4439a4" stroke-width="11"/>
+    <path d="M43 79h111V61" fill="none" stroke="#d4caff" stroke-opacity=".79" stroke-linecap="round" stroke-width="9"/>
+    <path d="M225 140H113v-34l-83 65 83 67v-36h112z" fill="#0e5365" stroke="#0e5365" stroke-width="14"/>
+    <path d="M224 129H112V94l-84 66 84 66v-36h112z" fill="url(#aqua)" stroke="#087f81" stroke-width="11"/>
+    <path d="m58 158 37-29m32 17h80" fill="none" stroke="#bdfff3" stroke-opacity=".84" stroke-width="9" stroke-linecap="round"/>
+  </g>
+</svg>

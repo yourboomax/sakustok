@@ -6,6 +6,8 @@ use App\Models\Announcement;
 use App\Models\BalanceMutation;
 use App\Models\Category;
 use App\Models\Deposit;
+use App\Models\MemberTicket;
+use App\Models\MemberTransfer;
 use App\Models\Product;
 use App\Models\Transaction;
 use App\Models\User;
@@ -13,9 +15,14 @@ use App\Services\AdminBulkCatalog;
 use App\Services\AdminOperations;
 use App\Services\AdminReconciliationService;
 use App\Services\AdminWebhookHistory;
+use App\Services\Deposits\BinancePay;
+use App\Services\Deposits\DepositAmounts;
+use App\Services\Deposits\DepositSettlement;
 use App\Services\FinancialReport;
 use App\Services\ServiceReadiness;
+use App\Services\Suppliers\SupplierRegistry;
 use App\Services\TradingMode;
+use App\Services\WalletService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -29,12 +36,18 @@ class AdminPanel
         $orders = Transaction::where('environment', $mode)->where('mode', 'production');
         $local = now('Asia/Jakarta');
         $today = $local->copy()->startOfDay()->utc();
-        $cutoff = $local->copy()->subMinutes(15)->utc();
         $operationsFrom = $today->copy()->subDays(30);
         $orders->where('created_at', '>=', $operationsFrom)->where('created_at', '<', $today->copy()->addDay());
-        $stale = (clone $orders)->where('status', 'pending')->where('created_at', '<', $cutoff);
+        $stale = SupplierRegistry::overdue(clone $orders);
         $snapshot = json_decode(DB::table('settings')->where('key', 'supplier_balance')->value('value') ?? 'null', true);
 
+        // Ambil jumlah member, tiket, voucher dan deposit dalam satu kueri.
+        $summary = User::where('role', 'member')
+            ->selectRaw('COUNT(*) AS members, COUNT(partner_code) AS premium')
+            ->selectSub(MemberTicket::where('status', 'open')->selectRaw('COUNT(*)'), 'waiting')
+            ->selectSub(MemberTransfer::where('status', 'held')->where('expires_at', '<=', now())->selectRaw('COUNT(*)'), 'overdue')
+            ->selectSub(Deposit::where('environment', $mode)->awaitingReview()->selectRaw('COUNT(*)'), 'deposits')
+            ->toBase()->first();
         $report = new FinancialReport($filters);
 
         return [
@@ -46,10 +59,13 @@ class AdminPanel
             'openAlerts' => DB::table('fraud_alerts')->whereIn('state', ['open', 'investigating'])->count(),
             'lastScan' => ServiceReadiness::lastScan(),
             'balance' => TradingMode::ordersEnabled() && ($snapshot['environment'] ?? null) === $mode ? $snapshot : null,
-            'members' => User::where('role', 'member')->count(),
-            'deposits' => Deposit::where('environment', $mode)->where('needs_review', true)->count(),
+            'members' => (int) $summary->members,
+            'premium' => (int) $summary->premium,
+            'waitingTickets' => (int) $summary->waiting,
+            'overdueVouchers' => (int) $summary->overdue,
+            'deposits' => (int) $summary->deposits,
             'orders' => $orders->with('user')->where(fn ($q) => $q->where('needs_review', true)
-                ->orWhere(fn ($q) => $q->where('status', 'pending')->where('created_at', '<', $cutoff)))
+                ->orWhere(fn ($q) => SupplierRegistry::overdue($q)))
                 ->oldest('id')->limit(10)->get(),
         ];
     }
@@ -66,7 +82,37 @@ class AdminPanel
             ->when($filters['q'] ?? null, fn ($query, $q) => $query->where(fn ($query) => $query
                 ->where('name', 'like', "%$q%")->orWhere('email', 'like', "%$q%")))
             ->when($filters['status'] ?? null, fn ($query, $status) => $query->where('status', $status))
+            ->when(isset($filters['premium']), fn ($query) => $filters['premium']
+                ? $query->whereNotNull('partner_code') : $query->whereNull('partner_code'))
             ->latest('id')->paginate(20)->withQueryString()];
+    }
+
+    public function transfers(array $filters): array
+    {
+        $time = now();
+        $status = $filters['status'] ?? null;
+        $history = MemberTransfer::query()
+            ->when($filters['member'] ?? null, fn ($query, $id) => $query->where(fn ($q) => $q
+                ->where('sender_id', $id)->orWhere('recipient_id', $id)))
+            ->when($filters['kind'] ?? null, fn ($query, $kind) => $query->where('kind', $kind));
+        if ($status === 'overdue') {
+            $history->where('status', 'held')->where('expires_at', '<=', $time);
+        } elseif ($status) {
+            $history->where('status', $status);
+        }
+        if ($ref = $filters['reference'] ?? null) {
+            [$prefix, $id] = explode('-', strtoupper($ref));
+            $history->whereKey((int) $id)->where('kind', $prefix === 'VCR' ? 'voucher' : 'transfer');
+        }
+
+        return [
+            'history' => $history->latest('id')->paginate(20)->withQueryString(),
+            'transferEnabled' => WalletService::transfersEnabled(),
+            'observedAt' => $time,
+            'held' => MemberTransfer::where('status', 'held')->where('kind', 'voucher')
+                ->selectRaw('COUNT(*) AS total, COALESCE(SUM(amount), 0) AS amount,
+                    COUNT(CASE WHEN expires_at <= ? THEN 1 END) AS overdue', [$time])->first(),
+        ];
     }
 
     public function member(User $member): array
@@ -92,7 +138,7 @@ class AdminPanel
             ->when($filters['from'] ?? null, fn ($query, $from) => $query->where('created_at', '>=', Carbon::parse($from, 'Asia/Jakarta')->startOfDay()->utc()))
             ->when($filters['until'] ?? null, fn ($query, $until) => $query->where('created_at', '<', Carbon::parse($until, 'Asia/Jakarta')->startOfDay()->addDay()->utc()))
             ->when($filters['review'] ?? null, fn ($query) => $query->where('needs_review', true))
-            ->when($filters['stale'] ?? null, fn ($query) => $query->where('status', 'pending')->where('created_at', '<', now()->subMinutes(15)));
+            ->when($filters['stale'] ?? null, fn ($query) => SupplierRegistry::overdue($query));
 
         return ['orders' => $query->latest('id')->paginate(20)->withQueryString()];
     }
@@ -107,9 +153,14 @@ class AdminPanel
         ];
     }
 
-    public function deposits(array $filters): array
+    public function deposits(array $filters, User $actor): array
     {
-        return ['deposits' => $this->depositQuery($filters)->latest('id')->paginate(20)->withQueryString()];
+        $query = $this->depositQuery($filters);
+
+        return [
+            'settlements' => app(DepositSettlement::class)->byChannel($actor, $query),
+            'deposits' => $query->latest('id')->paginate(20)->withQueryString(),
+        ];
     }
 
     private function depositQuery(array $filters): Builder
@@ -119,12 +170,13 @@ class AdminPanel
         return Deposit::with('user:id,name,email')
             ->select([
                 'id', 'user_id', 'merchant_ref', 'gateway_ref', 'method', 'amount', 'fee',
+                'quote_id', 'terms_accepted_at', 'manual_submitted_at', 'admin_fee', 'merchant_fee', 'deduction_bps', 'deduction', 'unique_code',
                 'status', 'needs_review', 'created_at', 'expired_at', 'paid_at',
             ])
             ->when(filled($reference), fn ($query) => $query->where(fn ($query) => $query
                 ->where('merchant_ref', 'like', "%$reference%")->orWhere('gateway_ref', $reference)))
             ->when($filters['status'] ?? null, fn ($query, $status) => $query->where('status', $status))
-            ->when($filters['review'] ?? null, fn ($query) => $query->where('needs_review', true))
+            ->when($filters['review'] ?? null, fn ($query) => $query->awaitingReview())
             ->when($filters['from'] ?? null, fn ($query, $from) => $query
                 ->where('created_at', '>=', Carbon::parse($from, 'Asia/Jakarta')->startOfDay()->utc()))
             ->when($filters['until'] ?? null, fn ($query, $until) => $query
@@ -139,7 +191,20 @@ class AdminPanel
             $deposit->method, $deposit->amount, $deposit->fee, $deposit->status, $deposit->needs_review ? 'Ya' : 'Tidak',
             $deposit->expired_at->timezone('Asia/Jakarta')->format('Y-m-d H:i:s'),
             $deposit->paid_at?->timezone('Asia/Jakarta')->format('Y-m-d H:i:s'),
+            ...(! empty($filters['breakdown']) ? $this->depositFees($deposit) : []),
         ]);
+    }
+
+    private function depositFees(Deposit $deposit): array
+    {
+        $detail = DepositAmounts::stored($deposit);
+
+        return [
+            $detail?->nominal, $detail?->admin, $detail?->deduction, $detail?->bps,
+            $detail?->total(), $deposit->method === BinancePay::METHOD ? null : $detail?->merchant,
+            $deposit->method === BinancePay::METHOD ? null : $detail?->received(),
+            $deposit->terms_accepted_at?->timezone('Asia/Jakarta')->format('Y-m-d H:i:s'), $detail?->unique,
+        ];
     }
 
     public function products(array $filters): array
@@ -179,8 +244,8 @@ class AdminPanel
         abort_if($product && $product->environment !== TradingMode::current(), 404);
 
         return [
-            'product' => $product?->load(['price', 'sellers' => fn ($query) => $query->orderBy('priority')->orderBy('cost'),
-                'sellers.score']),
+            'product' => $product?->load(['price', 'sellers' => fn ($query) => $query->orderByRaw(SupplierRegistry::RANK_SQL)
+                ->orderBy('priority')->orderBy('cost')->orderBy('id'), 'sellers.score']),
             'categories' => $this->categories(), 'margin' => app(AdminOperations::class)->settings()['default_margin'],
             'sellerLogs' => $product ? DB::table('seller_order_logs as l')->join('users as u', 'u.id', '=', 'l.actor_id')
                 ->where('l.product_id', $product->id)->orderByDesc('l.id')->limit(20)

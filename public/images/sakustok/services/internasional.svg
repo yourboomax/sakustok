@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 256 256">
+  <title>Pulsa Internasional</title>
+  <defs>
+    <radialGradient id="ocean" cx="30%" cy="15%" r="86%">
+      <stop stop-color="#57b3fc"/><stop offset="1" stop-color="#343db4"/>
+    </radialGradient>
+    <linearGradient id="plane" x1="0%" y1="0%" x2="65%" y2="100%">
+      <stop stop-color="#fff0a7"/><stop offset="1" stop-color="#ffac35"/>
+    </linearGradient>
+  </defs>
+  <circle cx="116" cy="139" r="105" fill="#2b307f"/>
+  <circle cx="116" cy="128" r="101" fill="url(#ocean)" stroke="#304aab" stroke-width="10"/>
+  <g fill="#65e6cc">
+    <path d="M32 97Q48 52 92 39L120 53 111 76 93 76 93 95 76 110 69 130 50 127 53 111Z"/>
+    <path d="m70 139 23-7 13 15 29 13-8 28-20 7-4 21-19-13 1-27-18-12z"/>
+    <path d="m133 91 8-19 30-15 20 23-3 25-19 10-1 20-27-5-9-18z"/>
+  </g>
+  <path d="m140 70 7-10 45 4 25-27q23-22 26-5 2 8-13 27l-23 26 8 44-12 10-20-35-21 16-1 15-9 7-9-20-21-8 7-10h16l14-22z" fill="#643611" stroke="#663d20" stroke-width="9" stroke-linejoin="round"/>
+  <path d="m133 63 10-11 45 6 26-29q19-19 27-8 5 8-11 26l-29 29 8 45-12 10-20-35-21 16-1 15-9 7-9-20-21-8 7-10h16l15-21z" fill="url(#plane)" stroke="#ad5917" stroke-width="8" stroke-linejoin="round"/>
+</svg>

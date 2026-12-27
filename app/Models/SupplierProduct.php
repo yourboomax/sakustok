@@ -2,8 +2,10 @@
 
 namespace App\Models;
 
+use App\Services\Suppliers\SupplierRegistry;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class SupplierProduct extends Model
 {
@@ -11,7 +13,7 @@ class SupplierProduct extends Model
 
     protected $casts = ['cost' => 'integer', 'is_active' => 'boolean', 'is_blocked' => 'boolean'];
 
-    public function score(): \Illuminate\Database\Eloquent\Relations\HasOne
+    public function score(): HasOne
     {
         return $this->hasOne(SellerScore::class);
     }
@@ -19,6 +21,7 @@ class SupplierProduct extends Model
     public function scopeAvailable(Builder $query): void
     {
         $query->where('is_active', true)->where('is_blocked', false)->where('cost', '>', 0)
-            ->orderBy('priority')->orderBy('cost')->orderBy('id');
+            ->whereNotIn('supplier', SupplierRegistry::closed())
+            ->orderByRaw(SupplierRegistry::RANK_SQL)->orderBy('priority')->orderBy('cost')->orderBy('id');
     }
 }

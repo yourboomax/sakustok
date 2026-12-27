@@ -3,6 +3,8 @@
 namespace App\Services;
 
 use App\Models\User;
+use App\Services\Suppliers\SupplierRegistry;
+use App\Support\Seo;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
@@ -35,6 +37,37 @@ class CompanyService
         return $rows->groupBy('type')->all();
     }
 
+    /** Kumpulan merek untuk pencarian beranda. Harga dan identitas pemasok tetap privat. */
+    public function directory(): array
+    {
+        $categories = [
+            'game' => 'Top up game', 'pulsa' => 'Pulsa', 'data' => 'Paket data',
+            'ppob' => 'PPOB', 'voucher' => 'Voucher', 'streaming' => 'Streaming', 'social' => 'Sosial Media',
+            'digital' => 'Produk digital',
+        ];
+        $directory = [];
+        $totals = array_fill_keys(array_keys($categories), 0);
+        try {
+            $rows = $this->sellable()->whereIn('c.type', array_keys($categories))
+                ->groupBy('c.type', 'c.slug', 'c.name', 'p.brand')->orderBy('p.brand')->orderBy('c.slug')
+                ->get(['c.type', 'c.slug', 'c.name as category', 'p.brand', DB::raw('COUNT(*) AS total')]);
+        } catch (H2hException) {
+            return compact('categories', 'directory', 'totals');
+        }
+        foreach ($rows as $row) {
+            $url = preg_match('/^[a-z0-9-]{1,40}$/D', $row->slug)
+                ? route('catalog.brand', [$row->slug, Seo::slug($row->brand)])
+                : route('company.page', 'produk').'#'.$row->type;
+            $totals[$row->type] += (int) $row->total;
+            $directory[] = [
+                'type' => $row->type, 'slug' => $row->slug, 'category' => $row->category,
+                'name' => $row->brand, 'total' => (int) $row->total, 'url' => $url,
+            ];
+        }
+
+        return compact('categories', 'directory', 'totals');
+    }
+
     /**
      * Satu kategori untuk halaman /produk/{kategori}, atau null bila tidak ada produk siap jual.
      * Slug kategori dibatasi huruf, angka, dan tanda hubung agar aman dipakai di URL.
@@ -63,8 +96,7 @@ class CompanyService
         if ($category === null) {
             return null;
         }
-        $wanted = str_replace('-', ' ', $brand);
-        $match = $category['brands']->first(fn ($row) => mb_strtolower($row->brand) === $wanted);
+        $match = $category['brands']->first(fn ($row) => Seo::slug($row->brand) === $brand);
 
         return $match === null ? null : [...$category, 'brand' => $match->brand, 'total' => (int) $match->total];
     }
@@ -102,8 +134,8 @@ class CompanyService
             ->where('p.status', 'active')->where('c.type', '!=', 'sandbox')->whereNotNull('p.brand')
             ->whereExists(fn ($query) => $query->from('supplier_products as s')
                 ->whereColumn('s.product_id', 'p.id')->where('s.is_active', true)->where('s.is_blocked', false)
-                ->where('s.supplier', '!=', 'sandbox')->where('s.cost', '>', 0)
-                ->whereRaw('s.cost <= prices.price - CASE WHEN prices.min_margin > 0 THEN prices.min_margin ELSE 0 END'));
+                ->whereNotIn('s.supplier', ['sandbox', ...SupplierRegistry::closed()])->where('s.cost', '>', 0)
+                ->whereRaw(H2hPricing::coveredSql('prices')));
     }
 
     public function publicData(): array

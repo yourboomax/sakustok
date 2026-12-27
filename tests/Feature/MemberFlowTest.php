@@ -59,7 +59,7 @@ class MemberFlowTest extends TestCase
         $this->activateDeposits();
         $this->get('/deposit')->assertOk()->assertSee('Virtual Account')->assertSee('name="method"', false);
         $this->post('/deposit', ['method' => 'QRIS', 'amount' => 500])->assertSessionHasErrors('amount');
-        $this->post('/deposit', ['method' => 'QRIS', 'amount' => 100000])->assertRedirect('/deposit/riwayat');
+        $this->confirmDeposit(['method' => 'QRIS', 'amount' => 100000])->assertRedirect(route('deposits.show', Deposit::sole()));
         $this->get('/deposit/riwayat')->assertOk()->assertSee('Rp100.000')->assertSee('Dibayar');
         $this->post('/order', ['sku' => 'ML86', 'destination' => '001234', 'zone' => '1200', 'max_price' => 19500, 'ref_id' => 'WEB-001'])->assertRedirect('/riwayat');
         $this->assertSame('success', Transaction::firstOrFail()->status);
@@ -111,7 +111,7 @@ class MemberFlowTest extends TestCase
             ->assertDontSee(route('deposits.continue', $review), false)
             ->assertDontSee(route('deposits.continue', $otherMode), false)
             ->assertDontSee(route('deposits.continue', $unsafe), false);
-        $this->get(route('deposits.continue', $mine))->assertRedirect('https://tripay.co.id/checkout/ABC');
+        $this->get(route('deposits.continue', $mine))->assertRedirect(route('deposits.show', $mine));
         foreach ([$paid, $late, $review, $otherMode, $foreign, $unsafe] as $deposit) {
             $response = $this->get(route('deposits.continue', $deposit))->assertRedirect()->assertSessionHasErrors('h2h');
             $this->assertStringNotContainsString('tripay.co.id', (string) $response->headers->get('Location'));

@@ -10,8 +10,12 @@ use App\Models\Transaction;
 use App\Models\User;
 use App\Services\AdminOperations;
 use App\Services\CatalogService;
+use App\Services\Deposits\BinancePay;
 use App\Services\Deposits\DepositMethods;
 use App\Services\Deposits\DepositService;
+use App\Services\MemberInsights;
+use App\Services\MemberServices;
+use App\Services\ResellerTools;
 use App\Services\TradingMode;
 use App\Services\WalletService;
 use App\Support\ProductInputProfile;
@@ -25,7 +29,8 @@ class MemberPanel
     /** Urutan kategori mengikuti panel reseller pada umumnya: game dulu, lalu pulsa dan PPOB. */
     public const CATEGORIES = [
         'game' => 'Top up game', 'pulsa' => 'Pulsa', 'data' => 'Paket data',
-        'voucher' => 'Voucher', 'ppob' => 'PPOB & tagihan', 'streaming' => 'Streaming',
+        'voucher' => 'Voucher', 'ppob' => 'PPOB & tagihan', 'streaming' => 'Streaming', 'social' => 'Sosial Media',
+        'digital' => 'Produk digital',
     ];
 
     public const STATUSES = ['pending' => 'Diproses', 'success' => 'Berhasil', 'failed' => 'Gagal'];
@@ -47,22 +52,20 @@ class MemberPanel
             ->first();
         $walletToday = BalanceMutation::where('user_id', $user->id)->where('created_at', '>=', $today)
             ->selectRaw("SUM(CASE WHEN type = 'adjustment' THEN amount ELSE 0 END) AS adjustment, SUM(CASE WHEN type = 'refund' THEN amount ELSE 0 END) AS refund")->first();
-        $depositStats = Deposit::where('user_id', $user->id)->latest('id')->first();
-        $lastMutation = BalanceMutation::where('user_id', $user->id)->latest('id')->first();
-        $hot = $this->catalog->products('production', ['available' => true, 'limit' => 8]);
+        $tiles = MemberServices::tiles();
+        $balance = $this->wallet->amount($user->id);
 
         return [
-            'balance' => $this->wallet->amount($user->id),
+            'balance' => $balance, 'lowBalance' => ResellerTools::lowBalance($user, $balance),
             'ordersEnabled' => TradingMode::ordersEnabled(),
-            'depositsEnabled' => TradingMode::depositsEnabled(),
+            'depositsEnabled' => TradingMode::depositProcessingEnabled() && DepositMethods::forMember($user) !== [],
             'today' => [
                 'total' => (int) $stats->total, 'success' => (int) $stats->success, 'pending' => (int) $stats->pending,
                 'spent' => (int) $stats->spent, 'refund' => (int) $walletToday->refund,
                 'adjustment' => (int) $walletToday->adjustment,
             ],
-            'lastActivity' => $lastMutation?->created_at ?? $depositStats?->created_at ?? $user->created_at,
-            'hotProducts' => collect($hot)->where('status', 'active')->values(),
-            'categoryCounts' => $this->categoryCounts($this->catalog->brands('production')),
+            'serviceTiles' => $tiles,
+            'answeredTickets' => DB::table('member_tickets')->where('user_id', $user->id)->where('status', 'answered')->count(),
             'recent' => $this->orders($user)->with('product:id,name,brand')->latest('id')->limit(5)->get(),
             'recentDeposits' => Deposit::where('user_id', $user->id)->latest('id')->limit(3)->get(),
             'announcements' => Announcement::visible()->latest('published_at')->limit(3)->get(['id', 'title', 'body', 'level', 'published_at']),
@@ -85,12 +88,17 @@ class MemberPanel
         $category = $selected['category'] ?? $filters['layanan'] ?? null;
         $category = array_key_exists((string) $category, self::CATEGORIES) ? $category : array_key_first(self::CATEGORIES);
         $catalog = $this->catalog->brands('production');
-        $brands = $catalog[$category] ?? [];
+        $section = ! $selected ? ($filters['jenis'] ?? null) : null;
+        if ($section && MemberServices::SECTIONS[$section][1] !== $category) {
+            $section = null;
+        }
+        $slugs = $section ? MemberServices::SECTIONS[$section][2] : [];
+        $brands = ($slugs ? $this->catalog->brands('production', $slugs) : $catalog)[$category] ?? [];
         $brand = $selected['brand'] ?? $filters['brand'] ?? '';
         $brand = in_array($brand, array_column($brands, 'brand'), true) ? $brand : '';
         // Beli lagi hanya menampilkan SKU asal. Tautan katalog tetap memberi pilihan nominal lain.
         $pages = $brand !== '' && ! isset($filters['repeat'])
-            ? $this->catalog->paginate('production', ['category' => $category, 'brand' => $brand], 24)
+            ? $this->catalog->paginate('production', ['category' => $category, 'brand' => $brand, 'slugs' => $slugs], 24)
             : null;
         $products = $pages?->items() ?? [];
         if ($selected && ! in_array($selected['sku'], array_column($products, 'sku'), true)) {
@@ -106,6 +114,7 @@ class MemberPanel
 
                 return [
                     ...$item,
+                    'destination_label' => $profile['destination']['field'] ?? 'ID tujuan atau nomor HP',
                     'destination_pattern' => $profile['destination']['pattern'],
                     'destination_inputmode' => $profile['destination']['inputmode'],
                     'destination_placeholder' => $profile['destination']['placeholder'],
@@ -124,6 +133,7 @@ class MemberPanel
             'brands' => $brands,
             'products' => $products,
             'initialCategory' => $category,
+            'initialSection' => $section,
             'initialBrand' => $brand,
             'pages' => $pages,
             'unavailable' => isset($filters['sku']) && ! $selected,
@@ -168,6 +178,9 @@ class MemberPanel
     public function filteredOrders(User $user, array $filters): Builder
     {
         $query = $this->orders($user);
+        if (isset($filters['grup'])) {
+            MemberInsights::filter($query, $filters['grup']);
+        }
         if (isset($filters['status'])) {
             $query->where('status', $filters['status']);
         }
@@ -192,7 +205,12 @@ class MemberPanel
         $quota = $service->quota();
         $count = $service->activeInvoiceCount($user->id);
         $groups = [];
-        foreach (DepositMethods::active() as $code => $label) {
+        foreach (DepositMethods::forMember($user) as $code => $label) {
+            if ($code === BinancePay::METHOD) {
+                $groups['Binance Pay'][$code] = $label;
+
+                continue;
+            }
             $groups[$code === 'QRIS' ? 'QRIS' : (str_ends_with($code, 'VA') ? 'Virtual Account' : 'Lainnya')][$code] = $label;
         }
 
@@ -227,6 +245,10 @@ class MemberPanel
     {
         $catalog = $this->catalog->brands('production');
         $category = $filters['kategori'] ?? null;
+        $types = isset($filters['grup']) ? MemberInsights::categories($filters['grup']) : [];
+        if ($types) {
+            $catalog = array_intersect_key($catalog, array_flip($types));
+        }
         $brands = $category ? array_column($catalog[$category] ?? [], 'brand') : array_merge(...array_values(array_map(fn ($rows) => array_column($rows, 'brand'), $catalog)));
         $brands = array_values(array_unique($brands));
         sort($brands);
@@ -236,13 +258,13 @@ class MemberPanel
             'brands' => $brands,
             'products' => $this->catalog->paginate('production', [
                 'member' => $user->id, 'favorites' => $filters['favorit'] ?? false,
-                'category' => $category, 'brand' => $filters['brand'] ?? null, 'q' => $filters['q'] ?? null,
+                'category' => $category, 'categories' => $types, 'brand' => $filters['brand'] ?? null, 'q' => $filters['q'] ?? null,
             ]),
             'counts' => $this->categoryCounts($catalog),
         ];
     }
 
-    public function report(User $user, string $period): array
+    public function report(User $user, string $period, ?string $group = null): array
     {
         $now = now('Asia/Jakarta');
         $start = match ($period) {
@@ -252,6 +274,9 @@ class MemberPanel
             default => $now->copy()->startOfDay(),
         };
         $orders = $this->orders($user)->where('transactions.created_at', '>=', $start->copy()->utc());
+        if ($group) {
+            MemberInsights::filter($orders, $group);
+        }
         $totals = (clone $orders)->selectRaw("COUNT(*) AS total, SUM(CASE WHEN status = 'success' THEN 1 ELSE 0 END) AS success, SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed, SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pending, SUM(CASE WHEN status = 'success' THEN price ELSE 0 END) AS spent")->first();
         $byBrand = (clone $orders)->join('products', 'products.id', '=', 'transactions.product_id')
             ->groupBy('products.brand')->orderByDesc('spent')->orderBy('products.brand')
@@ -260,7 +285,7 @@ class MemberPanel
         $total = (int) $totals->total;
 
         return [
-            'period' => $period, 'start' => $start,
+            'period' => $period, 'start' => $start, 'group' => $group,
             'totals' => [
                 'total' => $total, 'success' => (int) $totals->success, 'failed' => (int) $totals->failed,
                 'pending' => (int) $totals->pending, 'spent' => (int) $totals->spent,

@@ -36,6 +36,16 @@ class User extends Authenticatable implements MustVerifyEmail
         return $this->hasOne(Balance::class);
     }
 
+    public function hasPremium(): bool
+    {
+        return $this->role === 'member' && filled($this->partner_code);
+    }
+
+    public function isSpecial(): bool
+    {
+        return $this->role === 'member' && $this->h2h_level === 'special';
+    }
+
     public function isAdmin(): bool
     {
         return $this->role === 'admin' && ! $this->isFrozen() && $this->hasVerifiedEmail();
@@ -54,6 +64,8 @@ class User extends Authenticatable implements MustVerifyEmail
     protected $hidden = [
         'password',
         'remember_token',
+        'security_pin_hash',
+        'partner_code',
         'two_factor_secret',
         'two_factor_recovery_codes',
     ];
@@ -80,6 +92,7 @@ class User extends Authenticatable implements MustVerifyEmail
     {
         return [
             'email_verified_at' => 'datetime',
+            'low_balance_threshold' => 'integer',
             'password' => 'hashed',
             'two_factor_secret' => 'encrypted',
             'two_factor_recovery_codes' => 'encrypted:array',

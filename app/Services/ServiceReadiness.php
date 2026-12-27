@@ -2,6 +2,8 @@
 
 namespace App\Services;
 
+use App\Services\Deposits\BinancePay;
+use App\Services\Suppliers\SupplierRegistry;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -154,7 +156,7 @@ class ServiceReadiness
             ->join('supplier_products as s', 's.product_id', '=', 'p.id')
             ->where('p.environment', 'live')->where('p.status', 'active')->where('pp.tier', 'public')
             ->where('s.supplier', 'digiflazz')->where('s.is_active', true)->where('s.is_blocked', false)
-            ->where('s.cost', '>', 0)->whereRaw('s.cost <= pp.price - CASE WHEN pp.min_margin > 0 THEN pp.min_margin ELSE 0 END')->exists();
+            ->where('s.cost', '>', 0)->whereRaw(H2hPricing::coveredSql())->exists();
     }
 
     private function group(array $checks): array
@@ -180,9 +182,9 @@ class ServiceReadiness
             $this->reconciliation(),
         ];
         $orders = DB::table('transactions')->where('mode', 'production')->where('environment', 'live');
-        $stale = (clone $orders)->where('status', 'pending')->where('created_at', '<', now()->subMinutes(15))->exists();
-        $conflict = (clone $orders)->where('needs_review', true)->exists();
-        $deposits = DB::table('deposits')->where('environment', 'live');
+        $stale = SupplierRegistry::exceptAwaiting(SupplierRegistry::overdue(clone $orders))->exists();
+        $conflict = SupplierRegistry::exceptAwaiting((clone $orders)->where('needs_review', true))->exists();
+        $deposits = DB::table('deposits')->where('environment', 'live')->where('method', '!=', BinancePay::METHOD);
         $review = (clone $deposits)->where('needs_review', true)->exists();
         $expired = (clone $deposits)->where('status', 'unpaid')->where('expired_at', '<=', now())->exists();
         $gatewayIssue = TradingMode::current() === 'live' ? TradingMode::depositOpeningIssue() : 'Mode produksi tidak aktif.';

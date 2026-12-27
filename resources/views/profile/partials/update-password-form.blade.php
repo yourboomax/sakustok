@@ -1,4 +1,4 @@
-<section class="member-card flex flex-col">
+<section id="sandi" class="member-card flex flex-col">
     <h2 class="text-xl font-bold">Ubah kata sandi</h2>
     <p class="mt-2 text-sm leading-6 text-slate-600">Gunakan kata sandi yang berbeda dari akun Anda di layanan lain.</p>
     <form method="post" action="{{ route('password.update') }}" class="mt-5 flex flex-1 flex-col gap-4">
@@ -20,6 +20,6 @@
         @if (session('status') === 'password-updated')
             <p role="status" class="text-sm font-medium text-teal-800">Kata sandi berhasil diubah.</p>
         @endif
-        <x-portal-action icon="sandi" class="mt-auto w-full">Simpan kata sandi</x-portal-action>
+        <button type="submit" class="sks-primary mt-auto w-full"><x-sks-icon name="shield" size="18" /> Simpan kata sandi</button>
     </form>
 </section>

@@ -7,6 +7,9 @@ use App\Models\Deposit;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Services\ApprovalService;
+use App\Services\Deposits\DepositAmounts;
+use App\Services\Deposits\DepositQuote;
+use App\Services\Deposits\DepositTariff;
 use App\Services\TradingMode;
 use App\Services\TwoFactorService;
 use App\Services\WalletService;
@@ -19,6 +22,9 @@ use Illuminate\Testing\TestResponse;
 
 abstract class TestCase extends BaseTestCase
 {
+    /** QR simulasi Rp50.000 tanpa rekening. CRC dihitung terpisah dari validator aplikasi. */
+    protected const QRIS_50000 = '00020101021253033605405500005802ID6304AE00';
+
     /**
      * Sesi uji dianggap sudah melewati kode 2FA. Middleware tetap memeriksa bahwa akun admin
      * memiliki 2FA aktif. Alur kode yang sebenarnya diuji di AdminTwoFactorTest.
@@ -69,6 +75,24 @@ abstract class TestCase extends BaseTestCase
     protected function activateDeposits(): void
     {
         DB::table('settings')->updateOrInsert(['key' => 'deposits_activation'], ['value' => 'on']);
+    }
+
+    /** Formulir member harus mengonfirmasi rincian yang baru diterbitkan sebelum membuat tagihan. */
+    protected function confirmDeposit(array $input): TestResponse
+    {
+        $quote = $this->postJson(route('deposits.preview'), $input)->assertOk()->json('quote');
+        $this->assertIsString($quote);
+
+        return $this->post(route('deposits.store'), [...$input, 'quote' => $quote, 'terms' => '1']);
+    }
+
+    /** Uji reservasi dan callback terpisah dari koneksi kalkulator biaya TriPay. */
+    protected function reviewedDeposit(User $member): array
+    {
+        $amounts = DepositAmounts::quote(DepositTariff::current(), 'QRIS', 50000, 0, 0, 0);
+        $quote = DepositQuote::issue($member, TradingMode::current(), 'QRIS', $amounts);
+
+        return ['method' => 'QRIS', 'amount' => 50000, 'terms' => '1', 'quote' => $quote['quote']];
     }
 
     /** Buat tagihan deposit langsung di basis data tanpa alur aktivasi. */

@@ -7,6 +7,7 @@ use App\Models\User;
 use App\Services\Deposits\DepositActivationService;
 use App\Services\Deposits\DepositMethods;
 use App\Services\Deposits\DepositService;
+use App\Services\Deposits\DepositTariff;
 use App\Services\Deposits\TripayDriver;
 use App\Services\H2hException;
 use App\Services\TradingMode;
@@ -18,6 +19,50 @@ use Tests\RaceTestCase;
 
 class TripayRaceTest extends RaceTestCase
 {
+    public function test_two_concurrent_submissions_of_one_review_reserve_and_credit_once(): void
+    {
+        if (DB::getDriverName() !== 'mysql') {
+            $this->markTestSkipped('Memerlukan MySQL InnoDB.');
+        }
+        $settings = ['h2h.driver' => 'mock', 'h2h.tripay.live' => false, 'h2h.tripay.merchant' => 'mock'];
+        config($settings);
+        $this->activateDeposits();
+        $member = User::factory()->create();
+        DepositTariff::configure(User::factory()->create(['role' => 'admin']), 1000, '0,70', 'Simulasi dua proses');
+        $input = ['method' => 'QRIS', 'amount' => 100000];
+        $quote = app(DepositService::class)->preview($member, $input);
+        $confirm = $input + ['quote' => $quote['quote'], 'terms' => '1'];
+        $children = [];
+        try {
+            DB::transaction(function () use (&$children, $member, $confirm, $settings) {
+                User::lockForUpdate()->findOrFail($member->id);
+                $connections = [DB::selectOne('select connection_id() as id')->id];
+                for ($i = 0; $i < 2; $i++) {
+                    $child = new Process([PHP_BINARY, base_path('tests/tripay-process.php')], base_path(), ['APP_ENV' => 'testing']);
+                    $children[] = $child;
+                    $child->setInput(json_encode([$this->race->target(), $settings, $member->id, $confirm])."\n")->setTimeout(30);
+                    $child->start();
+                    $this->assertTrue($child->waitUntil(fn () => str_contains($child->getOutput(), "\n")), $child->getErrorOutput());
+                    $connections[] = (int) $child->getOutput();
+                }
+                $this->assertCount(3, array_unique($connections));
+            });
+            $outcomes = [];
+            foreach ($children as $child) {
+                $this->assertSame(0, $child->wait(), $child->getErrorOutput());
+                $outcomes[] = explode("\n", $child->getOutput())[1];
+            }
+            $this->assertEqualsCanonicalizing(['paid', '23'], $outcomes);
+            $this->assertDatabaseCount('deposits', 1);
+            $this->assertDatabaseCount('balance_mutations', 1);
+            $this->assertSame(99300, app(WalletService::class)->amount($member->id));
+        } finally {
+            foreach ($children as $child) {
+                $child->stop();
+            }
+        }
+    }
+
     public function test_reservation_rechecks_the_switch_method_and_account_after_waiting(): void
     {
         if (DB::getDriverName() !== 'mysql') {
@@ -33,7 +78,7 @@ class TripayRaceTest extends RaceTestCase
             $this->activateDeposits();
             $this->assertTrue(TradingMode::depositsEnabled());
             $child = new Process([PHP_BINARY, base_path('tests/tripay-process.php')], base_path(), ['APP_ENV' => 'testing']);
-            $child->setInput(json_encode([$this->race->target(), $settings, $user->id, 'create'])."\n")->setTimeout(30);
+            $child->setInput(json_encode([$this->race->target(), $settings, $user->id, ['create' => $this->reviewedDeposit($user)]])."\n")->setTimeout(30);
             try {
                 DB::transaction(function () use ($child, $user, $admin, $change) {
                     User::lockForUpdate()->findOrFail($user->id);
@@ -68,7 +113,7 @@ class TripayRaceTest extends RaceTestCase
         });
         foreach (['99', '29'] as $expected) {
             try {
-                app(DepositService::class)->create($user, ['method' => 'QRIS', 'amount' => 50000]);
+                app(DepositService::class)->create($user, $this->reviewedDeposit($user));
                 $this->fail('Pembuatan seharusnya ditolak.');
             } catch (H2hException $e) {
                 $this->assertSame($expected, $e->reason);

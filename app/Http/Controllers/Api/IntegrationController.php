@@ -13,8 +13,9 @@ class IntegrationController
 {
     public function playground(Request $request, SandboxPlayground $sandbox): Response
     {
-        $actions = SandboxPlayground::ACTIONS;
-        $action = 'balance';
+        $callback = $request->routeIs('integration.callback');
+        $actions = $callback ? array_intersect_key(SandboxPlayground::ACTIONS, array_flip(['success', 'failed'])) : SandboxPlayground::ACTIONS;
+        $action = $callback ? 'success' : 'balance';
         $result = [];
         if ($request->isMethod('post')) {
             $input = $request->all();
@@ -33,7 +34,7 @@ class IntegrationController
         }
         $refs = array_keys($request->session()->get('playground.'.$request->user()->id, []));
 
-        return response()->view('api.playground', compact('actions', 'action', 'result', 'refs'), isset($result['error']) ? 422 : 200)
+        return response()->view('api.playground', compact('actions', 'action', 'result', 'refs', 'callback'), isset($result['error']) ? 422 : 200)
             ->header('Cache-Control', 'private, no-store');
     }
 

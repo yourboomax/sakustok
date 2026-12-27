@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="id">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex,nofollow">
+    <title>Pratinjau SakuStok H2H</title>
+    <style>
+        * { box-sizing: border-box }
+        body { margin: 0; background: #f5f6fb; color: #13203c; font: 15px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif }
+        main { margin: auto; max-width: 1540px; padding: 24px clamp(14px,3vw,44px) 42px }
+        header, nav, .heading, figcaption { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 12px }
+        header { padding-bottom: 20px }
+        header strong { font-size: 24px; letter-spacing: -1.1px; line-height: 1.1 }
+        header small { display:inline-block; font-size: 12px; border-radius: 5px; background: #4b3cdf; color: white; padding: 3px 6px; vertical-align: middle; letter-spacing: 0 }
+        header span { color: #126b67; font-weight: 650; font-size: 13px }
+        header span::before { content: ""; display: inline-block; background: #00a78f; border-radius: 50%; width: 8px; height: 8px; margin-right: 8px }
+        nav { justify-content: flex-start; gap: 6px; border-block: 1px solid #dce2f0; padding: 10px 0 }
+        a { color: #4136c8; text-decoration: none; font-weight: 650 }
+        a:focus-visible { outline: 3px solid #009585; outline-offset: 3px }
+        nav a { color: #495473; border-radius: 11px; display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 8px 15px }
+        nav a:not([aria-current]):hover { background: #e8e9f8 }
+        nav [aria-current] { background: #4a3ede; color: white }
+        .pages { border-top: 0; font-size: .9rem }
+        .groups [aria-current] { background: #e6e4ff; color: #3829b6 }
+        .picker { display: none; color: #465474; font-size: 14px; font-weight: 600 }
+        .picker select { display: block; border: 1px solid #cdd2e5; border-radius: 12px; padding: 12px; width: 100%; font: inherit; font-size: 16px; margin-top: 6px; color: #302789; background: white }
+        .heading { margin: 22px 0 18px; align-items: baseline }
+        h1 { margin: 0; font-size: clamp(22px,2.1vw,32px); letter-spacing: -.045em }
+        p { margin: 0; color: #475672; text-wrap: pretty }
+        .pair { display: grid; grid-template-columns: minmax(0, 3.2fr) minmax(250px, 1fr); gap: clamp(18px, 2vw, 32px); align-items: start }
+        figure { margin: 0; min-width: 0 }
+        figcaption { margin-bottom: 9px; color: #526080; font-size: 13px }
+        figure > a { display: block; border-radius: 15px; background: white; border: 1px solid #dae0ef; box-shadow: 0 8px 32px #0e285609; overflow: hidden; cursor: zoom-in }
+        img { display: block; width: 100%; height: auto }
+        .pair.single { grid-template-columns: min(100%,280px); justify-content: center; padding: 18px 0 }
+        .single figure > a { padding: 26px; border-radius: 4px }
+        [hidden] { display: none !important }
+        @media(max-width: 800px) {
+            .pair { grid-template-columns: minmax(0,1fr) }
+            #mobile { grid-row: 1; width: min(100%,390px); justify-self: center }
+            .picker { display: block }
+            nav { display: none }
+            header { padding-bottom: 14px }
+            .heading { gap: 3px }
+            p { font-size: 14px }
+        }
+    </style>
+</head>
+<body>
+<main>
+    <header><strong>SakuStok <small>H2H</small></strong><span>Pratinjau lokal · Data simulasi</span></header>
+    <nav class="groups" aria-label="Kelompok halaman">
+        <a href="#beranda" data-target="0">Toko &amp; panel</a>
+        <a href="#profil" data-target="1">Akun &amp; API</a>
+        <a href="#deposit" data-target="6">Deposit</a>
+        <a href="#transfer" data-target="2">Premium</a>
+        <a href="#kalkulator" data-target="3">Alat reseller</a>
+        <a href="#panduan" data-target="4">Panduan &amp; bantuan</a>
+        <a href="#admin-premium" data-target="5">Admin</a>
+    </nav>
+    <nav class="pages" aria-label="Pilih halaman">
+        <a data-group="0" href="#beranda">Beranda</a>
+        <a data-group="0" href="#katalog">Katalog</a>
+        <a data-group="0" href="#panel">Panel member</a>
+        <a data-group="0" href="#notifikasi">Notifikasi</a>
+        <a data-group="0" href="#pencarian">Cari menu</a>
+        <a data-group="0" href="#harga">Harga game</a>
+        <a data-group="0" href="#social">Sosial Media</a>
+        <a data-group="1" href="#profil">Profil</a>
+        <a data-group="1" href="#api">API produksi</a>
+        <a data-group="1" href="#api-sandbox">API Development</a>
+        <a data-group="1" href="#pin">PIN keamanan</a>
+        <a data-group="1" href="#keamanan">2FA Live</a>
+        <a data-group="6" href="#deposit">Isi saldo</a>
+        <a data-group="6" href="#bayar">Pop-up QRIS</a>
+        <a data-group="6" href="#va">Pop-up VA</a>
+        <a data-group="6" href="#berhasil">Pembayaran berhasil</a>
+        <a data-group="6" href="#riwayat-deposit">Riwayat deposit</a>
+        <a data-group="6" href="#invoice">Detail tagihan</a>
+        <a data-group="6" href="#lunas">Bukti deposit</a>
+        <a data-group="6" href="#binance">Binance Pay</a>
+        <a data-group="6" href="#kirim-usdt">Pop-up USDT</a>
+        <a data-group="6" href="#bukti-usdt">Bukti diterima</a>
+        <a data-group="6" href="#tagihan-usdt">Tagihan USDT</a>
+        <a data-group="2" href="#transfer">Transfer saldo</a>
+        <a data-group="2" href="#tinjau">Konfirmasi</a>
+        <a data-group="2" href="#voucher">Buat voucher</a>
+        <a data-group="2" href="#redeem">Tukar voucher</a>
+        <a data-group="2" href="#downline">Downline</a>
+        <a data-group="3" href="#kalkulator">Kalkulator</a>
+        <a data-group="3" href="#pengingat">Pengingat saldo</a>
+        <a data-group="3" href="#region">Cek Region MLBB</a>
+        <a data-group="3" href="#monitoring">Monitoring</a>
+        <a data-group="3" href="#printer">Panduan printer</a>
+        <a data-group="3" href="#struk">Struk</a>
+        <a data-group="4" href="#panduan">Mulai berjualan</a>
+        <a data-group="4" href="#website">Pembuatan website</a>
+        <a data-group="4" href="#tiket">Tiket bantuan</a>
+        <a data-group="4" href="#chat">Percakapan</a>
+        <a data-group="5" href="#admin-premium">Transfer &amp; voucher</a>
+        <a data-group="5" href="#admin-tiket">Kotak masuk</a>
+    </nav>
+    <label class="picker">Pilih tampilan
+        <select id="browse">
+            <optgroup label="Toko &amp; panel">
+                <option value="#beranda">Beranda</option>
+                <option value="#katalog">Katalog</option>
+                <option value="#panel">Panel member</option>
+                <option value="#notifikasi">Notifikasi</option>
+                <option value="#pencarian">Cari menu</option>
+                <option value="#harga">Harga game</option>
+                <option value="#social">Sosial Media</option>
+            </optgroup>
+            <optgroup label="Akun &amp; API">
+                <option value="#profil">Profil</option>
+                <option value="#api">API produksi</option>
+                <option value="#api-sandbox">API Development</option>
+                <option value="#pin">PIN keamanan</option>
+                <option value="#keamanan">2FA Live</option>
+            </optgroup>
+            <optgroup label="Deposit">
+                <option value="#deposit">Isi saldo</option>
+                <option value="#bayar">Pop-up QRIS</option>
+                <option value="#va">Pop-up VA</option>
+                <option value="#berhasil">Pembayaran berhasil</option>
+                <option value="#riwayat-deposit">Riwayat deposit</option>
+                <option value="#invoice">Detail tagihan</option>
+                <option value="#lunas">Bukti deposit</option>
+                <option value="#binance">Binance Pay</option>
+                <option value="#kirim-usdt">Pop-up USDT</option>
+                <option value="#bukti-usdt">Bukti diterima</option>
+                <option value="#tagihan-usdt">Tagihan USDT</option>
+            </optgroup>
+            <optgroup label="Premium">
+                <option value="#transfer">Transfer saldo</option>
+                <option value="#tinjau">Konfirmasi</option>
+                <option value="#voucher">Buat voucher</option>
+                <option value="#redeem">Tukar voucher</option>
+                <option value="#downline">Downline</option>
+            </optgroup>
+            <optgroup label="Alat reseller">
+                <option value="#kalkulator">Kalkulator</option>
+                <option value="#pengingat">Pengingat saldo</option>
+                <option value="#region">Cek Region MLBB</option>
+                <option value="#monitoring">Monitoring</option>
+                <option value="#printer">Panduan printer</option>
+                <option value="#struk">Struk</option>
+            </optgroup>
+            <optgroup label="Panduan &amp; bantuan">
+                <option value="#panduan">Mulai berjualan</option>
+                <option value="#website">Pembuatan website</option>
+                <option value="#tiket">Tiket bantuan</option>
+                <option value="#chat">Percakapan</option>
+            </optgroup>
+            <optgroup label="Admin">
+                <option value="#admin-premium">Transfer &amp; voucher</option>
+                <option value="#admin-tiket">Kotak masuk</option>
+            </optgroup>
+        </select>
+    </label>
+    <div class="heading" aria-live="polite">
+        <h1>Beranda</h1>
+        <p>Pilih kategori untuk menemukan produk. Harga tersedia setelah masuk.</p>
+    </div>
+    <div class="pair">
+        <figure id="desktop">
+            <figcaption><span>Desktop · 1440 px</span><a href="beranda-desktop.webp">Ukuran asli</a></figcaption>
+            <a href="beranda-desktop.webp"><img src="beranda-desktop.webp" alt="Beranda di desktop"></a>
+        </figure>
+        <figure id="mobile">
+            <figcaption><span>Ponsel · 390 px</span><a href="beranda-ponsel.webp">Ukuran asli</a></figcaption>
+            <a href="beranda-ponsel.webp"><img src="beranda-ponsel.webp" alt="Beranda di ponsel"></a>
+        </figure>
+    </div>
+</main>
+<script>
+    const notes = {
+        "beranda": "Pilih kategori untuk menemukan produk. Harga tersedia setelah masuk.",
+        "katalog": "Kategori dan jumlah produk mengikuti pemetaan katalog.",
+        "notifikasi": "Lonceng menampilkan status deposit, balasan bantuan, dan pengumuman yang sudah tayang.",
+        "panel": "Saldo, level, transaksi, dan pintasan layanan ada di satu halaman.",
+        "pencarian": "Ketik “API key”, “isi saldo”, atau “PIN” untuk menemukan menu.",
+        "harga": "Harga Spesial berlaku lewat API. Pesanan manual mengikuti harga Basic.",
+        "social": "Katalog simulasi paket dengan harga tetap per SKU.",
+        "profil": "Atur nama toko, keamanan akun, dan koneksi toko.",
+        "api": "Kunci dan secret terlihat lengkap sekali saat diterbitkan.",
+        "api-sandbox": "Contoh kunci uji yang sudah dibuat. Kunci tetap disamarkan saat dibuka kembali.",
+        "pin": "PIN enam angka dipakai untuk mengirim saldo dan membuat voucher.",
+        "keamanan": "Pembuat kode sementara untuk akun sendiri. Atur 2FA SakuStok di profil.",
+        "deposit": "Nominal, biaya, kode unik, dan saldo masuk terlihat sebelum member menyetujui tagihan.",
+        "bayar": "Simulasi tanpa pembayaran nyata. Kode ini hanya untuk pratinjau. Member tetap di halaman deposit.",
+        "va": "Salin nomor VA di pop-up. SakuStok memeriksa status pembayaran secara otomatis.",
+        "binance": "Contoh deposit manual untuk akun luar negeri yang sudah disetujui. Jumlah USDT dan kurs efektif terlihat sebelum konfirmasi.",
+        "kirim-usdt": "Salin angka USDT dan Pay ID secara terpisah. Tempel Order ID atau TxID di pop-up. Data ini simulasi, jangan kirim dana.",
+        "bukti-usdt": "Setelah bukti diterima, member cukup menunggu verifikasi admin. Tidak perlu membayar lagi.",
+        "tagihan-usdt": "Total bayar dalam USDT dan saldo rupiah mengikuti rincian saat tagihan terbit. Semua angka di sini adalah simulasi.",
+        "berhasil": "Setelah pembayaran terverifikasi, pop-up menampilkan saldo terbaru dan halaman diperbarui otomatis.",
+        "riwayat-deposit": "Pantau status dan periksa biaya. Tagihan yang belum dibayar bisa dibuka lagi di pop-up.",
+        "invoice": "Halaman detail di SakuStok untuk menyimpan referensi dan mengecek sisa waktu. Kode ini hanya untuk pratinjau.",
+        "lunas": "Setelah pembayaran terverifikasi, instruksi bayar berubah menjadi bukti saldo masuk.",
+        "transfer": "Member yang diberi akses Premium oleh admin bisa mengirim saldo ke downline langsung.",
+        "tinjau": "Periksa toko, nominal, dan sisa saldo sebelum mengonfirmasi dengan PIN.",
+        "voucher": "Saldo ditahan hingga voucher ditukar, dibatalkan, atau kedaluwarsa dalam 24 jam.",
+        "redeem": "Hanya member yang ditunjuk sebagai penerima yang dapat memakai kode.",
+        "downline": "Toko penerima memeriksa pengundang dan menyetujui hubungan terlebih dahulu.",
+        "kalkulator": "Hitung harga jual, biaya, dan laba dari harga beli panel atau API.",
+        "pengingat": "Batas yang dipilih memicu pengingat di beranda member.",
+        "region": "Hasil contoh. Pemeriksaan langsung memerlukan penyedia yang dikonfigurasi terpisah.",
+        "monitoring": "Pantau transaksi akun sendiri selama 24 jam terakhir.",
+        "printer": "Pelajari cara mencetak struk pelanggan dan coba dengan data contoh.",
+        "struk": "Contoh hasil cetak 48 mm. Harga beli dan level member tetap privat.",
+        "panduan": "Periksa kesiapan akun dan pelajari cara bertransaksi lewat panel atau API.",
+        "website": "Ajukan kebutuhan toko ke admin. Tidak ada pemotongan saldo atau pendaftaran domain otomatis.",
+        "tiket": "Temukan percakapan menurut topik dan status.",
+        "chat": "Lihat jawaban admin, kirim balasan, atau tutup tiket.",
+        "admin-premium": "Periksa saldo yang ditahan, voucher lewat waktu, dan riwayat pengiriman.",
+        "admin-tiket": "Tanggapi pertanyaan member dan pengajuan website."
+    };
+    const picker = document.getElementById('browse');
+    picker.addEventListener('change', () => { location.hash = picker.value });
+    function render() {
+        const links = [...document.querySelectorAll('.pages a')];
+        const current = links.find(link => link.hash === location.hash) || links[0];
+        const key = current.hash.slice(1);
+        const receipt = key === 'struk';
+        picker.value = current.hash;
+        document.querySelectorAll('.groups a').forEach(group => {
+            if (group.dataset.target === current.dataset.group) group.setAttribute('aria-current', 'true');
+            else group.removeAttribute('aria-current');
+        });
+        links.forEach(link => {
+            link.hidden = link.dataset.group !== current.dataset.group;
+            link.removeAttribute('aria-current');
+        });
+        current.setAttribute('aria-current', 'page');
+        document.querySelector('h1').textContent = current.textContent;
+        document.querySelector('p').textContent = notes[key];
+        document.querySelector('.pair').classList.toggle('single', receipt);
+        document.querySelector('#mobile').hidden = receipt;
+        document.querySelector('#desktop span').textContent = receipt ? 'Cetak termal' : 'Desktop · 1440 px';
+        for (const [id, device] of [['desktop', 'desktop'], ['mobile', 'ponsel']]) {
+            const figure = document.getElementById(id);
+            if (figure.hidden) continue;
+            const file = receipt ? 'struk-48mm.webp' : key + '-' + device + '.webp';
+            figure.querySelectorAll('a').forEach(link => { link.href = file });
+            figure.querySelector('img').src = file;
+            figure.querySelector('img').alt = receipt ? 'Contoh struk untuk pelanggan' : current.textContent + ' di ' + device;
+        }
+    }
+    window.addEventListener('hashchange', render);
+    render();
+</script>
+</body>
+</html>

@@ -1,6 +1,15 @@
 <?php
 
+use App\Support\DepositExpiry;
+use App\Support\DepositQuota;
+
 return [
+    'mlbb' => [
+        'enabled' => env('MLBB_REGION_ENABLED', false),
+        'username' => env('MLBB_REGION_USERNAME'),
+        'secret' => env('MLBB_REGION_SECRET'),
+    ],
+    'member_transfers' => env('MEMBER_TRANSFERS_ENABLED', false),
     'driver' => env('DIGIFLAZZ_DRIVER', 'mock'),
     'catalog_driver' => env('DIGIFLAZZ_CATALOG_DRIVER', 'digiflazz'),
     'testing' => env('DIGIFLAZZ_TESTING', true),
@@ -10,6 +19,8 @@ return [
     // Production Key bisa menarik katalog tanpa membuka jalur belanja sebelum mode live disiapkan.
     'catalog_key' => env('DIGIFLAZZ_CATALOG_KEY'),
     'callback_secret' => env('DIGIFLAZZ_WEBHOOK_SECRET'),
+    'shared_account' => env('DIGIFLAZZ_SHARED_ACCOUNT', false),
+    'shared_catalog' => env('DIGIFLAZZ_SHARED_CATALOG'),
     'tripay' => [
         'reconcile' => env('TRIPAY_RECONCILE', false),
         'merchant' => env('TRIPAY_MERCHANT_CODE'),
@@ -17,10 +28,10 @@ return [
         'private_key' => env('TRIPAY_PRIVATE_KEY'),
         'live' => env('TRIPAY_LIVE', false),
         'minimum' => (int) env('MIN_DEPOSIT', 10000),
-        'expiry_minutes' => \App\Support\DepositExpiry::minutes(env('DEPOSIT_EXPIRY_MINUTES')),
+        'expiry_minutes' => DepositExpiry::minutes(env('DEPOSIT_EXPIRY_MINUTES')),
         // Kuota tagihan deposit aktif (belum dibayar/belum kedaluwarsa) per member.
         // 0 berarti tanpa batas. Nilai negatif atau bukan angka memakai bawaan 3.
-        'max_active_invoices' => \App\Support\DepositQuota::limit(env('DEPOSIT_MAX_ACTIVE_INVOICES')),
+        'max_active_invoices' => DepositQuota::limit(env('DEPOSIT_MAX_ACTIVE_INVOICES')),
         'methods' => ['QRIS' => 'QRIS', 'BRIVA' => 'BRI Virtual Account', 'BNIVA' => 'BNI Virtual Account'],
     ],
     // Aturan input produk saat impor massal & validasi pesanan (khusus kategori game).

@@ -4,16 +4,19 @@ namespace App\Http\Controllers;
 
 use App\Actions\AdminPanel;
 use App\Http\Requests\Admin\AnnouncementRequest;
+use App\Http\Requests\Admin\BrandMarkupRequest;
 use App\Http\Requests\Admin\BulkProductRequest;
 use App\Http\Requests\Admin\CatalogRequest;
 use App\Http\Requests\Admin\CompanySettingsRequest;
 use App\Http\Requests\Admin\DepositActivationRequest;
 use App\Http\Requests\Admin\DepositMethodsRequest;
+use App\Http\Requests\Admin\DepositTariffRequest;
 use App\Http\Requests\Admin\LogRetentionRequest;
 use App\Http\Requests\Admin\MemberActionRequest;
 use App\Http\Requests\Admin\MemberIndexRequest;
 use App\Http\Requests\Admin\MemberProfileRequest;
 use App\Http\Requests\Admin\ReconcileRequest;
+use App\Http\Requests\Admin\RestoreLevelRequest;
 use App\Http\Requests\Admin\RestoreSellerRequest;
 use App\Http\Requests\Admin\ReviewRequest;
 use App\Http\Requests\Admin\SellerRequest;
@@ -35,7 +38,10 @@ use App\Services\AnnouncementService;
 use App\Services\ApprovalService;
 use App\Services\Deposits\DepositActivationService;
 use App\Services\Deposits\DepositMethods;
+use App\Services\Deposits\DepositTariff;
+use App\Services\H2hPricing;
 use App\Services\LogRetention;
+use App\Services\MemberLevel;
 use App\Services\Suppliers\SupplierDriver;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -56,6 +62,18 @@ class AdminController
         $this->operations->refresh($request->user(), $driver);
 
         return back()->with('notice', 'Saldo pemasok diperbarui.');
+    }
+
+    public function transfers(Request $request): View
+    {
+        $filters = $request->validate([
+            'status' => ['nullable', 'in:held,paid,cancelled,expired,overdue'],
+            'kind' => ['nullable', 'in:transfer,voucher'],
+            'member' => ['nullable', 'integer', 'min:1'],
+            'reference' => ['nullable', 'string', 'regex:/\A(?:TRF|VCR)-[0-9]{1,18}\z/i'],
+        ], ['reference.regex' => 'Gunakan nomor pengiriman, misalnya VCR-0000123 atau TRF-0000456.']);
+
+        return view('admin.transfers', $this->panel->transfers($filters));
     }
 
     public function members(MemberIndexRequest $request): View
@@ -160,7 +178,7 @@ class AdminController
 
     public function deposits(MemberIndexRequest $request): View
     {
-        return view('admin.deposits', $this->panel->deposits($request->validated()));
+        return view('admin.deposits', $this->panel->deposits($request->validated(), $request->user()));
     }
 
     public function exportDeposits(MemberIndexRequest $request): StreamedResponse
@@ -168,6 +186,10 @@ class AdminController
         return $this->downloadCsv('deposit-admin', [
             'tanggal', 'merchant_ref', 'gateway_ref', 'member', 'email', 'metode', 'nominal', 'biaya',
             'status', 'perlu_tinjauan', 'batas_waktu', 'dibayar',
+            ...($request->boolean('breakdown') ? [
+                'nominal_input', 'admin', 'potongan', 'potongan_bps', 'total_bayar',
+                'biaya_merchant', 'penerimaan_merchant', 'persetujuan_wib', 'kode_unik',
+            ] : []),
         ], $this->panel->depositRows($request->validated()));
     }
 
@@ -295,13 +317,36 @@ class AdminController
         return back()->with('notice', 'Rekonsiliasi diperbarui.');
     }
 
-    public function settings(): View
+    public function restoreSpecial(RestoreLevelRequest $request, User $member, MemberLevel $levels): RedirectResponse
+    {
+        $levels->restore($request->user(), $member, $request->validated('reason'));
+
+        return back()->with('notice', 'Level Spesial dipulihkan. Aksi ini tercatat di log audit.');
+    }
+
+    public function configureBrand(BrandMarkupRequest $request, H2hPricing $pricing): RedirectResponse
+    {
+        $pricing->configure($request->user(), $request->validated('brand'), $request->validated('basic'), $request->validated('special'));
+
+        return back()->with('notice', 'Tarif tersimpan. Harga SKU yang tidak dikunci diperbarui saat sinkronisasi berhasil.');
+    }
+
+    public function settings(H2hPricing $pricing): View
     {
         return view('admin.settings', [
+            ...$pricing->options(),
             ...$this->operations->settings(),
+            'depositTariff' => DepositTariff::current(),
             'depositMethods' => DepositMethods::configured(),
             'activeMethods' => DepositMethods::active(),
         ]);
+    }
+
+    public function updateDepositTariff(DepositTariffRequest $request): RedirectResponse
+    {
+        DepositTariff::configure($request->user(), $request->integer('admin_fee'), $request->validated('deduction_percent'), $request->validated('reason'), $request->boolean('unique_enabled'));
+
+        return back()->with('notice', 'Tarif tersimpan. Tagihan yang sudah terbit tetap memakai rincian semula.');
     }
 
     public function updateDepositMethods(DepositMethodsRequest $request, DepositMethods $methods): RedirectResponse

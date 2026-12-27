@@ -29,6 +29,18 @@ final class AttemptEvidence
 
     public const UNSENT = 'unsent';
 
+    /** Upaya ke pemasok tanpa callback. Pesanan ulang dilarang, hanya status yang dibaca. */
+    public static function tracked(TransactionAttempt $attempt): bool
+    {
+        return in_array($attempt->request['supplier'] ?? null, SupplierRegistry::TRACKED, true);
+    }
+
+    /** Produk digital dikirim manual dan datanya dibaca pemilik lewat jalur privat, bukan lewat SN. */
+    public static function digital(?TransactionAttempt $attempt): bool
+    {
+        return ($attempt?->request['supplier'] ?? null) === SupplierRegistry::OMNISAKU;
+    }
+
     public static function validRequest(Transaction $order, TransactionAttempt $attempt): bool
     {
         $request = $attempt->request;

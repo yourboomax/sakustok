@@ -1,12 +1,29 @@
 <x-app-layout title="Riwayat transaksi">
     <x-member-page heading="Riwayat transaksi" description="Pesanan dari panel dan API H2H. Halaman ini memuat status terbaru setiap dibuka.">
         <x-slot:actions>
-            <a href="{{ route('orders.export', request()->only('status', 'from', 'until', 'q')) }}" class="inline-flex min-h-11 items-center rounded-xl bg-white px-4 text-sm font-semibold text-indigo-800 ring-1 ring-indigo-100 hover:bg-indigo-50">Unduh CSV</a>
+            <a href="{{ route('orders.export', request()->only('grup', 'status', 'from', 'until', 'q')) }}" class="sks-secondary">Unduh CSV</a>
             @can('active-account')
-                <x-portal-action :href="route('orders.create')" icon="saldo">Beli produk</x-portal-action>
+                <a href="{{ route('orders.create') }}" class="sks-primary"><x-sks-icon name="plus" size="17" />Beli produk</a>
             @endcan
         </x-slot:actions>
-        <form method="GET" class="member-card grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_1.4fr_auto]">
+        <details id="printer" class="text-sm leading-6 text-slate-600">
+            <summary class="cursor-pointer font-semibold text-indigo-800">Cara pakai printer</summary>
+            <ol class="mt-2 list-decimal space-y-1 pl-5">
+                <li>Hubungkan printer ke perangkat dan pilih ukuran kertas yang sesuai. Untuk printer termal 58 mm, gunakan lebar cetak 48 mm.</li>
+                <li>Buka detail pesanan yang berhasil, pilih <strong>Cetak struk</strong>, lalu pilih printer atau Simpan sebagai PDF.</li>
+                <li>Matikan header dan footer browser. Periksa nama toko, tujuan dan nomor seri di pratinjau. Struk tidak menampilkan harga beli atau level reseller.</li>
+            </ol>
+            <a class="reseller-link mt-2" href="{{ route('tools.printer') }}">Panduan lengkap dan uji cetak</a>
+        </details>
+        <form method="GET" class="member-card grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <label class="block text-sm font-semibold">Kelompok produk
+                <select name="grup" class="mt-2 min-h-11 w-full rounded-lg border-slate-300 text-base font-normal">
+                    <option value="">Semua</option>
+                    @foreach (\App\Services\MemberInsights::GROUPS as $key => $label)
+                        <option value="{{ $key }}" @selected(request('grup') === $key)>{{ $label }}</option>
+                    @endforeach
+                </select>
+            </label>
             <label class="block text-sm font-semibold">Status
                 <select name="status" class="mt-2 min-h-11 w-full rounded-lg border-slate-300 text-base font-normal">
                     <option value="">Semua</option>

@@ -16,6 +16,7 @@ class CreateCredentialRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'version' => ['sometimes', 'string', 'max:64'],
             'password' => ['required', 'current_password'], 'mode' => ['required', 'in:production,sandbox'],
             'ip_whitelist' => ['required_if:mode,production', 'nullable', 'array', 'max:20'],
             'ip_whitelist.*' => ['required', 'ip'],
@@ -26,7 +27,7 @@ class CreateCredentialRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'password.*' => 'Konfirmasi kata sandi akun Anda.', 'ip_whitelist.*' => 'Masukkan IP server produksi yang valid.',
+            'version.*' => 'Muat ulang pengaturan API sebelum menyimpan.', 'password.*' => 'Konfirmasi kata sandi akun Anda.', 'ip_whitelist.*' => 'Masukkan IP server produksi yang valid.',
             'ip_whitelist.*.ip' => 'Alamat IP tidak valid.', 'webhook_url.*' => 'Masukkan URL webhook HTTPS yang valid.',
         ];
     }

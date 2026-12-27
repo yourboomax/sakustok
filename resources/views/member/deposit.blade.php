@@ -1,99 +1,146 @@
 @php
-    $first = array_key_first($methodGroups);
+    $methods = collect($methodGroups)->collapse()->all();
     $previous = old('method');
-    $method = '';
-    foreach ($methodGroups as $group => $options) {
-        if (is_string($previous) && isset($options[$previous])) {
-            $first = $group;
-            $method = $previous;
-            break;
-        }
-    }
+    $selected = is_string($previous) && isset($methods[$previous]) ? $previous : array_key_first($methods);
+    $value = is_scalar(old('amount')) && preg_match('/^[1-9]\d{0,7}$/D', (string) old('amount')) ? (string) old('amount') : '';
 @endphp
 <x-app-layout title="Isi saldo">
-    <x-member-page heading="Isi saldo" description="Saldo bertambah otomatis setelah pembayaran terverifikasi.">
+    <x-member-page heading="Isi saldo" description="Pilih metode dan nominal untuk melihat total bayar serta saldo yang akan masuk.">
         <x-slot:actions>
-            <a href="{{ route('deposits.history') }}" class="inline-flex min-h-11 items-center rounded-xl bg-white px-4 text-sm font-semibold text-indigo-800 ring-1 ring-indigo-100 hover:bg-indigo-50">Riwayat deposit</a>
+            @can('reseller')<a href="{{ route('vouchers.index') }}" class="sks-secondary"><x-sks-icon name="ticket" size="17" />Tukar voucher</a>@endcan
+            <a href="{{ route('deposits.history') }}" class="sks-secondary"><x-sks-icon name="history" size="17" />Riwayat deposit</a>
         </x-slot:actions>
-        <x-service-status service="Deposit" />
-        <section class="rounded-2xl border border-indigo-200 bg-indigo-50 p-4 text-sm leading-6 text-indigo-950">
-            <p>Biaya layanan ditampilkan di halaman pembayaran. Saldo yang diterima sesuai nominal deposit.</p>
-        </section>
-        <div class="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-            <section id="deposit" class="member-card">
-                <div class="flex flex-wrap items-baseline justify-between gap-2 border-b pb-3">
-                    <h2 class="text-lg font-bold uppercase tracking-wide">Top-up saldo</h2>
-                    <p class="text-sm text-slate-600">Saldo <strong class="tabular-nums text-[#0a1938]">Rp{{ number_format($balance, 0, ',', '.') }}</strong></p>
-                </div>
-                @if ($invoiceQuota > 0)
-                    <p class="mt-3 text-sm text-slate-600" role="note">Tagihan aktif: {{ $activeInvoices }} dari {{ $invoiceQuota }}. Tagihan yang belum lunas, termasuk yang sedang ditinjau, memakai kuota sampai ditutup atau kedaluwarsa.</p>
-                @endif
-                @if ($quotaFull)
-                    <p class="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-950">Kuota tagihan penuh. Periksa <a href="{{ route('deposits.history') }}" class="font-semibold underline">riwayat deposit</a>. Jika pembayaran sedang ditinjau, hubungi admin dan jangan membayar ulang.</p>
-                @elseif ($depositsEnabled)
-                    <form method="POST" action="{{ route('deposits.store') }}" class="mt-4 space-y-4"
-                          x-data="{ group: @js($first), method: @js($method), amount: @js((int) old('amount', $minimum)), sent: false, groups: @js($methodGroups) }" @submit="sent ? $event.preventDefault() : sent = true">
-                        @csrf
-                        <fieldset>
-                            <legend class="mb-2 text-sm font-semibold">Pembayaran</legend>
-                            <div class="flex flex-wrap gap-2">
-                                @foreach (array_keys($methodGroups) as $group)
-                                    <button type="button" @click="group = @js($group); method = ''" :aria-pressed="group === @js($group)"
-                                            :class="group === @js($group) ? 'border-indigo-700 bg-indigo-50 text-indigo-900' : 'border-slate-300 text-slate-700'"
-                                            class="min-h-11 rounded-xl border px-4 text-sm font-semibold hover:border-indigo-500">{{ $group }}</button>
-                                @endforeach
-                            </div>
-                        </fieldset>
-                        <label class="block text-sm font-semibold">Metode
-                            <select name="method" x-model="method" required class="mt-2 min-h-11 w-full rounded-lg border-slate-300 text-base font-normal">
-                                <option value="">- Pilih satu -</option>
-                                <template x-for="(label, code) in groups[group]" :key="code"><option :value="code" x-text="label"></option></template>
-                            </select>
-                        </label>
-                        <label class="block text-sm font-semibold">Nominal (rupiah)
-                            <x-text-input name="amount" type="number" class="mt-2 min-h-11 w-full" :min="$minimum" max="10000000" step="1000" required x-model.number="amount" />
-                        </label>
-                        <div class="flex flex-wrap gap-2" aria-label="Nominal cepat">
+        @if ($depositsEnabled && ! $quotaFull)
+            <form method="POST" action="{{ route('deposits.store') }}" class="fund-layout"
+                  x-data="depositForm(@js(route('deposits.preview')), {{ (int) $minimum }}, @js($selected), @js($value))"
+                  @submit="submit($event)" @pageshow.window="if ($event.persisted) { sent = false; refresh(0) }">
+                @csrf
+                <section id="deposit" class="member-card fund-entry">
+                    <div class="fund-title">
+                        <h2>Top-up saldo</h2>
+                        <span class="fund-balance"><x-sks-icon name="wallet" size="17" /><span class="sr-only">Saldo saat ini</span>Rp{{ number_format($balance, 0, ',', '.') }}</span>
+                    </div>
+                    <fieldset x-cloak>
+                        <legend class="fund-label">Pembayaran</legend>
+                        <div @class(['fund-methods','fund-methods-trio' => count($methodGroups) === 3])>
+                            @foreach ($methodGroups as $group => $options)
+                                <button type="button" :aria-pressed="@js(array_keys($options)).includes(method)"
+                                        @click="if (!@js(array_keys($options)).includes(method)) method = @js(array_key_first($options))">
+                                    @if ($group === 'Binance Pay')
+                                        <x-binance-symbol />
+                                    @else
+                                        <x-sks-icon :name="$group === 'QRIS' ? 'qr' : 'bank'" size="21" />
+                                    @endif
+                                    {{ $group }}
+                                    <x-sks-icon class="fund-picked" name="check" size="16" />
+                                </button>
+                            @endforeach
+                        </div>
+                    </fieldset>
+                    <label class="fund-label">Metode pembayaran
+                        <select name="method" x-model="method" required>
+                            @foreach ($methods as $code => $label)
+                                <option value="{{ $code }}" @selected($code === $selected)>{{ $label }}</option>
+                            @endforeach
+                        </select>
+                    </label>
+                    <div>
+                        <label class="fund-label" for="fund-amount">Jumlah deposit</label>
+                        <div class="fund-amount"><span aria-hidden="true">Rp</span>
+                            <input id="fund-amount" type="text" name="amount" inputmode="numeric" pattern="[1-9][0-9]{0,7}"
+                                   @paste="pasteAmount($event)" value="{{ $value }}" placeholder="Masukkan nominal" autocomplete="off"
+                                   aria-describedby="fund-limits" x-model="amount" required>
+                        </div>
+                        <div class="fund-quick" aria-label="Nominal cepat" x-cloak>
                             @foreach ([50000, 100000, 250000, 500000, 1000000] as $quick)
                                 @if ($quick >= $minimum)
-                                    <button type="button" @click="amount = {{ $quick }}" :class="amount === {{ $quick }} ? 'border-teal-600 bg-teal-50 text-teal-900' : 'border-slate-300'" class="min-h-10 rounded-lg border px-3 text-sm font-semibold tabular-nums">{{ number_format(intdiv($quick, 1000), 0, ',', '.') }}rb</button>
+                                    <button type="button" x-show="{{ $quick }} >= lowest" @click="amount = '{{ $quick }}'" :aria-pressed="amount === '{{ $quick }}'">{{ $quick === 1000000 ? '1 jt' : intdiv($quick, 1000).' rb' }}</button>
                                 @endif
                             @endforeach
                         </div>
-                        <p class="text-xs text-slate-600">Minimal Rp{{ number_format($minimum, 0, ',', '.') }}, maksimal Rp10.000.000 per deposit.</p>
-                        <div class="flex justify-end">
-                            <x-portal-action icon="saldo" x-bind:disabled="sent || !method || amount < {{ $minimum }}">
-                                <span x-text="sent ? 'Memproses…' : 'Topup'">Topup</span>
-                            </x-portal-action>
-                        </div>
-                    </form>
-                @elseif (! $methodGroups)
-                    <p class="mt-3 text-sm text-slate-700">Belum ada metode pembayaran yang tersedia untuk tagihan baru. Anda tetap dapat memeriksa tagihan sebelumnya di riwayat deposit.</p>
-                @endif
-            </section>
-            <aside class="member-card space-y-4 text-sm leading-6">
-                <h2 class="text-lg font-bold">Informasi</h2>
-                @if ($depositsEnabled && ! $quotaFull)
-                    <div>
-                        <p class="font-semibold">Langkah-langkah deposit</p>
-                        <ul class="mt-1 list-disc space-y-1 pl-5 text-slate-700">
-                            <li>Pilih jenis pembayaran <strong>{{ implode(' atau ', array_keys($methodGroups)) }}</strong>.</li>
-                            <li>Pilih metode pembayaran yang Anda inginkan.</li>
-                            <li>Masukkan jumlah deposit.</li>
-                            <li>Klik Topup, lalu selesaikan pembayaran di halaman yang muncul.</li>
-                        </ul>
+                        <p class="fund-caption mt-2" id="fund-limits" :class="{ 'text-rose-800': amount && !valid }">
+                            Minimal <span x-text="'Rp' + lowest.toLocaleString('id-ID')">Rp{{ number_format($minimum, 0, ',', '.') }}</span>. Batas pembayaran setara Rp10.000.000.
+                        </p>
+                        @isset($methods['BINANCE'])
+                            <p class="fund-caption mt-2" x-show="method === 'BINANCE'">Masukkan nominal rupiah. Kami akan menampilkan jumlah USDT dan kurs yang berlaku. Admin memeriksa bukti sebelum menambahkan saldo.</p>
+                        @endisset
                     </div>
-                @endif
-                <div class="border-t pt-4">
-                    <p class="font-semibold">Penting:</p>
-                    <ul class="mt-1 list-disc space-y-1 pl-5 text-slate-700">
-                        <li>Bayar sesuai nominal dan sebelum batas waktu.</li>
-                        <li>Pembayaran yang terlambat atau tidak sesuai ditinjau admin.</li>
-                        <li>Hanya bayar melalui tautan resmi dari panel ini.</li>
-                    </ul>
-                </div>
-            </aside>
-        </div>
+                    <div class="fund-at-glance" x-cloak x-show="summary">
+                        <div>Total bayar <strong x-text="money('total')"></strong></div>
+                        <div>Saldo masuk <strong x-text="money('credit')"></strong></div>
+                    </div>
+                    <div class="fund-information">
+                        <p class="fund-caption">
+                            @if (\App\Services\TradingMode::current() === 'mock')
+                                <strong>Simulasi deposit.</strong>
+                            @else
+                                <strong x-show="method !== 'BINANCE'">{{ app(\App\Services\ServiceReadiness::class)->message('Deposit') }}</strong>
+                                @isset($methods['BINANCE'])
+                                    <strong x-cloak x-show="method === 'BINANCE'">Verifikasi manual.</strong>
+                                @endisset
+                            @endif
+                            @if ($invoiceQuota > 0)
+                                Tagihan aktif: {{ $activeInvoices }} dari {{ $invoiceQuota }}.
+                            @endif
+                        </p>
+                        <details>
+                            <summary>Panduan pembayaran <x-sks-icon name="down" size="16" /></summary>
+                            @if (isset($methods['QRIS']))
+                                <p x-show="method.startsWith('QRIS')">Buka aplikasi pembayaran, pindai QRIS pada tagihan, lalu cocokkan nama penerima dan jumlahnya.</p>
+                            @endif
+                            @if (isset($methodGroups['Virtual Account']))
+                                <p x-show="method.endsWith('VA')">Pilih Virtual Account di aplikasi bank Anda. Gunakan nomor dan jumlah pada tagihan.</p>
+                            @endif
+                            @isset($methods['BINANCE'])
+                                <p x-show="method === 'BINANCE'">Gunakan Binance Pay. Cocokkan nama dan Pay ID, kirim jumlah USDT sesuai tagihan lalu salin Order ID atau TxID dari riwayat pembayaran. Jangan mengirim lewat jaringan blockchain.</p>
+                            @endisset
+                            <p>Bayar hanya lewat tagihan resmi sebelum batas waktu. Jika status belum berubah, periksa riwayat atau hubungi admin. Jangan membayar dua kali.</p>
+                        </details>
+                    </div>
+                </section>
+                <section class="member-card fund-review" id="rincian-deposit">
+                    <div class="fund-title">
+                        <h2>Rincian deposit</h2>
+                        <span class="fund-method" x-text="(@js($methods))[method] || ''"></span>
+                    </div>
+                    <x-deposit-summary />
+                    <div class="fund-caption" role="status">
+                        <p x-show="!loading && !summary && !error">Isi nominal untuk memeriksa biaya. Tagihan belum dibuat.</p>
+                        <p x-cloak x-show="loading">Memeriksa biaya…</p>
+                        <p x-cloak x-show="summary" x-text="summary ? 'Rincian berlaku sampai ' + summary.until + '.' : ''"></p>
+                        <p x-cloak x-show="summary?.unique > 0">Bayar tepat sampai tiga digit terakhir. Kode unik tidak masuk ke saldo.</p>
+                        <p x-cloak x-show="error" x-text="error" class="font-semibold text-rose-800"></p>
+                    </div>
+                    <input type="hidden" name="quote" :value="summary?.quote || ''">
+                    <x-deposit-terms confirm live />
+                    <button type="submit" class="sks-primary mt-auto w-full" :disabled="sent || loading || !valid || !!error || (!!summary && !accepted)" x-show="!error">
+                        <img src="{{ asset('images/sakustok/services/tombol/ikon-saldo.svg') }}" width="19" height="19" alt="">
+                        <span x-text="sent ? 'Memproses…' : (summary ? paymentAction : 'Periksa rincian')">Periksa rincian</span>
+                    </button>
+                    <button type="button" class="sks-secondary mt-auto w-full" x-cloak x-show="error" @click="refresh(0)">Periksa lagi</button>
+                </section>
+            </form>
+        @else
+            <div class="fund-layout">
+                <section id="deposit" class="member-card fund-entry">
+                    <div class="fund-title"><h2>Top-up saldo</h2><span class="fund-balance">Rp{{ number_format($balance, 0, ',', '.') }}</span></div>
+                    @if ($quotaFull)
+                        <p class="fund-caption">Tagihan aktif: {{ $activeInvoices }} dari {{ $invoiceQuota }}. Tagihan aktif, termasuk yang sedang ditinjau, memakai kuota sampai dibayar, kedaluwarsa atau ditutup. Jika bukti manual sudah terkirim, kuota tetap terpakai sampai admin menyelesaikan pemeriksaan.</p>
+                        <p class="reseller-note">Kuota tagihan penuh. Periksa <a href="{{ route('deposits.history') }}" class="reseller-link">riwayat deposit</a>. Jika pembayaran sedang ditinjau, hubungi admin dan jangan membayar ulang.</p>
+                    @else
+                        <x-service-status service="Deposit" />
+                        @if (! $methodGroups)
+                            <p class="fund-caption">Belum ada metode pembayaran yang tersedia untuk tagihan baru. Anda tetap dapat memeriksa tagihan sebelumnya di riwayat deposit.</p>
+                        @endif
+                    @endif
+                </section>
+                <section class="member-card fund-review">
+                    <div class="fund-title"><h2>Ketentuan deposit</h2></div>
+                    <p class="text-sm leading-6 text-slate-700">Periksa total bayar dan saldo masuk sebelum menyetujui tagihan. Jika sudah membayar, tunggu verifikasi sebelum mencoba lagi.</p>
+                    <x-deposit-terms />
+                </section>
+            </div>
+        @endif
         <section class="member-card">
             <div class="flex items-center justify-between gap-3">
                 <h2 class="text-lg font-bold">Deposit terakhir</h2>

@@ -34,6 +34,7 @@ class ProfileUpdateRequest extends FormRequest
     {
         return [
             'name' => ['required', 'string', 'max:255'],
+            'store_name' => ['sometimes', 'nullable', 'string', 'max:60', 'not_regex:/[<>\p{Cc}\p{Cf}]/u'],
             'whatsapp' => ['required', 'regex:/^628[0-9]{7,12}$/', Rule::unique(User::class, 'whatsapp')->ignore($this->user()->id)],
             'email' => [
                 'required',
@@ -45,5 +46,10 @@ class ProfileUpdateRequest extends FormRequest
                 new NotDisposableEmail,
             ],
         ];
+    }
+
+    public function messages(): array
+    {
+        return ['store_name.*' => 'Gunakan nama toko hingga 60 karakter tanpa tanda kurung sudut atau karakter kontrol.'];
     }
 }

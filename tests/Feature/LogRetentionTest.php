@@ -45,6 +45,9 @@ class LogRetentionTest extends TestCase
             ]],
             'security_events' => [180, 'created_at', ['event' => 'login']],
             'catalog_syncs' => [180, 'created_at', $sync],
+            'catalog_changes' => [30, 'created_at', [
+                'product_id' => $transaction['product_id'], 'previous_status' => 'inactive', 'status' => 'active',
+            ]],
             'webhook_deliveries' => [90, 'delivered_at', $webhook],
             'failed_jobs' => [30, 'failed_at', ['connection' => 'database', 'queue' => 'sync', 'payload' => '{}', 'exception' => 'error']],
         ];

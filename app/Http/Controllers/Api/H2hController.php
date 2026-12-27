@@ -2,11 +2,15 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Actions\ApiHistory;
+use App\Http\Requests\Api\DeliveryRequest;
+use App\Http\Requests\Api\SearchHistoryRequest;
 use App\Http\Requests\CheckIdRequest;
 use App\Http\Requests\OrderRequest;
 use App\Models\Transaction;
 use App\Services\ApiOrderAccess;
 use App\Services\CatalogService;
+use App\Services\DigitalDelivery;
 use App\Services\TransactionService;
 use App\Services\WalletService;
 use Illuminate\Http\JsonResponse;
@@ -24,7 +28,7 @@ class H2hController
     public function products(Request $request, CatalogService $catalog): JsonResponse
     {
         $mode = $request->attributes->get('mode');
-        $products = $catalog->products($mode);
+        $products = $catalog->products($mode, ['special' => $request->user()->isSpecial()]);
         $response = response()->json([
             ...$this->ok($products),
             'meta' => ['mode' => $mode, 'currency' => 'IDR', 'count' => count($products), 'full' => true],
@@ -33,6 +37,33 @@ class H2hController
         $response->isNotModified($request);
 
         return $response;
+    }
+
+    public function product(Request $request, string $sku, CatalogService $catalog): array
+    {
+        return $this->ok($catalog->detail($sku, $request->attributes->get('mode'), $request->user()->isSpecial()));
+    }
+
+    public function categories(Request $request, CatalogService $catalog): array
+    {
+        return $this->ok($catalog->categories($request->attributes->get('mode'), $request->user()->isSpecial()));
+    }
+
+    public function searchOrders(SearchHistoryRequest $request, ApiHistory $history): array
+    {
+        return ['success' => true, 'code' => '00', ...$history->orders($request->user(), $request->attributes->get('mode'), $request->validated())];
+    }
+
+    public function searchMutations(SearchHistoryRequest $request, ApiHistory $history): array
+    {
+        return ['success' => true, 'code' => '00', ...$history->mutations($request->user(), $request->attributes->get('mode'), $request->validated())];
+    }
+
+    public function delivery(DeliveryRequest $request, TransactionService $transactions, DigitalDelivery $delivery): array
+    {
+        $order = $transactions->find($request->user(), $request->validated('ref_id'), $request->attributes->get('mode'));
+
+        return $this->ok(['trx_id' => $order->trx_id, 'ref_id' => $order->ref_id, 'accounts' => $delivery->open($request->user(), $order, 'api')]);
     }
 
     public function checkId(CheckIdRequest $request, CatalogService $catalog): array

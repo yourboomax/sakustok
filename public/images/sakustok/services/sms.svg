@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 256 256">
+  <title>Paket SMS dan telepon</title>
+  <defs>
+    <linearGradient id="reply" x1="22%" y1="0%" x2="62%" y2="100%">
+      <stop stop-color="#9b7cec"/><stop offset="1" stop-color="#5642c4"/>
+    </linearGradient>
+    <linearGradient id="message" x1="32%" y1="0%" x2="65%" y2="100%">
+      <stop stop-color="#64e3d1"/><stop offset="1" stop-color="#02a4a1"/>
+    </linearGradient>
+  </defs>
+  <g transform="rotate(-7 128 128)" stroke-linejoin="round">
+    <path d="M91 106h113q30 0 30 30v52q0 22-22 28v27l-41-25H94q-26 0-26-28v-55Z" stroke="#36237d" stroke-width="12" fill="#36237d"/>
+    <path d="M91 96h113q30 0 30 30v52q0 22-22 28v25l-41-23H94q-26 0-26-28v-55Z" stroke="#483191" stroke-width="10" fill="url(#reply)"/>
+    <path d="M57 39h100q36 0 36 36v62q0 30-36 30H94l-44 27v-28q-28-4-28-35V73Q22 39 57 39Z" stroke="#104662" stroke-width="13" fill="#104662"/>
+    <path d="M57 28h100q36 0 36 36v62q0 30-36 30H94l-44 27v-28q-28-4-28-35V62Q22 28 57 28Z" stroke="#096e78" stroke-width="10" fill="url(#message)"/>
+    <path d="M42 67q0-20 20-20h67" fill="none" stroke="#c1fff5" stroke-width="8" stroke-linecap="round"/>
+    <g fill="#fff"><circle cx="65" cy="97" r="12"/><circle cx="107" cy="97" r="12"/><circle cx="149" cy="97" r="12"/></g>
+  </g>
+</svg>

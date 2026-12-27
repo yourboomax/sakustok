@@ -41,7 +41,7 @@ class ApiDocumentationTest extends TestCase
         $this->assertSame($this->spec, Yaml::parse(file_get_contents($download->baseResponse->getFile()->getPathname())));
         $this->assertSame('3.0.3', $this->spec['openapi']);
         $this->assertSame('/api/v1', $this->spec['servers'][0]['url']);
-        $this->assertCount(5, $this->spec['paths']);
+        $this->assertCount(10, $this->spec['paths']);
         $routes = [];
         foreach (Route::getRoutes() as $route) {
             if (str_starts_with($route->uri(), 'api/v1/')) {
@@ -77,11 +77,11 @@ class ApiDocumentationTest extends TestCase
                 $examples[$type][$key] = json_decode(html_entity_decode($json), true, flags: JSON_THROW_ON_ERROR);
             }
         }
-        $this->assertCount(5, $examples['response']);
-        $this->assertCount(2, $examples['request']);
+        $this->assertCount(10, $examples['response']);
+        $this->assertCount(5, $examples['request']);
         foreach ($examples['response'] as $endpoint => $expected) {
             [$method, $path] = explode(' ', $endpoint);
-            $operation = $this->spec['paths'][str_replace('ORDER-001', '{ref_id}', $path)][strtolower($method)];
+            $operation = $this->spec['paths'][str_replace(['/ORDER-001', '/TEST-SUCCESS'], ['/{ref_id}', '/{sku}'], $path)][strtolower($method)];
             $request = $examples['request'][$endpoint] ?? null;
             if ($method === 'POST') {
                 $this->assertSchema($operation['requestBody']['content']['application/json']['schema'], $request);
@@ -103,9 +103,13 @@ class ApiDocumentationTest extends TestCase
                 $actual['meta']['count'] = 1;
             }
             if (str_starts_with($path, '/transactions')) {
+                $prefix = array_is_list($expected['data']) ? 'data.0.' : 'data.';
                 foreach (['trx_id', 'created_at', 'sn'] as $dynamic) {
-                    $this->assertSame(gettype($expected['data'][$dynamic]), gettype($actual['data'][$dynamic]));
-                    $actual['data'][$dynamic] = $expected['data'][$dynamic];
+                    if (! data_get($expected, rtrim($prefix, '.')) || ! array_key_exists($dynamic, data_get($expected, rtrim($prefix, '.')))) {
+                        continue;
+                    }
+                    $this->assertSame(gettype(data_get($expected, $prefix.$dynamic)), gettype(data_get($actual, $prefix.$dynamic)));
+                    data_set($actual, $prefix.$dynamic, data_get($expected, $prefix.$dynamic));
                 }
             }
             $this->assertSame($expected, $actual);

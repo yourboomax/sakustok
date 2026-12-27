@@ -8,6 +8,7 @@
                 'api_logs' => 'Permintaan API',
                 'security_events' => 'Peristiwa keamanan',
                 'catalog_syncs' => 'Sinkronisasi katalog',
+                'catalog_changes' => 'Update layanan member',
                 'webhook_deliveries' => 'Webhook sejak terkirim',
                 'failed_jobs' => 'Pekerjaan antrean sejak gagal',
             ] as $table => $label)

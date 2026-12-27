@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Models\Product;
+use App\Services\Suppliers\SupplierRegistry;
 
 final class ProductInputProfile
 {
@@ -17,16 +18,32 @@ final class ProductInputProfile
         'alphanumeric' => [
             'label' => 'Alfanumerik (huruf, angka, _, ., -)',
             'regex' => '/\A[A-Za-z0-9][A-Za-z0-9._-]{2,31}\z/',
-            'pattern' => '[A-Za-z0-9][A-Za-z0-9._-]{2,31}',
+            'pattern' => '[A-Za-z0-9][A-Za-z0-9._\\-]{2,31}',
             'inputmode' => 'text',
             'placeholder' => 'Contoh: player_123',
         ],
         'riot_id' => [
             'label' => 'Riot ID (Nama#TAG)',
             'regex' => '/\A[A-Za-z0-9][A-Za-z0-9._-]{1,15}#[A-Za-z0-9]{2,8}\z/',
-            'pattern' => '[A-Za-z0-9][A-Za-z0-9._-]{1,15}#[A-Za-z0-9]{2,8}',
+            'pattern' => '[A-Za-z0-9][A-Za-z0-9._\\-]{1,15}#[A-Za-z0-9]{2,8}',
             'inputmode' => 'text',
             'placeholder' => 'Contoh: NamaPlayer#TAG1',
+        ],
+        'username' => [
+            'label' => 'Username akun (boleh diawali @)',
+            'field' => 'Username akun',
+            'regex' => '/\A@?[A-Za-z0-9._-]{2,64}\z/',
+            'pattern' => '@?[A-Za-z0-9._\\-]{2,64}',
+            'inputmode' => 'text',
+            'placeholder' => 'Contoh: @pemain_roblox',
+        ],
+        'buyer' => [
+            'label' => 'Email atau nama pembeli',
+            'field' => 'Email atau nama pembeli',
+            'regex' => '/\A[\p{L}\p{N}][\p{L}\p{N}@._+\' -]{1,99}\z/u',
+            'pattern' => '[\\p{L}\\p{N}][\\p{L}\\p{N}@._+\' \\-]{1,99}',
+            'inputmode' => 'email',
+            'placeholder' => 'Contoh: nama@email.com',
         ],
     ];
 
@@ -41,9 +58,16 @@ final class ProductInputProfile
         'server' => [
             'label' => 'Server ID (huruf, angka, _, -)',
             'regex' => '/\A[A-Za-z0-9][A-Za-z0-9_-]{0,19}\z/',
-            'pattern' => '[A-Za-z0-9][A-Za-z0-9_-]{0,19}',
+            'pattern' => '[A-Za-z0-9][A-Za-z0-9_\\-]{0,19}',
             'inputmode' => 'text',
             'placeholder' => 'Contoh: os_asia atau 1001',
+        ],
+        'full_name' => [
+            'label' => 'Nama lengkap atau display name',
+            'regex' => '/\A[A-Za-z0-9][A-Za-z0-9 ._-]{0,49}\z/',
+            'pattern' => '[A-Za-z0-9][A-Za-z0-9 ._\\-]{0,49}',
+            'inputmode' => 'text',
+            'placeholder' => 'Contoh: Budi Santoso',
         ],
     ];
 
@@ -73,6 +97,11 @@ final class ProductInputProfile
             }
         }
 
+        // Harga jual produk digital ditentukan admin, jadi tidak pernah langsung aktif.
+        if ($categoryType === 'digital') {
+            return ['curated' => false, ...self::forSupplier(SupplierRegistry::OMNISAKU, $brand)];
+        }
+
         $autoCategories = config('h2h.catalog_input_rules.auto_active_categories', ['pulsa', 'data', 'ppob']);
         if ($categoryType !== null && in_array($categoryType, $autoCategories, true)) {
             return [
@@ -91,6 +120,22 @@ final class ProductInputProfile
             'zone_profile' => null,
             'zone_label' => null,
         ];
+    }
+
+    /**
+     * Format yang sudah pasti dari pemasok pelengkap. Null berarti admin memilihnya di halaman produk.
+     *
+     * @return array{needs_zone: bool, input_profile: string, zone_profile: ?string, zone_label: ?string}|null
+     */
+    public static function forSupplier(string $source, string $brand): ?array
+    {
+        return match (true) {
+            $source === SupplierRegistry::OMNISAKU => ['needs_zone' => false, 'input_profile' => 'buyer', 'zone_profile' => null, 'zone_label' => null],
+            // VIP meminta username dan nama tampilan sebagai dua isian terpisah.
+            $source === SupplierRegistry::VIP && preg_match('/via\s*user\s*name/i', $brand) === 1 => ['needs_zone' => true,
+                'input_profile' => 'username', 'zone_profile' => 'full_name', 'zone_label' => 'Nama lengkap'],
+            default => null,
+        };
     }
 
     /**

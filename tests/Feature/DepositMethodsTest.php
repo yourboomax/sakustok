@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Deposit;
 use App\Models\User;
 use App\Services\Deposits\DepositMethods;
 use App\Services\Deposits\DepositService;
@@ -117,7 +118,7 @@ class DepositMethodsTest extends TestCase
         }
         $this->assertDatabaseCount('deposits', 0);
         $this->assertDatabaseCount('balance_mutations', 0);
-        $this->post('/deposit', ['method' => 'BNIVA', 'amount' => 50000])->assertRedirect('/deposit/riwayat');
+        $this->confirmDeposit(['method' => 'BNIVA', 'amount' => 50000])->assertRedirect(route('deposits.show', Deposit::sole()));
         $this->assertDatabaseHas('deposits', ['method' => 'BNIVA', 'status' => 'paid']);
         $this->assertDatabaseCount('balance_mutations', 1);
         Http::assertNothingSent();
@@ -127,13 +128,15 @@ class DepositMethodsTest extends TestCase
     {
         $this->activateDeposits();
         $service = app(DepositService::class);
+        $approved = $this->reviewedDeposit($this->member);
         app(DepositMethods::class)->update($this->admin, ['QRIS' => 'off'] + self::ALL);
         foreach (['QRIS', 'ASING'] as $method) {
             try {
-                $service->create($this->member, ['method' => $method, 'amount' => 50000]);
+                $service->create($this->member, ['method' => $method] + $approved);
                 $this->fail('Metode yang tidak tersedia harus ditolak.');
             } catch (H2hException $error) {
                 $this->assertSame('23', $error->reason);
+                $this->assertSame('Pilih metode pembayaran yang tersedia.', $error->getMessage());
             }
         }
         $this->assertDatabaseCount('deposits', 0);
@@ -171,7 +174,7 @@ class DepositMethodsTest extends TestCase
         $this->assertFalse(TradingMode::depositsEnabled());
         $this->actingAs($this->member)->get('/deposit')->assertOk()->assertSee('Belum ada metode pembayaran')
             ->assertDontSee('name="method"', false)->assertSee('LAMA')->assertSee(route('deposits.continue', $invoice), false);
-        $this->get(route('deposits.continue', $invoice))->assertRedirect($invoice->checkout_url);
+        $this->get(route('deposits.continue', $invoice))->assertRedirect(route('deposits.show', $invoice));
         $this->post('/deposit', ['method' => 'QRIS', 'amount' => 50000])->assertSessionHasErrors('method');
         $this->assertDatabaseCount('deposits', 1);
         $this->assertDatabaseCount('balance_mutations', 0);

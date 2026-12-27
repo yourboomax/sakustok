@@ -1,3 +1,10 @@
+@import './panel.css';
+@import './deposit.css';
+@import './reseller.css';
+@import './member-board.css';
+@import './catalog.css';
+@import './front.css';
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -155,7 +162,7 @@ a.portal-action:active > span,
     display: none;
 }
 
-:is(.portal-account, .portal-panel) form :is(input[type="text"], input:not([type]), input[type="number"], input[type="email"], input[type="password"], input[type="url"], textarea, select) {
+:is(.portal-account, .portal-panel) form :is(input[type="text"], input:not([type]), input[type="number"], input[type="email"], input[type="password"], input[type="url"], input[type="tel"], input[type="search"], textarea, select) {
     min-height: 46px;
     background-color: #f7f9fd;
     border: 1px solid #8997af;
@@ -195,17 +202,6 @@ button.portal-action {
     background: linear-gradient(#4b42bd, #35368e);
     border-color: #34348b;
     box-shadow: inset 0 -2px 0 #252571;
-}
-
-.portal-panel #pesan label:has(input[type="radio"]:checked) {
-    background: #e4f7f3;
-    border-color: #08766f;
-}
-
-.portal-panel #pesan label:has(input[type="radio"]:disabled) {
-    background-color: #f1f5f9;
-    color: #54617a;
-    cursor: not-allowed;
 }
 
 .portal-panel #pesan input[type="radio"] {

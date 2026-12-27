@@ -7,6 +7,16 @@ Impor massal lewat panel, `h2h:import-all` dan penyiapan katalog menggunakan atu
 3. Periksa modal positif, seller tersedia tanpa blokir, harga publik dan margin minimum dalam rupiah. Sinkronisasi tetap memperbarui modal. Harga terkunci tetap sama sehingga SKU dapat kehilangan kelayakan jual. Periksa kembali sesudah sinkronisasi. Untuk SKU otomatis, harga mengikuti modal seller prioritas ditambah margin minimum.
 4. Pilih kategori di detail produk dan simpan secara terpisah dari keputusan aktivasi. Produk yang sudah dipetakan dilewati saat impor ulang. Mengubah tipe kategori bersama bisa berdampak pada banyak SKU, sehingga hindari cara itu untuk memperbaiki satu entri.
 
+## Menggabungkan pemasok dalam satu SKU
+
+Hanya Digiflazz dan VIP Payment yang boleh berbagi SKU. Satu SKU digital berisi tepat satu paket Omnisaku.
+
+1. Buka penawaran VIP Payment di Katalog pemasok, pilih **Tambahkan seller ke SKU yang ada**, lalu isi SKU internal.
+2. Bandingkan merek, nominal, wilayah dan format tujuan. Robux lewat username, lewat login dan voucher adalah tiga produk berbeda walaupun namanya sama.
+3. Centang pernyataan kesetaraan. Sistem tetap menolak bila kategori atau format tujuannya berbeda, dan mencatat paket yang Anda setujui di audit `catalog.imported`.
+
+Modal, nama dan status seller VIP Payment atau Omnisaku hanya berasal dari katalognya. Admin mengatur prioritas dan blokir. Bila kode berganti paket di pemasok, seller diblokir otomatis dan tercatat sebagai `seller.package_changed`. Jika paketnya memang berbeda, biarkan terblokir dan petakan ke SKU lain.
+
 ## Pemeriksaan produk lama
 
 Buka **Katalog pemasok → Periksa kategori PPOB lama**. Pratinjau memakai data lokal tanpa sinkronisasi atau inisialisasi mode. Telusuri halaman atau cari SKU lengkap. Daftar hanya mencakup PPOB belum diarsipkan pada lingkungan dan sumber saat ini yang memiliki harga publik dan pasangan kode penawaran. Periksa terpisah SKU tanpa pasangan, tanpa harga atau yang diarsipkan. Tanda kategori asing atau berbeda adalah petunjuk, bukan bukti asal pemetaan.

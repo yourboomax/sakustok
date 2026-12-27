@@ -20,7 +20,7 @@ final class DepositMethods
         $methods = config('h2h.tripay.methods');
 
         return is_array($methods) ? array_filter($methods, fn ($label, $code) => is_string($code)
-            && filled($code) && preg_match('/[\s\x00-\x20\x7f]/u', $code) === 0
+            && $code !== BinancePay::METHOD && filled($code) && preg_match('/[\s\x00-\x20\x7f]/u', $code) === 0
             && is_string($label) && filled($label), ARRAY_FILTER_USE_BOTH) : [];
     }
 
@@ -33,6 +33,16 @@ final class DepositMethods
             ->when($lock, fn ($query) => $query->sharedLock())->pluck('value', 'key');
 
         return array_filter($methods, fn ($code) => $states->get(self::PREFIX.$code, 'on') === 'on', ARRAY_FILTER_USE_KEY);
+    }
+
+    public static function forMember(User $member): array
+    {
+        return self::active() + (BinancePay::allowed($member) ? [BinancePay::METHOD => BinancePay::NAME] : []);
+    }
+
+    public static function label(string $method): string
+    {
+        return $method === BinancePay::METHOD ? BinancePay::NAME : (self::configured()[$method] ?? $method);
     }
 
     public function update(User $actor, array $methods): void

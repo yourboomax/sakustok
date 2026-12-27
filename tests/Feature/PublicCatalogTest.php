@@ -50,6 +50,25 @@ class PublicCatalogTest extends TestCase
         $this->assertStringNotContainsString('"offers"', $html);
     }
 
+    public function test_directory_resolves_distinct_brands_with_punctuation_and_long_names_without_leaking_cost(): void
+    {
+        $name = 'Mobile-Legends';
+        $long = 'Game & Voucher Internasional Khusus Akun Regional';
+        Product::where('sku', 'ML172')->update(['brand' => $name]);
+        Product::where('sku', 'FF70')->update(['brand' => $long]);
+        $directory = collect($this->get('/')->assertOk()->viewData('directory'))->keyBy('name');
+        $this->assertNotSame($directory['Mobile Legends']['url'], $directory[$name]['url']);
+        foreach ([$name, $long, 'Mobile Legends'] as $brand) {
+            $item = $directory[$brand];
+            $this->assertSame(['type', 'slug', 'category', 'name', 'total', 'url'], array_keys($item));
+            $this->assertSame('game', $item['slug']);
+            $this->assertNotEmpty($item['category']);
+            $this->assertLessThanOrEqual(40, strlen(Seo::slug($brand)));
+            $this->get($item['url'])->assertOk()->assertViewHas('heading', $brand)
+                ->assertDontSee(['DEMO-ML86', 'DEMO-FF70', 'DEMO-ML172']);
+        }
+    }
+
     public function test_brand_page_shows_summary_without_prices(): void
     {
         config(['app.url' => 'https://sakustok.id']);

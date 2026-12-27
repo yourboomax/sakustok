@@ -39,6 +39,9 @@ class ProfileController extends Controller
             abort_if($user->isFrozen(), 403);
             $user->fill($request->safe()->only(['name', 'email']));
             $user->whatsapp = $request->validated('whatsapp');
+            if ($user->role === 'member' && $request->has('store_name')) {
+                $user->store_name = $request->validated('store_name');
+            }
 
             if ($user->isDirty('email')) {
                 $user->email_verified_at = null;
@@ -80,6 +83,9 @@ class ProfileController extends Controller
                 || Deposit::where('user_id', $locked->id)->exists()
                 || BalanceMutation::where('user_id', $locked->id)->exists()
                 || ApiCredential::where('user_id', $locked->id)->exists()
+                || DB::table('member_tickets')->where('user_id', $locked->id)->exists()
+                || DB::table('reseller_links')->where('member_id', $locked->id)->orWhere('sponsor_id', $locked->id)->exists()
+                || DB::table('member_transfers')->where('sender_id', $locked->id)->orWhere('recipient_id', $locked->id)->exists()
                 || DB::table('testimonials')->where('user_id', $locked->id)->exists()
                 || DB::table('audit_logs')->where('actor_id', $locked->id)->exists()
                 || DB::table('catalog_syncs')->where('actor_id', $locked->id)->exists()

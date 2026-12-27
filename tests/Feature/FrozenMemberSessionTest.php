@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Jobs\DispatchMemberWebhook;
 use App\Jobs\ProcessTransaction;
+use App\Models\Deposit;
 use App\Models\User;
 use App\Services\AdminMemberService;
 use App\Services\AdminOperations;
@@ -130,7 +131,7 @@ class FrozenMemberSessionTest extends TestCase
         app(AdminOperations::class)->member($admin, $user, ['action' => 'unfreeze', 'reason' => 'Tinjauan selesai']);
         Auth::forgetGuards();
         $this->get('/dashboard')->assertOk()->assertDontSee('mode baca-saja')->assertSee(route('orders.create'));
-        $this->post('/deposit', $deposit)->assertRedirect(route('deposits.history'));
+        $this->confirmDeposit($deposit)->assertRedirect(route('deposits.show', Deposit::sole()));
         $this->assertDatabaseHas('deposits', ['user_id' => $user->id, 'amount' => 50000, 'status' => 'paid']);
         $this->post('/order', $purchase)->assertRedirect(route('orders.history'));
         $this->post('/order', $purchase)->assertRedirect(route('orders.history'));

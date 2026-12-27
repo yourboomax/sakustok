@@ -91,8 +91,15 @@
                 <x-admin.status :value="$status" /><p class="mt-2 text-3xl font-bold">{{ $counts[$status] ?? 0 }}</p>
             </a>
         @endforeach
-        @foreach ([['Tertahan lebih dari 15 menit (31 hari terakhir)', $stale, route('admin.transactions.index', ['stale' => 1, 'mode' => 'production', 'from' => $operationsFrom])], ['Deposit perlu tinjauan', $deposits, route('admin.deposits.index', ['review' => 1])], ['Total member', $members, route('admin.members.index')]] as [$title, $count, $href])
-            <a href="{{ $href }}" class="portal-service rounded-2xl border bg-white p-5"><span class="text-sm font-semibold text-slate-600">{{ $title }}</span><p class="mt-2 text-3xl font-bold">{{ $count }}</p></a>
+        @foreach ([
+            ['Tertahan lebih dari 15 menit (31 hari terakhir)', $stale, route('admin.transactions.index', ['stale' => 1, 'mode' => 'production', 'from' => $operationsFrom])],
+            ['Deposit perlu tinjauan', $deposits, route('admin.deposits.index', ['review' => 1])],
+            ['Total member', $members, route('admin.members.index')],
+            ['Tiket menunggu admin', $waitingTickets, route('admin.tickets.index', ['status' => 'open'])],
+            ['Member dengan izin Premium', $premium, route('admin.members.index', ['premium' => 1])],
+            ['Voucher lewat waktu', $overdueVouchers, route('admin.transfers.index', ['status' => 'overdue'])],
+        ] as [$title, $count, $href])
+            <a href="{{ $href }}" class="portal-service flex flex-col justify-between rounded-2xl border bg-white p-5 last:col-span-2 xl:last:col-span-1"><span class="text-sm font-semibold text-slate-600">{{ $title }}</span><p class="mt-2 text-3xl font-bold">{{ $count }}</p></a>
         @endforeach
     </div>
     <x-admin.card title="Antrean tinjauan · 31 hari terakhir">

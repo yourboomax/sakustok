@@ -11,6 +11,7 @@
                 'bg-amber-100 text-amber-950' => ! $user->hasVerifiedEmail(),
             ])>{{ $user->hasVerifiedEmail() ? 'Email terverifikasi' : 'Email belum terverifikasi' }}</span>
         </header>
+        <x-profile-tabs />
 
         <div class="grid gap-5 md:grid-cols-2">
             @can('active-account')

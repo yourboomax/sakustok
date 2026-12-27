@@ -2,6 +2,8 @@
 
 Pengelola mencatat waktu WIB, SHA penuh dari alur rilis yang disetujui, hasil setiap pemeriksaan, dan penanggung jawab keputusan. Simpan bukti secara privat tanpa email, nomor tujuan, identitas pelanggan, isi job, token, atau data mentah penyedia. Pisahkan tiga keputusan, yaitu integritas instalasi, keselamatan dana, dan kesiapan menerima permintaan baru.
 
+Jika SakuStok memakai akun Digiflazz Omnisaku, ikuti juga [pemeriksaan akun bersama](h2h-omnisaku.md).
+
 ## Pemeriksaan lokal baca-saja
 
 Ikuti [runbook rilis](runbook-rilis.md). Sebelum perubahan, ambil inventaris dan jurnal pada versi lama jika perintahnya tersedia. Sesudah penanda instalasi ditulis, gunakan SHA yang diharapkan dari sumber independen. Ganti nilai `SHA_PENUH` dengan 40 digit heksadesimal huruf kecil. Jalankan dari direktori aplikasi dengan PHP dan konfigurasi yang sama seperti proses aplikasi. Hindari lingkungan yang mengirim telemetri ke layanan eksternal saat proses dimulai.

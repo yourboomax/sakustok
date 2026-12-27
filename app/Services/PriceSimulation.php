@@ -16,7 +16,7 @@ class PriceSimulation
         $price = $product->price;
 
         return $product->sellers()->available()->where('supplier', '!=', 'sandbox')
-            ->when($price, fn ($query) => $query->where('cost', '<=', $price->price - max(0, $price->min_margin)))
+            ->when($price, fn ($query) => $query->where('cost', '<=', H2hPricing::ceiling($price->price, $price->min_margin, $price->markup_bps)))
             ->value('cost');
     }
 

@@ -1,17 +1,18 @@
-@php($types = ['deposit' => 'Deposit', 'purchase' => 'Pembelian', 'refund' => 'Pengembalian', 'adjustment' => 'Koreksi admin'])
+@php($types = \App\Models\BalanceMutation::LABELS)
 <x-app-layout title="Mutasi saldo">
     <x-member-page heading="Mutasi saldo" description="Setiap perubahan saldo tercatat di sini beserta saldo akhirnya.">
         <x-slot:actions>
+            @can('reseller')<a class="sks-secondary" href="{{ route('tools.balance') }}"><x-sks-icon name="bell" size="17" />Pengingat saldo</a>@endcan
             <span class="inline-flex min-h-11 items-center rounded-xl bg-white px-4 text-sm font-semibold ring-1 ring-indigo-100">Saldo <strong class="ml-2 tabular-nums">Rp{{ number_format($balance, 0, ',', '.') }}</strong></span>
         </x-slot:actions>
-        <nav aria-label="Jenis mutasi" class="flex flex-wrap gap-2">
+        <nav aria-label="Jenis mutasi" class="mutation-types">
             <a href="{{ route('mutations.index') }}" @class(['min-h-11 rounded-xl px-4 py-3 text-sm font-semibold', 'bg-indigo-700 text-white' => ! request('type'), 'bg-white text-indigo-800 ring-1 ring-indigo-100' => request('type')])>Semua</a>
             @foreach ($types as $key => $label)
                 <a href="{{ route('mutations.index', ['type' => $key]) }}" @class(['min-h-11 rounded-xl px-4 py-3 text-sm font-semibold', 'bg-indigo-700 text-white' => request('type') === $key, 'bg-white text-indigo-800 ring-1 ring-indigo-100' => request('type') !== $key])>{{ $label }}</a>
             @endforeach
         </nav>
         <section class="member-card">
-            <div class="divide-y text-sm">
+            <div class="mutation-list divide-y text-sm">
                 <div class="hidden grid-cols-[1.2fr_1.2fr_1fr_1fr] gap-3 py-2 text-xs font-bold uppercase tracking-wide text-slate-500 md:grid">
                     <span>Tanggal</span><span>Keterangan</span><span class="text-right">Nominal</span><span class="text-right">Saldo akhir</span>
                 </div>

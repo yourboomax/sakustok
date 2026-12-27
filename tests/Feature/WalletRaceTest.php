@@ -9,12 +9,16 @@ use App\Models\Transaction;
 use App\Models\User;
 use App\Services\AdminOperations;
 use App\Services\CredentialService;
+use App\Services\LedgerInspection;
+use App\Services\MemberNetwork;
+use App\Services\SecurityPin;
 use App\Services\TradingMode;
 use App\Services\TransactionService;
 use App\Services\WalletService;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Str;
 use Symfony\Component\Process\Process;
 use Tests\RaceTestCase;
 
@@ -188,6 +192,45 @@ class WalletRaceTest extends RaceTestCase
             $this->assertDatabaseCount('balance_mutations', 1);
             $this->assertSame(20000, $wallet->amount($member->id));
         }
+    }
+
+    public function test_partner_sends_and_voucher_redeem_races_preserve_one_settlement(): void
+    {
+        if (DB::getDriverName() !== 'mysql') {
+            $this->markTestSkipped('Memerlukan MySQL InnoDB.');
+        }
+        config(['h2h.member_transfers' => true]);
+        $wallet = app(WalletService::class);
+        $network = app(MemberNetwork::class);
+        $source = User::factory()->create(['role' => 'member']);
+        $target = User::factory()->create(['role' => 'member']);
+        $network->setAccess(User::factory()->create(['role' => 'admin']), $source, true, 'Pengujian transfer paralel');
+        $network->join($target, $source->refresh()->partner_code, $source->id);
+        app(SecurityPin::class)->set($source, ['current_password' => 'password', 'pin' => '150029']);
+        $deposit = $this->makeDeposit(['user_id' => $source->id, 'merchant_ref' => 'NETWORK',
+            'status' => 'paid', 'paid_at' => now(), 'amount' => 90000]);
+        $wallet->creditDeposit($source->id, $deposit->id, 90000);
+        $prepare = fn ($kind, $amount) => $wallet->reviewTransfer($source, $target->id, $kind, $amount,
+            (string) Str::uuid())['review'];
+        $send = fn ($review) => $wallet->confirmTransfer($source, $review, '150029');
+
+        $first = $prepare('transfer', 20000);
+        $this->raceWallet($source->id, ['review' => $first], 90000, 'duplicate', fn () => $send($first));
+        $second = $prepare('transfer', 40000);
+        $third = $prepare('transfer', 40000);
+        $this->raceWallet($source->id, ['review' => $third], 70000, '20', fn () => $send($second));
+
+        $held = $send($prepare('voucher', 15000));
+        $this->raceWallet($target->id, ['redeem' => $held['code']], 60000, '23',
+            fn () => $wallet->cancelVoucher($source, $held['transfer']->id));
+        $paid = $send($prepare('voucher', 15000));
+        $this->raceWallet($target->id, ['redeem' => $paid['code']], 60000, 'paid',
+            fn () => $wallet->redeemVoucher($target, $paid['code']));
+        $this->assertSame(15000, $wallet->amount($source->id));
+        $this->assertSame(75000, $wallet->amount($target->id));
+        $this->assertDatabaseCount('member_transfers', 4);
+        $this->assertDatabaseCount('balance_mutations', 9);
+        $this->assertSame(0, array_sum(app(LedgerInspection::class)->counts()));
     }
 
     private function raceWallet(int $user, string|int|array $operation, int $snapshot, string $expected, callable $first, ?callable $afterRead = null): void

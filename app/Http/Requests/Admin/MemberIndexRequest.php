@@ -19,6 +19,8 @@ class MemberIndexRequest extends FormRequest
 
         return [
             'q' => ['nullable', 'string', 'max:100'],
+            'breakdown' => ['nullable', 'boolean'],
+            'premium' => ['nullable', 'boolean'],
             'status' => ['nullable', 'string', Rule::in($statuses)],
             'mode' => ['nullable', 'in:sandbox,production'],
             'today' => ['nullable', 'boolean'],

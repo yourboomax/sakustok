@@ -23,8 +23,8 @@ jobs:
                 php: ['8.2', '8.4']
                 suite:
                     - key: wallet-tripay-webhook
-                      name: Wallet, Tripay dan Webhook
-                      files: tests/Feature/WalletRaceTest.php tests/Feature/TripayRaceTest.php tests/Feature/WebhookRaceTest.php
+                      name: Wallet, Tripay, Binance dan Webhook
+                      files: tests/Feature/WalletRaceTest.php tests/Feature/TripayRaceTest.php tests/Feature/BinanceDepositRaceTest.php tests/Feature/WebhookRaceTest.php
                       timeout: 15
                     - key: transaction-concurrency
                       name: TransactionConcurrencyTest (proses OS terpisah)
@@ -38,6 +38,10 @@ jobs:
                       name: TransactionHardeningTest
                       files: tests/Feature/TransactionHardeningTest.php
                       timeout: 20
+                    - key: partner-suppliers
+                      name: VIP Payment, produk digital, monitoring produk dan API reseller
+                      files: tests/Feature/VipSupplierTest.php tests/Feature/OmnisakuDigitalTest.php tests/Feature/ProductMonitorTest.php tests/Feature/ResellerApiTest.php
+                      timeout: 15
                     - key: supplier-0
                       name: SupplierRaceTest 1/4
                       files: tests/Feature/SupplierRaceTest.php
