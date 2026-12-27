@@ -29,6 +29,12 @@ final class OmnisakuOffer
         'google play us region' => 'Google Play US Region',
     ];
 
+    /** Salah ketik yang memang ada di daftar pemasok. */
+    private const TYPOS = [
+        'Aktivasai ' => 'Aktivasi ', 'PerdanaTelkomsel' => 'Perdana Telkomsel', 'Diamondss' => 'Diamonds',
+        'Startlight' => 'Starlight', 'Montly' => 'Monthly',
+    ];
+
     /** Null berarti baris melanggar kontrak, jadi seluruh katalog ditolak dan harga terakhir dipertahankan. */
     public static function from(array $item): ?array
     {
@@ -89,9 +95,9 @@ final class OmnisakuOffer
     /** @return array{0: ?string, 1: string} wilayah untuk pembeli dan nama paket tanpa label wilayah */
     private static function package(string $name, string $type, ?string $region): array
     {
-        $name = Str::squish($name);
+        $name = self::tidy($name);
         if ($type !== 'game') {
-            return [null, str_replace(['Aktivasai ', 'PerdanaTelkomsel'], ['Aktivasi ', 'Perdana Telkomsel'], $name)];
+            return [null, $name];
         }
         $name = $region === null ? $name : GameRegion::strip($name);
         [$written, $rest] = GameRegion::prefix($name);
@@ -99,6 +105,13 @@ final class OmnisakuOffer
         $regional = $written !== null && ($written === $region || ($region === null && preg_match('/\A\d/', $rest) === 1));
 
         return $regional ? [$written, $rest] : [$region, $name];
+    }
+
+    /** "51+5" dan "51 + 5", atau "1GB" dan "1 GB", ditulis dengan satu cara supaya nominal yang sama terlihat sama. */
+    private static function tidy(string $name): string
+    {
+        return (string) preg_replace(['/(?<=\d)\s*\+\s*(?=\d|Bonus\b)/iu', '/(?<=\d)Hr\b/u', '/(?<=\d)(?=(?:GB|MB|Hari)(?:[\s\/),]|\z))/u'],
+            [' + ', ' Hari', ' '], strtr(Str::squish($name), self::TYPOS));
     }
 
     private static function category(string $category, string $name): ?string

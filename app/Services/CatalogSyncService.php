@@ -13,6 +13,7 @@ use App\Services\Suppliers\SupplierDriver;
 use App\Services\Suppliers\SupplierRegistry;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Throwable;
 
 class CatalogSyncService
@@ -21,7 +22,7 @@ class CatalogSyncService
     private const FULL_HOURS = 6;
 
     /** Naikkan bila aturan penerjemahan penawaran berubah, supaya katalog yang sama diolah ulang. */
-    private const REVISION = 1;
+    private const REVISION = 2;
 
     public static function source(): string
     {
@@ -135,8 +136,9 @@ class CatalogSyncService
                     // Dibaca sebelum katalog ditimpa, karena nama lama hanya ada di sana.
                     // Kode Omnisaku tidak pernah dipakai ulang untuk paket lain, jadi nama yang dirapikan bukan paket berbeda.
                     $changed = $source === SupplierRegistry::VIP ? $this->changedPackages($mode, $source, $offers) : [];
+                    $renamed = $source === SupplierRegistry::OMNISAKU ? $this->renamed($mode, $source, $offers) : [];
                     $this->storeOffers($id, $mode, $source, $offers);
-                    $stats = $this->updateMappings($mode, $source, $offers, $changed);
+                    $stats = $this->updateMappings($mode, $source, $offers, $changed, $renamed);
                     DB::table('catalog_syncs')->where('id', $id)->update([...$stats, 'status' => 'success', 'version' => $version, 'updated_at' => now(),
                         'message' => $changed ? count($changed).' kode berganti paket di pemasok dan ditahan. Cocokkan isinya di halaman produk sebelum membuka blokir.' : null]);
                     if ($actor) {
@@ -284,7 +286,26 @@ class CatalogSyncService
         return $changed;
     }
 
-    private function updateMappings(string $mode, string $source, array $offers, array $changed): array
+    /**
+     * Penulisan lama paket yang nama atau mereknya dirapikan, di pemasok maupun di penerjemah katalog.
+     *
+     * @return array<string, array{name: string, brand: string}>
+     */
+    private function renamed(string $mode, string $source, array $offers): array
+    {
+        $renamed = [];
+        $known = DB::table('catalog_offers')->where('source', $source)->where('environment', $mode)->select('buyer_sku_code', 'product_name', 'brand');
+        foreach ($known->cursor() as $old) {
+            $offer = $offers[$old->buyer_sku_code] ?? null;
+            if ($offer && [$offer['product_name'], $offer['brand']] !== [$old->product_name, $old->brand]) {
+                $renamed[$old->buyer_sku_code] = ['name' => $old->product_name, 'brand' => $old->brand];
+            }
+        }
+
+        return $renamed;
+    }
+
+    private function updateMappings(string $mode, string $source, array $offers, array $changed, array $renamed): array
     {
         $stats = ['received' => count($offers), 'mapped' => 0, 'repriced' => 0, 'unavailable' => 0];
         $rules = H2hPricing::rules($mode);
@@ -296,7 +317,7 @@ class CatalogSyncService
             ->with([
                 'price' => fn ($query) => $query->lockForUpdate(),
                 'sellers' => fn ($query) => $query->orderBy('id')->lockForUpdate(),
-            ])->lockForUpdate()->chunkById(150, function ($products) use (&$stats, $source, $offers, $changed, $rules, $closed) {
+            ])->lockForUpdate()->chunkById(150, function ($products) use (&$stats, $source, $offers, $changed, $renamed, $rules, $closed) {
                 $changes = [];
                 foreach ($products as $product) {
                     $old = [$product->price?->price, $product->price?->special_price, $product->status];
@@ -316,6 +337,14 @@ class CatalogSyncService
                                 // Isian yang berubah di pemasok harus diminta dengan format baru sejak pesanan berikutnya.
                                 if (! $product->locked && $offer['terms']['input'] !== null) {
                                     $product->fill(OmnisakuOffer::attributes($offer['terms']));
+                                }
+                            }
+                        }
+                        if (! $product->locked && isset($renamed[$seller->buyer_sku_code])) {
+                            // Nama yang sudah ditulis ulang admin tidak lagi sama dengan nama lamanya, jadi dibiarkan.
+                            foreach (['name' => ['product_name', 120], 'brand' => ['brand', 100]] as $field => [$key, $limit]) {
+                                if (Str::limit($renamed[$seller->buyer_sku_code][$field], $limit, '') === $product->$field) {
+                                    $product->$field = Str::limit($offer[$key], $limit, '');
                                 }
                             }
                         }
