@@ -8,7 +8,9 @@ use App\Services\Games\RegionLookup;
 use App\Services\SecurityEvents;
 use App\Services\Suppliers\DigiflazzDriver;
 use App\Services\Suppliers\MockDriver;
+use App\Services\Suppliers\OmnisakuDriver;
 use App\Services\Suppliers\SupplierDriver;
+use App\Services\Suppliers\SupplierRegistry;
 use App\Services\TradingMode;
 use Illuminate\Auth\Events\Failed;
 use Illuminate\Auth\Events\Lockout;
@@ -61,7 +63,10 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->bind(RegionLookup::class, MimihRegionLookup::class);
-        $this->app->bind(SupplierDriver::class, fn () => TradingMode::current() === 'mock'
-            ? new MockDriver : new DigiflazzDriver);
+        $this->app->bind(SupplierDriver::class, fn () => match (true) {
+            TradingMode::current() === 'mock' => new MockDriver,
+            SupplierRegistry::primary() === SupplierRegistry::OMNISAKU => new OmnisakuDriver,
+            default => new DigiflazzDriver,
+        });
     }
 }

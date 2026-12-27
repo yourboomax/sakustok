@@ -4,7 +4,9 @@ namespace App\Services;
 
 use App\Services\Deposits\DepositMethods;
 use App\Services\Deposits\TripayDriver;
+use App\Services\Suppliers\OmnisakuDriver;
 use App\Services\Suppliers\SharedCatalog;
+use App\Services\Suppliers\SupplierRegistry;
 use App\Support\DepositActivation;
 use Illuminate\Support\Facades\DB;
 
@@ -15,12 +17,17 @@ class TradingMode
         return match (config('h2h.driver')) {
             'mock' => 'mock',
             'digiflazz' => config('h2h.testing') === false ? 'live' : 'testing',
+            SupplierRegistry::OMNISAKU => config('partners.omnisaku.mode') === 'sandbox' ? 'testing' : 'live',
             default => throw new H2hException('99', 'Mode transaksi tidak tersedia.', 503),
         };
     }
 
     public static function ordersEnabled(): bool
     {
+        if (SupplierRegistry::primary() === SupplierRegistry::OMNISAKU) {
+            return self::transportReady() && SupplierRegistry::open(SupplierRegistry::OMNISAKU);
+        }
+
         return self::transportReady() && (! SharedCatalog::enabled() || SharedCatalog::fresh());
     }
 
@@ -28,6 +35,10 @@ class TradingMode
     {
         if (self::current() === 'mock') {
             return app()->runningUnitTests();
+        }
+        if (SupplierRegistry::primary() === SupplierRegistry::OMNISAKU) {
+            // Membaca katalog tidak membuka penjualan. Saklar ini tetap mati sampai pemilik menyalakannya.
+            return self::current() === 'live' && config('partners.omnisaku.orders') === true && OmnisakuDriver::enabled();
         }
 
         return self::current() === 'live' && filled(config('h2h.username')) && filled(config('h2h.key'))

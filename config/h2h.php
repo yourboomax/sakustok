@@ -12,7 +12,8 @@ return [
     'member_transfers' => env('MEMBER_TRANSFERS_ENABLED', false),
     // false hanya berlaku selama pesanan dan deposit masih tertutup. Lihat docs/akses-admin.md.
     'admin_2fa_required' => env('ADMIN_2FA_REQUIRED', true),
-    'driver' => env('DIGIFLAZZ_DRIVER', 'mock'),
+    // Sumber produk dan pesanan: omnisaku, digiflazz atau mock. Nama lama tetap dibaca agar instalasi lama tidak berganti jalur.
+    'driver' => env('H2H_DRIVER', env('DIGIFLAZZ_DRIVER', 'mock')),
     'catalog_driver' => env('DIGIFLAZZ_CATALOG_DRIVER', 'digiflazz'),
     'testing' => env('DIGIFLAZZ_TESTING', true),
     'username' => env('DIGIFLAZZ_USERNAME'),

@@ -2,6 +2,8 @@
 
 namespace App\Services;
 
+use App\Services\Suppliers\OmnisakuOffer;
+use App\Services\Suppliers\SupplierRegistry;
 use Illuminate\Support\Str;
 
 final class OfferCategory
@@ -9,6 +11,10 @@ final class OfferCategory
     /** Label pemasok harus cocok utuh. Slug dan merek bukan bukti jenis produk. */
     public static function type(object $offer): ?string
     {
+        // Penawaran ini sudah memakai kategori SakuStok, jadi jenisnya tidak ditebak dari label.
+        if (($offer->source ?? null) === SupplierRegistry::OMNISAKU) {
+            return OmnisakuOffer::CATEGORIES[$offer->category] ?? null;
+        }
         foreach ([$offer->category, $offer->brand, $offer->product_name] as $text) {
             if (preg_match('/e[\s\p{Pd}._]*sim/iu', $text)) {
                 return null;

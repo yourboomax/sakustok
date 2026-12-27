@@ -7,9 +7,9 @@ use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Akun Mobile Legends dan Magic Chess terkunci pada satu wilayah, tetapi pemasok mencampur paket semua wilayah
- * dalam satu merek. Wilayah disimpan terpisah karena nama merek juga menjadi kunci tarif, format tujuan, dan
- * cek nama pemain.
+ * Akun Mobile Legends dan Magic Chess terkunci pada satu wilayah, tetapi sebagian pemasok mencampur paket semua
+ * wilayah dalam satu merek. Gim lain memakai wilayah hanya bila katalog pemasok menyatakannya. Wilayah disimpan
+ * terpisah karena nama merek juga menjadi kunci tarif, format tujuan, dan cek nama pemain.
  */
 final class GameRegion
 {
@@ -21,7 +21,8 @@ final class GameRegion
         'global' => 'Global', 'br' => 'Brasil', 'ru' => 'Rusia', 'tr' => 'Turki', 'vn' => 'Vietnam', 'kh' => 'Kamboja',
         'mm' => 'Myanmar', 'tw' => 'Taiwan', 'jp' => 'Jepang', 'kr' => 'Korea', 'in' => 'India', 'bd' => 'Bangladesh',
         'pk' => 'Pakistan', 'cn' => 'Tiongkok', 'us' => 'Amerika Serikat', 'eu' => 'Eropa', 'latam' => 'Amerika Latin',
-        'mena' => 'Timur Tengah', self::UNKNOWN => 'Wilayah lain',
+        'mena' => 'Timur Tengah', 'sea' => 'Asia Tenggara', 'asia' => 'Asia', 'naeu' => 'Amerika Utara dan Eropa',
+        self::UNKNOWN => 'Wilayah lain',
     ];
 
     private const BRANDS = ['mobile legends', 'magic chess', 'magic chess go go', 'magic chess: go go'];
@@ -30,7 +31,7 @@ final class GameRegion
         'indonesia' => 'id', 'malaysia' => 'my', 'singapore' => 'sg', 'singapura' => 'sg', 'philippines' => 'ph', 'filipina' => 'ph',
         'thailand' => 'th', 'global' => 'global', 'brazil' => 'br', 'brasil' => 'br', 'russia' => 'ru', 'rusia' => 'ru', 'turkey' => 'tr',
         'turki' => 'tr', 'vietnam' => 'vn', 'cambodia' => 'kh', 'myanmar' => 'mm', 'taiwan' => 'tw', 'japan' => 'jp', 'korea' => 'kr',
-        'india' => 'in', 'bangladesh' => 'bd', 'pakistan' => 'pk', 'china' => 'cn', 'europe' => 'eu', 'latam' => 'latam', 'mena' => 'mena',
+        'india' => 'in', 'bangladesh' => 'bd', 'pakistan' => 'pk', 'china' => 'cn', 'europe' => 'eu', 'latin america' => 'latam', 'latam' => 'latam', 'mena' => 'mena',
     ];
 
     /** Kode dua huruf hanya dibaca bila ditulis kapital, agar "in" atau "my" dalam kalimat tidak dianggap negara. */
@@ -59,30 +60,52 @@ final class GameRegion
         return in_array(mb_strtolower($sku), self::UNCERTAIN_SKUS, true) || preg_match('/\bcek\b/iu', $name) === 1 ? null : 'id';
     }
 
-    public static function label(?string $region): string
+    public static function label(?string $region, ?string $brand = null): string
     {
+        // Tanpa label wilayah, paket gim lain adalah paket reguler. Pada dua gim di atas artinya wilayahnya belum pasti.
+        if (($region ?? self::UNKNOWN) === self::UNKNOWN && $brand !== null && ! self::applies($brand)) {
+            return 'Reguler';
+        }
+
         return self::LABELS[$region ?? self::UNKNOWN] ?? mb_strtoupper((string) $region);
     }
 
     /**
-     * Jumlah produk per wilayah dalam urutan LABELS, Indonesia lebih dahulu.
+     * Jumlah produk per wilayah dalam urutan LABELS, Indonesia lebih dahulu. Kosong bila tidak ada pilihan wilayah.
      *
      * @return array<string, int>
      */
-    public static function totals(Builder $products): array
+    public static function totals(Builder $products, string $brand): array
     {
         $totals = $products->reorder()->select('p.region', DB::raw('COUNT(*) AS total'))->groupBy('p.region')->get()
             ->mapWithKeys(fn ($row) => [$row->region ?? self::UNKNOWN => (int) $row->total])->all();
 
-        return array_replace(array_intersect_key(self::LABELS, $totals), $totals);
+        $regions = array_replace(array_intersect_key(self::LABELS, $totals), $totals);
+        if (self::applies($brand)) {
+            return $regions;
+        }
+
+        // Paket reguler paling umum dibeli, jadi menjadi pilihan pertama.
+        return count($regions) < 2 ? [] : array_replace(array_intersect_key($regions, [self::UNKNOWN => 0]), $regions);
     }
 
     /** Buang label wilayah yang sudah tampil sebagai pilihan atau lencana tersendiri. */
     public static function strip(string $name): string
     {
-        $words = implode('|', array_keys(self::WORDS));
+        $words = implode('|', [...array_keys(self::WORDS), ...self::CODES, 'SEA', 'Asia']);
 
         return trim((string) preg_replace('/\s*[(\[]\s*(?:'.$words.')\s*[)\]]\s*/iu', ' ', $name));
+    }
+
+    /**
+     * Wilayah yang ditulis di awal nama paket, misalnya "Latin America 100 Diamond", dan sisa namanya.
+     *
+     * @return array{0: ?string, 1: string}
+     */
+    public static function prefix(string $name): array
+    {
+        return preg_match('/\A('.implode('|', array_keys(self::WORDS)).')\s+(\S.*)\z/iu', $name, $match) === 1
+            ? [self::WORDS[mb_strtolower($match[1])], $match[2]] : [null, $name];
     }
 
     /** @return list<string> */

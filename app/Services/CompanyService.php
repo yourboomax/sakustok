@@ -123,7 +123,7 @@ class CompanyService
     /** @return array<string, int> Jumlah produk per wilayah. Kosong untuk layanan yang tidak dipisah per wilayah. */
     public function brandRegions(string $category, string $brand): array
     {
-        return GameRegion::applies($brand) ? GameRegion::totals($this->sellable()->where('c.slug', $category)->where('p.brand', $brand)) : [];
+        return GameRegion::totals($this->sellable()->where('c.slug', $category)->where('p.brand', $brand), $brand);
     }
 
     /** @return array<string, array{name: string, type: string, total: int}> */
@@ -153,7 +153,7 @@ class CompanyService
             ->where('p.status', 'active')->where('c.type', '!=', 'sandbox')->whereNotNull('p.brand')
             ->whereExists(fn ($query) => $query->from('supplier_products as s')
                 ->whereColumn('s.product_id', 'p.id')->where('s.is_active', true)->where('s.is_blocked', false)
-                ->whereNotIn('s.supplier', ['sandbox', ...SupplierRegistry::closed()])->where('s.cost', '>', 0)
+                ->whereNotIn('s.supplier', ['sandbox', ...SupplierRegistry::hidden()])->where('s.cost', '>', 0)
                 ->whereRaw(H2hPricing::coveredSql('prices')));
     }
 

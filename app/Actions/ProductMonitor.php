@@ -65,9 +65,9 @@ final class ProductMonitor
                 ->orderByRaw(SupplierRegistry::RANK_SQL)->orderBy('priority')->orderBy('cost')->orderBy('id')])
             ->orderBy('sku')->paginate(self::PER_PAGE)->withQueryString();
         abort_if($products->total() === 0, 404);
-        $closed = SupplierRegistry::closed();
+        $closed = SupplierRegistry::hidden();
 
-        return ['category' => $category, 'brand' => $brand,
+        return ['category' => $category, 'brand' => $brand, 'accepting' => TradingMode::ordersEnabled(),
             'products' => $products->through(fn (Product $product) => $this->inspect($product, $closed))];
     }
 
@@ -116,9 +116,10 @@ final class ProductMonitor
 
     private function products(array $filters): Builder
     {
-        // Pemasok pertama yang lolos seluruh syarat pembelian. Null berarti SKU tidak dapat dipesan.
+        // Pemasok pertama yang lolos seluruh syarat pembelian. Null berarti SKU tidak dapat dipesan. Jalur utama yang
+        // sedang ditutup diberitahukan sekali di atas halaman, bukan sebagai ribuan SKU tanpa pemasok.
         $route = DB::table('supplier_products as s')->select('s.supplier')->whereColumn('s.product_id', 'p.id')
-            ->whereNotIn('s.supplier', ['sandbox', ...SupplierRegistry::closed()])
+            ->whereNotIn('s.supplier', ['sandbox', ...SupplierRegistry::hidden()])
             ->where('s.is_active', true)->where('s.is_blocked', false)->where('s.cost', '>', 0)
             ->whereRaw(H2hPricing::coveredSql('pp'))
             ->orderByRaw(SupplierRegistry::RANK_SQL)->orderBy('s.priority')->orderBy('s.cost')->orderBy('s.id')->limit(1);
@@ -138,7 +139,7 @@ final class ProductMonitor
     {
         $mode = TradingMode::current();
         $primary = CatalogSyncService::source();
-        $sources = [$primary, ...SupplierRegistry::TRACKED];
+        $sources = $primary === SupplierRegistry::OMNISAKU ? [$primary] : [$primary, ...SupplierRegistry::TRACKED];
         $closed = SupplierRegistry::closed();
         $offers = DB::table('catalog_offers')->where('environment', $mode)->whereIn('source', $sources)->groupBy('source')
             ->selectRaw('source, SUM(CASE WHEN available = ? THEN 1 ELSE 0 END) AS available', [true])->pluck('available', 'source');
@@ -150,7 +151,7 @@ final class ProductMonitor
             ->where('a.created_at', '>=', now()->subDay())->groupBy('s.supplier', 'a.result')
             ->selectRaw('s.supplier, a.result, COUNT(*) AS total')->get()->groupBy('supplier');
         $last = DB::table('catalog_syncs')->whereIn('id', DB::table('catalog_syncs')->where('environment', $mode)->whereIn('source', $sources)
-            ->groupBy('source')->selectRaw('MAX(id)'))->get(['source', 'status', 'message', 'created_at'])->keyBy('source');
+            ->groupBy('source')->selectRaw('MAX(id)'))->get(['source', 'status', 'message', 'accepting', 'created_at'])->keyBy('source');
 
         return array_map(function (string $source) use ($primary, $closed, $offers, $mapped, $attempts, $last) {
             $enabled = $source === $primary ? CatalogSyncService::ready() : SupplierRegistry::enabled($source);
@@ -163,6 +164,7 @@ final class ProductMonitor
                 'offers' => (int) $offers->get($source), 'mapped' => (int) $mapped->get($source)?->total,
                 'held' => (int) $mapped->get($source)?->held,
                 'success' => (int) $results->get('success'), 'failed' => (int) $results->get('failed'), 'pending' => (int) $results->get('pending'),
+                'refused' => $sync?->accepting !== null && ! $sync->accepting,
                 'sync' => $sync ? ['status' => $sync->status, 'message' => $sync->message, 'at' => Carbon::parse($sync->created_at)] : null,
             ];
         }, $sources);

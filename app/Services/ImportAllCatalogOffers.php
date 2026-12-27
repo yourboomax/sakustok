@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\User;
+use App\Services\Suppliers\OmnisakuOffer;
 use App\Services\Suppliers\SupplierRegistry;
 use App\Support\ProductInputProfile;
 use Illuminate\Support\Facades\DB;
@@ -81,10 +82,14 @@ class ImportAllCatalogOffers
                             continue;
                         }
                         $category = $this->category($offer);
-                        $inputRule = ProductInputProfile::forOffer($offer->brand, $category?->type);
+                        $terms = $offer->terms === null ? null : json_decode($offer->terms, true);
+                        // Format tujuan dan wilayah dari katalog Omnisaku sudah pasti. Sebagai pelengkap, harganya tetap diperiksa admin dahulu.
+                        $inputRule = $terms !== null ? ['curated' => $category !== null && $source === CatalogSyncService::source(), ...OmnisakuOffer::attributes($terms)]
+                            : ProductInputProfile::forOffer($offer->brand, $category?->type);
                         $product = Product::create([
                             'sku' => $sku, 'environment' => $mode, 'category_id' => $category?->id,
                             'name' => Str::limit($offer->product_name, 120, ''), 'brand' => Str::limit($offer->brand, 100, ''),
+                            ...(array_key_exists('region', $inputRule) ? ['region' => $inputRule['region']] : []),
                             'needs_zone' => $inputRule['needs_zone'],
                             'input_profile' => $inputRule['input_profile'],
                             'zone_profile' => $inputRule['zone_profile'],
@@ -97,7 +102,7 @@ class ImportAllCatalogOffers
                         $product->price()->create(['tier' => 'public', 'min_margin' => $margin, ...$quote]);
                         $product->sellers()->create([
                             'supplier' => $source, 'buyer_sku_code' => $offer->buyer_sku_code, 'seller_name' => $offer->seller_name,
-                            'cost' => (int) $offer->cost, 'priority' => 1, 'is_active' => true, 'is_blocked' => false,
+                            'cost' => (int) $offer->cost, 'priority' => 1, 'is_active' => true, 'is_blocked' => false, 'terms' => $terms,
                         ]);
                         $stats['created']++;
                         if ($inputRule['curated']) {

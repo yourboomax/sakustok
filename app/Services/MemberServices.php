@@ -12,7 +12,7 @@ final class MemberServices
         'transfer' => ['Pulsa Transfer', 'pulsa', ['pulsa-transfer']],
         'internasional' => ['Pulsa Internasional', 'pulsa', ['pulsa-internasional']],
         'internet' => ['Paket Internet', 'data', ['data', 'paket-internet', 'paket-data', 'internet']],
-        'sms' => ['Paket SMS / Telpon', 'pulsa', ['sms', 'telp', 'paket-sms', 'paket-telepon']],
+        'sms' => ['Paket SMS / Telpon', 'pulsa', ['sms', 'telp', 'paket-sms', 'paket-telepon', 'paket-sms-telpon']],
         'pln' => ['Token PLN', 'ppob', ['token-pln', 'pln', 'pln-prabayar']],
         'emoney' => ['Saldo E-Money', 'ppob', ['saldo-e-money', 'e-money', 'dompet-digital']],
         'streaming' => ['Streaming & TV', 'streaming', []],

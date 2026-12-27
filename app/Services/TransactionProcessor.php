@@ -24,6 +24,9 @@ use Illuminate\Support\Str;
 
 class TransactionProcessor
 {
+    /** Pembeli menerima kode, bukan isi ulang langsung. Sukses tanpa kode belum selesai bagi pembeli. */
+    private const CODE_CATEGORIES = ['pln', 'voucher'];
+
     public function __construct(private WalletService $wallet, private SupplierDriver $driver, private WebhookService $webhooks) {}
 
     public function process(int $id, ?int $checkAttemptId = null): void
@@ -98,18 +101,20 @@ class TransactionProcessor
      * boleh masuk jalur kirim, juga saat statusnya belum dapat dibaca.
      *
      * Kegagalan membaca bukan bukti apa pun, jadi tidak dicatat dan tidak mengubah pesanan. Status
-     * yang sama hanya dicatat sekali agar jurnal bukti tidak tumbuh setiap menit.
+     * yang sama hanya dicatat sekali agar jurnal bukti tidak tumbuh setiap menit. Pesanan sukses yang
+     * kodenya belum tiba tetap dibaca sampai kodenya ada.
      */
     private function track(int $id): bool
     {
         $attempt = TransactionAttempt::query()->useWritePdo()->where('transaction_id', $id)->latest('id')->first();
-        if (! $attempt || $attempt->result !== 'pending' || ! AttemptEvidence::tracked($attempt)
+        if (! $attempt || ! in_array($attempt->result, ['pending', 'success'], true) || ! AttemptEvidence::tracked($attempt)
             || $attempt->send_state === AttemptEvidence::RESERVED) {
             return false;
         }
         $order = Transaction::query()->useWritePdo()->findOrFail($id);
         $driver = SupplierRegistry::driver($attempt->request['supplier']);
-        if ($order->status !== 'pending' || $order->send_token !== null || $order->environment !== TradingMode::guard()
+        $open = $attempt->result === 'pending' ? $order->status === 'pending' : self::awaitsSerial($order, $attempt);
+        if (! $open || $order->send_token !== null || $order->environment !== TradingMode::guard()
             || $order->created_at->lte(now()->subDays(89)) || ! $driver instanceof TracksOrders) {
             return true;
         }
@@ -254,7 +259,8 @@ class TransactionProcessor
 
     private function buyerHash(): string
     {
-        return hash('sha256', (string) config('h2h.username'));
+        return SupplierRegistry::primary() === SupplierRegistry::OMNISAKU ? SupplierRegistry::account(SupplierRegistry::OMNISAKU)
+            : hash('sha256', (string) config('h2h.username'));
     }
 
     private function sameBuyer(Transaction $order): bool
@@ -320,7 +326,8 @@ class TransactionProcessor
                 'buyer_sku_code' => $seller->buyer_sku_code, 'max_price' => $seller->cost,
                 // Digiflazz menerima payload ini apa adanya, jadi kolom tambahan hanya untuk pemasok lain.
                 ...($tracked ? ['supplier' => $seller->supplier, 'destination' => $order->destination, 'zone' => $order->zone,
-                    'account' => SupplierRegistry::account($seller->supplier)] : [])],
+                    'account' => SupplierRegistry::account($seller->supplier),
+                    ...($seller->terms === null ? [] : ['terms' => array_intersect_key($seller->terms, array_flip(['type', 'region', 'input_version']))])] : [])],
         ]);
     }
 
@@ -438,6 +445,9 @@ class TransactionProcessor
                         ]);
                     }
                     $record($class);
+                    if ($class === 'success') {
+                        $this->adoptSerial($order, $attempt, $raw);
+                    }
                     if ($attempt->trust === SupplierEvidence::TRANSCRIPTION && $status === $attempt->result) {
                         // Konfirmasi susulan disimpan di jurnal. Keputusan dua operator tetap berstatus transkripsi.
                         $order->update(['needs_review' => true]);
@@ -575,6 +585,39 @@ class TransactionProcessor
         }
     }
 
+    /** Token dan voucher tanpa kode belum berguna bagi pembeli, walaupun pemasok sudah menyatakannya sukses. */
+    private static function awaitsSerial(Transaction $order, TransactionAttempt $attempt): bool
+    {
+        return $order->status === 'success' && $order->sn === null && $attempt->result === 'success' && $attempt->trust === SupplierEvidence::VERIFIED
+            && $attempt->approval_id === null && ! AttemptEvidence::digital($attempt) && ! isset($attempt->raw_response['sn'])
+            && ($attempt->request['supplier'] ?? null) === SupplierRegistry::OMNISAKU && in_array($order->product?->category?->slug, self::CODE_CATEGORIES, true);
+    }
+
+    /**
+     * Omnisaku dapat mengirim kode sesudah menyatakan pesanan sukses. Kode itu melewati pemeriksaan yang sama dengan
+     * kode yang datang bersama status sukses. Yang tidak lolos tetap ditahan untuk dua admin.
+     */
+    private function adoptSerial(Transaction $order, TransactionAttempt $attempt, array $raw): void
+    {
+        if (! self::awaitsSerial($order, $attempt) || AttemptEvidence::hasConflict($order) || $order->cost > $order->max_cost || ! isset($raw['sn'])) {
+            return;
+        }
+        // Bukti terbaru memuat kodenya, sehingga kode yang ditahan dapat dilepas lewat persetujuan dua admin.
+        $attempt->update(['raw_response' => $raw]);
+        [$sn, $issue] = $order->inspectSerial($raw['sn']);
+        if ($sn === null || $issue !== null) {
+            $order->update(['needs_review' => true]);
+
+            return;
+        }
+        $order->update(['sn' => $sn, 'message' => 'Transaksi berhasil.', 'needs_review' => $this->heldForReview($order)]);
+        DB::table('audit_logs')->insert([
+            'action' => 'transaction.serial_received', 'subject_type' => 'transaction', 'subject_id' => $order->id,
+            'after' => json_encode(['attempt' => $attempt->id], JSON_THROW_ON_ERROR), 'created_at' => now(),
+        ]);
+        $this->webhooks->scheduleUpdate($order, (string) Str::uuid());
+    }
+
     private function holdExcessPrice(Transaction $order, TransactionAttempt $attempt, array $raw): bool
     {
         $price = self::providerPrice($raw['price'] ?? null);
@@ -692,8 +735,12 @@ class TransactionProcessor
             'needs_review' => $order->needs_review,
             'message' => $status === 'success' ? 'Transaksi berhasil.' : 'Transaksi gagal.',
         ];
-        if ($status === 'success' && AttemptEvidence::digital($order->attempts()->latest('id')->first())) {
-            $values['message'] = 'Transaksi berhasil. Data produk tersedia di detail pesanan.';
+        if ($status === 'success' && ($attempt = $order->attempts()->latest('id')->first())) {
+            $values['message'] = match (true) {
+                AttemptEvidence::digital($attempt) => 'Transaksi berhasil. Data produk tersedia di detail pesanan.',
+                $sn === null && self::awaitsSerial((clone $order)->forceFill(['status' => 'success']), $attempt) => 'Transaksi berhasil. Kode menyusul dan akan tampil di sini.',
+                default => $values['message'],
+            };
         }
         if ($costGrant && $sn !== null) {
             $values['sn_approval_id'] = $costGrant->id;
@@ -1060,6 +1107,7 @@ class TransactionProcessor
 
     public function poll(): void
     {
+        $this->pollSerials();
         // Pesanan sandbox memakai skenario tetap (misalnya DEV-PENDING) dan tidak dipulihkan poller.
         Transaction::where('status', 'pending')->where('mode', 'production')->where('created_at', '<', now()->subMinutes(15))
             ->eachById(function ($candidate) {
@@ -1079,6 +1127,27 @@ class TransactionProcessor
         Transaction::where('status', 'pending')->where('mode', 'production')->where('created_at', '>=', now()->subMinutes(15))
             ->where('created_at', '<=', now()->subMinute())->eachById(function ($order) {
                 ProcessTransaction::dispatch($order->id)->onQueue('poller');
+            });
+    }
+
+    /** Kode yang menyusul dibaca berkala selama tiga hari, makin lama makin jarang. */
+    private function pollSerials(): void
+    {
+        if (SupplierRegistry::primary() !== SupplierRegistry::OMNISAKU) {
+            return;
+        }
+        Transaction::where('status', 'success')->whereNull('sn')->where('mode', 'production')->where('environment', TradingMode::guard())
+            ->where('finalized_at', '>', now()->subDays(3))
+            ->whereIn('product_id', DB::table('products')->select('products.id')->join('categories', 'categories.id', '=', 'products.category_id')
+                ->whereIn('categories.slug', self::CODE_CATEGORIES))
+            ->eachById(function (Transaction $order) {
+                $age = $order->finalized_at->diffInHours(now());
+                if ($age >= 1 && ! $order->needs_review) {
+                    $order->update(['needs_review' => true]);
+                }
+                if (Cache::add('supplier-serial:'.$order->id, true, now()->addSeconds($age < 1 ? 50 : ($age < 24 ? 540 : 3540)))) {
+                    ProcessTransaction::dispatch($order->id)->onQueue('poller');
+                }
             });
     }
 }

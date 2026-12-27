@@ -1,6 +1,6 @@
 # SakuStok H2H dan Omnisaku
 
-Panduan untuk pengelola SakuStok. Aturan bisnis mengikuti keputusan pemilik pada 27 Desember 2026. Penerapan di kode dapat diuji secara lokal. Aktivasi akun pemasok, pembayaran dan transaksi produksi adalah langkah operasional tersendiri.
+Panduan untuk pengelola SakuStok. Aturan bisnis mengikuti keputusan pemilik pada 27 dan 28 Desember 2026. Penerapan di kode dapat diuji secara lokal. Aktivasi akun pemasok, pembayaran dan transaksi produksi adalah langkah operasional tersendiri.
 
 [Buka galeri desktop dan ponsel](pratinjau/index.html) untuk membandingkan beranda, katalog, panel member, harga, profil, pengaturan API dan contoh struk. Angka dan identitas pada galeri adalah data simulasi.
 
@@ -61,6 +61,8 @@ Perubahan harga manual pada SKU menghapus nominal Spesial lama agar harga yang k
 
 ## Satu akun Digiflazz
 
+Bagian ini dan bagian VIP Payment hanya berlaku bila `H2H_DRIVER=digiflazz`. Bila sumber utamanya Omnisaku, lewati keduanya.
+
 Satu akun Buyer berarti satu saldo pemasok dan batas permintaan bersama. Setiap aplikasi tetap memiliki basis data, saldo pelanggan, margin, referensi, dan antrean sendiri. Saldo deposit member SakuStok tidak sama dengan saldo pemasok. Kunci member diterbitkan SakuStok secara terpisah.
 
 Omnisaku menjadi satu-satunya pengambil daftar harga penuh saat mode bersama aktif. Digiflazz membatasi permintaan daftar harga melalui [kode respons 83](https://developer.digiflazz.com/api/buyer/response-code/). SakuStok membaca salinan cache harga modal bertanda tangan. Ia tidak melakukan permintaan daftar harga langsung ketika salinan tidak tersedia atau tidak lolos validasi.
@@ -102,18 +104,33 @@ Digiflazz selalu didahulukan, juga saat VIP Payment lebih murah. VIP Payment mel
 
 Untuk menyalakannya, isi `VIPRESELLER_API_ID` dan `VIPRESELLER_API_KEY` di `.env` server dengan nilai yang sama seperti Omnisaku, pastikan IP server ada di whitelist VIP, lalu atur `VIPRESELLER_ENABLED=true`. Jalankan `php artisan config:cache` dan `php artisan h2h:sync --source=vip`, kemudian petakan penawaran di **Admin → Katalog pemasok → VIP Payment**.
 
-## Produk digital dari Omnisaku
+## Semua produk dari Omnisaku
 
-SakuStok menjual produk digital milik Omnisaku. Omnisaku tetap menyiapkan dan mengirim barangnya. Modalnya sama dengan modal asli di Omnisaku, tanpa margin antaraplikasi. Harga jual ke member ditentukan di panel SakuStok.
+Gim, voucher, pulsa, paket data, PLN, TV dan produk digital diambil dari Omnisaku. Digiflazz hanya mengirim webhook ke satu alamat dan alamat itu dipakai Omnisaku, jadi SakuStok tidak memesan langsung ke sana. Modalnya sama persis dengan modal Omnisaku, tanpa margin antaraplikasi. Harga jual masing-masing toko diatur di panelnya sendiri.
 
 Kuncinya terpisah dari kunci Digiflazz, VIP Payment dan kunci API member. Berkas kunci dibuat panel owner Omnisaku di folder privat server. SakuStok hanya menyimpan lokasinya dan membaca ulang berkas itu pada setiap permintaan. Jangan menyalin isinya ke `.env`, obrolan atau repositori.
 
-1. Owner Omnisaku membuka **API Privat SakuStok** dan memilih **Generate API** satu kali. Kunci uji dan kunci nyata dibuat sekaligus, IP server diisi dari menu API Reseller, dan jalurnya langsung aktif. Tidak ada saldo atau batas belanja yang perlu disiapkan.
-2. Di server SakuStok, atur `OMNISAKU_DIGITAL_MODE=sandbox` dan `OMNISAKU_DIGITAL_KEYS` ke folder kunci tersebut. Mode menentukan kunci yang dipakai: `sandbox` hanya menyentuh data buatan, sedangkan `live` memesan barang sungguhan. Folder harus berizin 0700, berkas 0600, dan keduanya milik akun sistem yang sama.
-3. Jalankan `php artisan config:cache` lalu `php artisan h2h:omnisaku-check`. Perintah ini memakai paket dan target uji resmi Omnisaku. Tidak ada transaksi, saldo atau katalog SakuStok yang berubah. Semua baris harus **Lolos**.
-4. Ubah `OMNISAKU_DIGITAL_MODE=live`, jalankan `php artisan config:cache` dan `php artisan h2h:sync --source=omnisaku`. Impor penawaran dari **Admin → Katalog pemasok → Omnisaku**. Produk baru nonaktif sampai Anda memeriksa nama, format tujuan dan harganya.
+| Pengaturan                | Nilai                                                                                                      |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `H2H_DRIVER`              | `omnisaku` menjadikan Omnisaku satu-satunya sumber. Kosong berarti memakai nama lama `DIGIFLAZZ_DRIVER`    |
+| `OMNISAKU_MODE`           | `off`, `sandbox` untuk data buatan, atau `live` untuk barang sungguhan                                     |
+| `OMNISAKU_KEYS`           | Jalur absolut folder kunci. Folder berizin 0700, berkas 0600, keduanya milik akun sistem yang sama         |
+| `OMNISAKU_ORDERS_ENABLED` | Pesanan nyata hanya dikirim bila bernilai `true`. Katalog dan harga tetap diperbarui saat bernilai `false` |
 
-Untuk menghentikan pesanan baru, nonaktifkan dulu SKU digitalnya di panel SakuStok dan tunggu pesanan yang diproses selesai. Setelah itu baru atur mode ke `off` atau pilih **Matikan** di panel Omnisaku. Keduanya juga menutup pembacaan status, jadi pesanan yang belum selesai akan tertahan sampai jalurnya dibuka lagi. VIP Payment berbeda: `VIPRESELLER_ENABLED=false` hanya menutup pesanan baru.
+1. Owner Omnisaku membuka **API Privat SakuStok** dan memilih **Generate API** satu kali. Kunci uji dan kunci nyata dibuat sekaligus. Tidak ada saldo atau batas belanja yang perlu disiapkan.
+2. Isi empat pengaturan di atas dengan `OMNISAKU_ORDERS_ENABLED=false`, lalu jalankan `php artisan config:cache` dan `php artisan h2h:omnisaku-check`. Perintah ini memakai paket dan target uji resmi Omnisaku. Tidak ada transaksi, saldo atau katalog SakuStok yang berubah. Semua baris harus **Lolos**.
+3. Jalankan `php artisan h2h:sync`. Paket yang dikenal langsung mendapat SKU aktif dengan margin bawaan dari **Admin → Pengaturan**. Jadwal berikutnya memeriksa katalog setiap 10 menit dan hanya mengolahnya bila isinya, tarif atau margin berubah.
+4. Jalankan `php artisan h2h:archive-supplier digiflazz` untuk menghitung SKU yang hanya dilayani pemasok lama, lalu ulangi dengan `--force`. SKU diarsipkan, bukan dihapus, dan riwayat pesanannya tetap ada. `--restore --force` mengembalikan arsip terakhir.
+5. Untuk menerima pesanan nyata, owner Omnisaku menekan **Aktifkan semua produk**, lalu atur `OMNISAKU_ORDERS_ENABLED=true`. Worker antrean harus berjalan. Bila salah satu saklar mati, pesanan baru ditolak sebelum saldo member dipotong.
+
+### Penerjemahan katalog
+
+- Label wilayah dan awalan seperti **Paket Data** dibuang dari nama merek, jadi satu gim hanya punya satu halaman dengan pilihan wilayah. Wilayah yang hanya ditulis di nama paket, misalnya Latin America, juga dipisahkan.
+- Paket Mobile Legends dan Magic Chess tanpa wilayah, saldo e-money, serta kategori atau isian yang tidak dikenal tidak dijual. Paketnya terlihat di **Admin → Katalog pemasok** sebagai tidak tersedia.
+- Wilayah dan versi isian dikirim kembali persis seperti katalog. Omnisaku menolak pesanan yang isiannya sudah berubah, dan dana member kembali.
+- Sosial media dijual per seribu dan belum memiliki alur pesanan di SakuStok.
+
+Untuk menghentikan pesanan baru, atur `OMNISAKU_ORDERS_ENABLED=false`. Status pesanan yang sudah dikirim tetap dibaca. Jangan mengubah `OMNISAKU_MODE` ke `off` atau memilih **Matikan** di panel Omnisaku sebelum pesanan yang diproses selesai, karena keduanya juga menutup pembacaan status.
 
 | Kejadian                                                                 | Yang dilakukan SakuStok                                                                   |
 | ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
@@ -122,8 +139,9 @@ Untuk menghentikan pesanan baru, nonaktifkan dulu SKU digitalnya di panel SakuSt
 | Omnisaku menyatakan referensi belum tercatat dalam 15 menit pertama      | Isi yang sama dikirim lagi. Referensi yang sama tidak pernah dipotong dua kali            |
 | Lewat 15 menit                                                           | Ditandai untuk admin. Status layanan publik tidak berubah bila Omnisaku sudah menerimanya |
 | Omnisaku menyatakan gagal                                                | Dana member kembali setelah modalnya dikembalikan penuh                                   |
+| Sukses, tetapi token atau kode voucher belum ada                         | Kode ditunggu dan dikirim lewat webhook kedua. Lewat satu jam ditandai untuk admin        |
 
-Member membuka data akun lewat **Riwayat → detail pesanan → Buka data produk**, atau `POST /api/v1/transactions/delivery`. Data dibaca langsung dari Omnisaku dan tidak disimpan di SakuStok. Audit hanya mencatat siapa yang membuka, kapan, dan jumlah akunnya.
+Member membuka data akun produk digital lewat **Riwayat → detail pesanan → Buka data produk**, atau `POST /api/v1/transactions/delivery`. Data dibaca langsung dari Omnisaku dan tidak disimpan di SakuStok. Audit hanya mencatat siapa yang membuka, kapan, dan jumlah akunnya.
 
 ## Monitoring produk
 

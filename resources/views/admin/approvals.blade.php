@@ -54,7 +54,7 @@
                         @if ($item->action_type === 'transaction.evidence')
                             <fieldset class="space-y-3 rounded-xl border p-4">
                                 <legend class="px-1 font-semibold">Pemeriksaan sumber (wajib untuk menyetujui)</legend>
-                                <p class="text-slate-600">Buka sendiri sumber resmi Digiflazz, lalu ketik nilai yang Anda lihat di sana. Bila berbeda dari pengajuan, transaksi tetap pending.</p>
+                                <p class="text-slate-600">Buka sendiri sumber resmi pemasok, lalu ketik nilai yang Anda lihat di sana. Bila berbeda dari pengajuan, transaksi tetap pending.</p>
                                 <x-admin.field name="check[method]" label="Sumber yang Anda periksa" :required="false" :options="['' => '—', ...\App\Services\ApprovalService::EVIDENCE_SOURCES]" />
                                 <x-admin.field name="check[reference]" label="Referensi pemeriksaan Anda" :required="false" maxlength="100" />
                                 <x-admin.field name="check[ref_id]" label="ref_id" :required="false" maxlength="100" autocomplete="off" />

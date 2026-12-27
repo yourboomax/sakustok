@@ -29,6 +29,69 @@ final class ProductInputProfile
             'inputmode' => 'text',
             'placeholder' => 'Contoh: NamaPlayer#TAG1',
         ],
+        'player' => [
+            'label' => 'ID pemain (huruf, angka, #, _, ., -)',
+            'regex' => '/\A[A-Za-z0-9#._-]{2,64}\z/',
+            'pattern' => '[A-Za-z0-9#._\\-]{2,64}',
+            'inputmode' => 'text',
+            'placeholder' => 'Contoh: 123456789',
+        ],
+        'mobile' => [
+            'label' => 'Nomor HP Indonesia',
+            'field' => 'Nomor HP',
+            'regex' => '/\A08[1-9][0-9]{7,10}\z/',
+            'pattern' => '08[1-9][0-9]{7,10}',
+            'inputmode' => 'numeric',
+            'placeholder' => 'Contoh: 081234567890',
+        ],
+        'whatsapp' => [
+            'label' => 'Nomor WhatsApp',
+            'field' => 'Nomor WhatsApp',
+            'regex' => '/\A08[1-9][0-9]{7,10}\z/',
+            'pattern' => '08[1-9][0-9]{7,10}',
+            'inputmode' => 'numeric',
+            'placeholder' => 'Contoh: 081234567890',
+        ],
+        'customer' => [
+            'label' => 'Nomor pelanggan atau nomor HP',
+            'field' => 'Nomor pelanggan atau nomor HP',
+            'regex' => '/\A[0-9]{6,20}\z/',
+            'pattern' => '[0-9]{6,20}',
+            'inputmode' => 'numeric',
+            'placeholder' => 'Contoh: 081234567890',
+        ],
+        'mobile_my' => [
+            'label' => 'Nomor HP Malaysia',
+            'field' => 'Nomor HP Malaysia',
+            'regex' => '/\A601[0-9]{8,9}\z/',
+            'pattern' => '601[0-9]{8,9}',
+            'inputmode' => 'numeric',
+            'placeholder' => 'Contoh: 60123456789',
+        ],
+        'mobile_th' => [
+            'label' => 'Nomor HP Thailand',
+            'field' => 'Nomor HP Thailand',
+            'regex' => '/\A66[689][0-9]{8}\z/',
+            'pattern' => '66[689][0-9]{8}',
+            'inputmode' => 'numeric',
+            'placeholder' => 'Contoh: 66812345678',
+        ],
+        'mobile_ph' => [
+            'label' => 'Nomor HP Filipina',
+            'field' => 'Nomor HP Filipina',
+            'regex' => '/\A639[0-9]{9}\z/',
+            'pattern' => '639[0-9]{9}',
+            'inputmode' => 'numeric',
+            'placeholder' => 'Contoh: 639171234567',
+        ],
+        'mobile_sg' => [
+            'label' => 'Nomor HP Singapura',
+            'field' => 'Nomor HP Singapura',
+            'regex' => '/\A65[89][0-9]{7}\z/',
+            'pattern' => '65[89][0-9]{7}',
+            'inputmode' => 'numeric',
+            'placeholder' => 'Contoh: 6581234567',
+        ],
         'username' => [
             'label' => 'Username akun (boleh diawali @)',
             'field' => 'Username akun',
@@ -62,6 +125,13 @@ final class ProductInputProfile
             'inputmode' => 'text',
             'placeholder' => 'Contoh: os_asia atau 1001',
         ],
+        'game_zone' => [
+            'label' => 'Zona atau server (huruf, angka, _, ., -)',
+            'regex' => '/\A[A-Za-z0-9._-]{1,32}\z/',
+            'pattern' => '[A-Za-z0-9._\\-]{1,32}',
+            'inputmode' => 'text',
+            'placeholder' => 'Contoh: 1234',
+        ],
         'full_name' => [
             'label' => 'Nama lengkap atau display name',
             'regex' => '/\A[A-Za-z0-9][A-Za-z0-9 ._-]{0,49}\z/',
@@ -70,6 +140,44 @@ final class ProductInputProfile
             'placeholder' => 'Contoh: Budi Santoso',
         ],
     ];
+
+    /** Pola pemasok dan format SakuStok yang seluruh nilainya pasti diterima pola itu. */
+    private const DESTINATION_PATTERNS = [
+        '^[A-Za-z0-9#._\-]{2,64}$' => 'player', '^@?[A-Za-z0-9._\-]{2,64}$' => 'username', '^[0-9]{6,20}$' => 'customer',
+        '^08[1-9][0-9]{7,10}$' => 'mobile', '^601[0-9]{8,9}$' => 'mobile_my', '^66[689][0-9]{8}$' => 'mobile_th',
+        '^639[0-9]{9}$' => 'mobile_ph', '^65[89][0-9]{7}$' => 'mobile_sg',
+    ];
+
+    private const ZONE_PATTERNS = ['^[A-Za-z0-9._\-]{1,32}$' => 'game_zone', '^[A-Za-z0-9 ._\-]{1,50}$' => 'full_name'];
+
+    /**
+     * Format tujuan dari katalog pemasok. Gim yang sudah punya aturan sendiri memakai aturan yang lebih ketat.
+     * Null berarti polanya belum dikenal, jadi pemanggil menahan produknya.
+     *
+     * @param  array{label: string, pattern?: ?string}  $target
+     * @param  array{label: string, pattern?: ?string}|null  $zone
+     * @return array{needs_zone: bool, input_profile: string, zone_profile: ?string, zone_label: ?string}|null
+     */
+    public static function forFields(string $game, array $target, ?array $zone): ?array
+    {
+        $destination = self::DESTINATION_PATTERNS[$target['pattern'] ?? ''] ?? null;
+        $zoneProfile = self::ZONE_PATTERNS[$zone['pattern'] ?? ''] ?? null;
+        if ($destination === null || ($zone !== null && $zoneProfile === null)) {
+            return null;
+        }
+        $rule = $destination === 'player' ? self::forOffer($game, 'game') : null;
+        if ($rule !== null && $rule['curated'] && $rule['needs_zone'] === ($zone !== null) && $zoneProfile !== 'full_name') {
+            return array_diff_key($rule, ['curated' => true]);
+        }
+
+        return [
+            'needs_zone' => $zone !== null,
+            // Kode voucher gim dikirim ke nomor ini, walaupun polanya sama dengan ID pemain.
+            'input_profile' => $destination === 'player' && $target['label'] === 'Nomor WhatsApp' ? 'whatsapp' : $destination,
+            'zone_profile' => $zoneProfile,
+            'zone_label' => $zone === null ? null : ($zone['label'] === 'Nama Lengkap' ? 'Nama lengkap' : mb_substr($zone['label'], 0, 40)),
+        ];
+    }
 
     /**
      * Tentukan aturan input dan status kurasi dari brand dan tipe kategori saat impor katalog.
