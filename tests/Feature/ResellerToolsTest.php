@@ -38,11 +38,11 @@ final class ResellerToolsTest extends TestCase
         $this->get('/panduan/printer')->assertRedirectToRoute('login');
         $this->actingAs($this->member)->get('/panduan/reseller')->assertOk()
             ->assertSee('Harga API Anda sudah Spesial')->assertSee('Saldo tersedia')
-            ->assertSee(route('credentials.index', ['mode' => 'sandbox']))->assertSee('Buat kunci sandbox')
+            ->assertSee(route('credentials.index', ['mode' => 'sandbox']))->assertSee('Buat kunci Development')
             ->assertSee(route('tools.printer'));
         $this->member->forceFill(['h2h_level' => 'revoked'])->save();
         $this->get('/panduan/reseller')->assertOk()->assertSee('Hanya admin yang dapat memulihkannya');
-        $this->get('/panduan/printer')->assertOk()->assertSee('Uji cetak')->assertSee('48 mm')
+        $this->get('/panduan/printer')->assertOk()->assertSee('Cetak contoh')->assertSee('48 mm')
             ->assertSee('customer-receipt')->assertSee('CONTOH STRUK')->assertSee('window.print()');
         $this->assertDatabaseCount('api_credentials', 0);
         $this->assertDatabaseCount('transactions', 0);

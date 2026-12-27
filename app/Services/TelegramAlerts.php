@@ -20,7 +20,7 @@ class TelegramAlerts
         $row = $query->firstOrFail();
         $state = json_decode($row->incidents, true, flags: JSON_THROW_ON_ERROR);
         if ($status) {
-            $label = ! $enabled ? 'Nonaktif' : ($this->transport->available() ? 'Aktif' : 'Simulasi tanpa pengiriman');
+            $label = ! $enabled ? 'Nonaktif' : ($this->transport->available() ? 'Aktif' : 'Tanpa pengiriman');
             $summary = $label." ($mode) | diperiksa $row->checked_at | terakhir $row->result | terkirim $row->sent_at";
             if ($row->available > now()->timestamp) {
                 $summary .= ' | tunggu '.($row->available - now()->timestamp).' detik';
@@ -30,7 +30,7 @@ class TelegramAlerts
         }
 
         if (! $preview && ! $this->transport->available()) {
-            return 'Simulasi tanpa pengiriman';
+            return 'Tanpa pengiriman';
         }
 
         $policy = [];
@@ -62,7 +62,7 @@ class TelegramAlerts
                 'revision' => $row->revision + 1, 'incidents' => json_encode($state),
             ]);
 
-            return $changed ? 'Percobaan diatur ulang untuk pemeriksaan berikutnya' : 'Menunggu';
+            return $changed ? 'Dijadwalkan ulang untuk pemeriksaan berikutnya' : 'Menunggu';
         }
         $signals = $this->signals->read($mode, $policy);
         $changes = [];

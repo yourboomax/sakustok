@@ -10,7 +10,11 @@ use App\Services\ServiceReadiness;
  */
 class Faq
 {
-    /** @return array<string, string> Pertanyaan => jawaban. */
+    /**
+     * Lima pertanyaan pertama juga tampil di beranda, jadi status pembelian dan deposit harus ada di dalamnya.
+     *
+     * @return array<string, string> Pertanyaan => jawaban.
+     */
     public static function items(array $states): array
     {
         $orders = $states['Pembelian'] ?? 'Belum tersedia';
@@ -18,18 +22,18 @@ class Faq
 
         return [
             'Apa itu SakuStok?' => 'SakuStok adalah server H2H pulsa, paket data, PPOB, voucher, dan top up game. Reseller dapat bertransaksi lewat web atau menyambungkan server dan aplikasinya ke API. Keduanya memakai satu saldo deposit.',
-            'Apa beda harga Basic dan Spesial?' => 'Akun baru mulai di level Basic. Satu pesanan API produksi yang sukses membuka harga Spesial untuk pesanan API berikutnya. Transaksi sandbox tidak dihitung. Harga tiap produk bisa dibandingkan di Daftar Harga setelah masuk.',
-            'Apa yang terjadi jika saya memesan manual?' => 'Pesanan panel memakai harga Basic. Jika level Anda Spesial, pesanan manual mencabutnya saat saldo terpotong, termasuk bila pesanan kemudian gagal. Hanya admin yang dapat memulihkannya. Membuka panel, mengisi saldo, dan melihat riwayat tidak mengubah level.',
-            'Di mana saya mendapat API key?' => 'Masuk dan verifikasi email. Klik avatar, pilih Edit Profile, lalu Pengaturan API. Pilih Development untuk uji coba atau Production untuk toko aktif. Simpan API key dan secret di server saat pertama kali ditampilkan.',
-            'Bagaimana cara menghubungkan toko?' => 'Buka dokumentasi API H2H, buat kredensial untuk lingkungan yang sesuai, lalu simpan secret hanya di server toko Anda.',
-            'Bagaimana cara menyinkronkan produk?' => 'Gunakan skrip sinkron katalog atau CSV dari halaman integrasi. Produk hanya tersedia setelah katalog pemasok dan pemetaan produk diaktifkan.',
-            'Apakah transaksi tersedia sekarang?' => ServiceReadiness::describe('Pembelian', $orders)
-                .($orders === 'Belum tersedia' ? ' Anda tetap dapat membaca panduan integrasi API.' : ' Periksa ketersediaan produk di panel.'),
-            'Bagaimana cara mengisi saldo?' => ServiceReadiness::describe('Deposit', $deposits)
-                .($deposits === 'Siap' ? ' Pilih Isi saldo di panel, metode pembayaran, dan nominal. Periksa total bayar serta saldo yang akan masuk sebelum membuat tagihan. Saldo masuk setelah pembayaran terverifikasi.' : ' Jangan mengirim pembayaran di luar panel.'),
-            'Mengapa saldo masuk bisa berbeda dari jumlah yang saya bayar?' => 'Biaya admin, biaya kanal pelanggan, dan kode unik bila ada menambah total bayar. Kode unik membedakan tagihan dan tidak menambah saldo. Potongan layanan mengurangi nominal yang masuk ke saldo. Anda dapat melihat setiap komponen sebelum menyetujui pembayaran.',
-            'Apakah saldo deposit bisa ditarik?' => 'Saldo deposit digunakan untuk membeli produk dan tidak dapat ditarik tunai atau dicairkan ke rekening. Jika pesanan dipastikan gagal, harga pesanan otomatis kembali ke saldo SakuStok. Hubungi admin bila pembayaran tidak sesuai.',
-            'Bagaimana jika status transaksi tertunda?' => 'Periksa riwayat dengan referensi yang sama dan jangan mengulangi pesanan sebelum statusnya dipastikan.',
+            'Bagaimana cara menghubungkan toko atau server pulsa?' => 'Masuk, buka Pengaturan API, lalu buat kunci Development untuk membangun integrasi. Setelah alur pesanan selesai, buat kunci Production dan daftarkan IP server Anda. Format request, response, dan callback ada di dokumentasi API.',
+            'Apa beda harga Basic dan Spesial?' => 'Akun baru mulai di level Basic. Satu pesanan API Production yang sukses membuka harga Spesial untuk pesanan API berikutnya. Pesanan dengan kunci Development tidak dihitung. Harga kedua level dapat dibandingkan di Daftar Harga setelah masuk.',
+            'Apakah pembelian sudah dapat dilakukan?' => ServiceReadiness::describe('Pembelian', $orders)
+                .($orders === 'Belum tersedia' ? ' Dokumentasi dan kunci Development sudah dapat dipakai untuk menyiapkan integrasi.' : ' Ketersediaan setiap SKU ada di Daftar Harga.'),
+            'Bagaimana cara isi saldo deposit?' => ServiceReadiness::describe('Deposit', $deposits)
+                .($deposits === 'Siap' ? ' Buka menu Deposit, pilih metode pembayaran, lalu isi nominal. Periksa total bayar dan saldo yang akan masuk sebelum membuat tagihan. Saldo masuk setelah pembayaran terverifikasi.' : ' Jangan mengirim pembayaran tanpa tagihan dari akun SakuStok Anda.'),
+            'Di mana saya mendapat API key?' => 'Verifikasi email, klik foto profil, lalu buka Pengaturan API. Pilih Development atau Production. API key dan secret hanya tampil sekali, jadi simpan keduanya di server Anda.',
+            'Bagaimana cara menyamakan produk dan harga di toko saya?' => 'Ambil daftar harga lewat GET /products atau unduh CSV dari akun Anda. Skrip sinkron katalog untuk PHP tersedia di dokumentasi API. Gunakan SKU sebagai kunci produk dan tampilkan hanya SKU berstatus aktif.',
+            'Apa yang terjadi jika level Spesial memesan lewat web?' => 'Pesanan lewat web memakai harga Basic. Level Spesial dicabut saat saldo terpotong, termasuk bila pesanan kemudian gagal. Hanya admin yang dapat memulihkannya. Membuka dashboard, mengisi saldo, dan melihat riwayat tidak mengubah level.',
+            'Apa yang harus dilakukan saat status masih pending?' => 'Pending berarti pesanan diterima dan masih diproses. Periksa riwayat atau panggil cek status dengan ref_id yang sama. Jangan membuat pesanan baru sebelum status akhirnya keluar.',
+            'Mengapa saldo masuk bisa berbeda dari jumlah yang saya bayar?' => 'Biaya admin, biaya kanal pembayaran, dan kode unik bila ada menambah total bayar. Kode unik membedakan tagihan dan tidak menambah saldo. Potongan layanan mengurangi nominal yang masuk ke saldo. Setiap komponen tampil sebelum Anda menyetujui pembayaran.',
+            'Apakah saldo deposit bisa ditarik?' => 'Saldo deposit digunakan untuk membeli produk dan tidak dapat ditarik tunai atau dicairkan ke rekening. Jika pesanan dipastikan gagal, harga pesanan otomatis kembali ke saldo SakuStok. Hubungi kami bila pembayaran tidak sesuai.',
         ];
     }
 }

@@ -5,7 +5,7 @@
             <div class="admin-product-actions">
                 <a class="sks-secondary" href="{{ route('admin.products.bulk', request()->only('q', 'status', 'category')) }}"><x-sks-icon name="layers" size="17" />Aksi massal</a>
                 <a class="sks-secondary" href="{{ route('admin.sellers') }}"><x-sks-icon name="transfer" size="17" />Bandingkan pemasok</a>
-                <a class="sks-secondary" href="{{ route('admin.simulation') }}"><x-sks-icon name="calculator" size="17" />Simulasi harga</a>
+                <a class="sks-secondary" href="{{ route('admin.simulation') }}"><x-sks-icon name="calculator" size="17" />Kalkulator harga</a>
                 <a class="sks-secondary" href="{{ route('admin.catalog.index') }}"><x-sks-icon name="pages" size="17" />Katalog pemasok</a>
                 <a class="sks-primary" href="{{ route('admin.products.create') }}"><x-sks-icon name="plus" size="17" />Tambah produk</a>
             </div>

@@ -160,7 +160,7 @@ final class MemberSupport
 
     private function checkContents(string $value): void
     {
-        if (preg_match('~\bsks_(?:test|prod)_[a-z0-9]{12,}|\b[a-f0-9]{64}\b|otpauth://|\b(?:[a-f0-9]{4}[- ]?){7}[a-f0-9]{4}\b~i', $value)
+        if (preg_match('~\bsks_(?:test|dev|prod)_[a-z0-9]{12,}|\b[a-f0-9]{64}\b|otpauth://|\b(?:[a-f0-9]{4}[- ]?){7}[a-f0-9]{4}\b~i', $value)
             || preg_match('/\b(?:PIN|OTP|password|kata sandi|API[ _-]?key|secret)\s*[:=]\s*\S+|\b(?:PIN|OTP|kode verifikasi)(?: saya)?\s+[0-9]{4,8}\b/i', $value)) {
             throw ValidationException::withMessages(['body' => 'Hapus kunci, kata sandi, PIN, kode voucher atau kode rahasia dari pesan.']);
         }

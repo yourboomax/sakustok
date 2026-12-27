@@ -22,8 +22,17 @@ final class MemberServices
         'digital' => ['Produk Digital', 'digital', []],
     ];
 
+    /** Jenis kategori ini terlalu umum untuk menggambarkan isinya. */
+    private const SLUG_ICONS = [
+        'paket-sms-telpon' => 'sms', 'aktivasi-perdana' => 'pulsa', 'esim' => 'internasional', 'malaysia-topup' => 'internasional',
+        'thailand-topup' => 'internasional', 'philippines-topup' => 'internasional', 'singapore-topup' => 'internasional',
+    ];
+
     public static function icon(string $type, ?string $slug = null): string
     {
+        if (isset(self::SLUG_ICONS[$slug ?? ''])) {
+            return self::SLUG_ICONS[$slug];
+        }
         foreach (self::SECTIONS as $key => [, $sectionType, $slugs]) {
             if ($type === $sectionType && in_array($slug, $slugs, true)) {
                 return self::sectionIcon($type, $key);

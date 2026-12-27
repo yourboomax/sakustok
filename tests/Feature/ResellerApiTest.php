@@ -57,7 +57,7 @@ class ResellerApiTest extends TestCase
         $this->api('products/ML86')->assertOk()->assertJsonPath('data.price', 19500)->assertJsonPath('data.status', 'active')
             ->assertJsonPath('data.destination', ['format' => 'numeric', 'pattern' => '^[0-9]{3,32}$'])
             ->assertJsonPath('data.zone', ['format' => 'numeric', 'pattern' => '^[0-9]{1,12}$', 'label' => 'Zone ID']);
-        foreach (['ml86', 'TIDAK-ADA', 'TEST-SUCCESS'] as $sku) {
+        foreach (['ml86', 'TIDAK-ADA', 'DEV-SUCCESS'] as $sku) {
             $this->api('products/'.$sku)->assertNotFound()->assertJsonPath('code', '21');
         }
         $this->assertStringNotContainsString('DEMO-ML86', $this->api('products/ML86')->getContent());

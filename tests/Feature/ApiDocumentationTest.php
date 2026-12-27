@@ -81,7 +81,7 @@ class ApiDocumentationTest extends TestCase
         $this->assertCount(5, $examples['request']);
         foreach ($examples['response'] as $endpoint => $expected) {
             [$method, $path] = explode(' ', $endpoint);
-            $operation = $this->spec['paths'][str_replace(['/ORDER-001', '/TEST-SUCCESS'], ['/{ref_id}', '/{sku}'], $path)][strtolower($method)];
+            $operation = $this->spec['paths'][str_replace(['/ORDER-001', '/DEV-SUCCESS'], ['/{ref_id}', '/{sku}'], $path)][strtolower($method)];
             $request = $examples['request'][$endpoint] ?? null;
             if ($method === 'POST') {
                 $this->assertSchema($operation['requestBody']['content']['application/json']['schema'], $request);
@@ -98,8 +98,8 @@ class ApiDocumentationTest extends TestCase
                 $response->assertHeader('ETag');
                 $this->api($path, null, ['HTTP_IF_NONE_MATCH' => $response->headers->get('ETag')])->assertStatus(304)->assertContent('');
                 $this->assertSame(count($actual['data']), $actual['meta']['count']);
-                // The guide illustrates a catalog containing only TEST-SUCCESS.
-                $actual['data'] = [collect($actual['data'])->firstWhere('sku', 'TEST-SUCCESS')];
+                // The guide illustrates a catalog containing only DEV-SUCCESS.
+                $actual['data'] = [collect($actual['data'])->firstWhere('sku', 'DEV-SUCCESS')];
                 $actual['meta']['count'] = 1;
             }
             if (str_starts_with($path, '/transactions')) {
@@ -125,7 +125,7 @@ class ApiDocumentationTest extends TestCase
     public function test_documented_failure_and_error_envelopes_are_distinct(): void
     {
         $this->seed();
-        $order = ['ref_id' => 'ORDER-FAIL', 'sku' => 'TEST-FAILED', 'destination' => '0012345'];
+        $order = ['ref_id' => 'ORDER-FAIL', 'sku' => 'DEV-FAILED', 'destination' => '0012345'];
         $this->api('/transactions', $order)->assertOk();
         $id = Transaction::sole()->id;
         $processor = app(TransactionProcessor::class);

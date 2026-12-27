@@ -54,7 +54,7 @@ class MemberInsightsTest extends TestCase
         $pages = [
             '/monitoring/game', '/monitoring/ppob', '/peringkat/game', '/peringkat/ppob',
             '/update-layanan/game', '/update-layanan/ppob', '/pusat-informasi', '/profile/aktivitas',
-            '/integrasi/callback-tester', '/profile/akses-login',
+            '/integrasi/contoh-callback', '/profile/akses-login',
         ];
         foreach ($pages as $url) {
             $this->get($url)->assertRedirect(route('login'));
@@ -230,15 +230,15 @@ class MemberInsightsTest extends TestCase
     {
         $this->actingAs($this->owner);
         foreach (['success', 'failed'] as $status) {
-            $this->post('/integrasi/callback-tester', ['action' => $status])->assertOk()->assertSee('TEST-'.strtoupper($status));
+            $this->post('/integrasi/contoh-callback', ['action' => $status])->assertOk()->assertSee('DEV-'.strtoupper($status));
         }
-        $this->post('/integrasi/callback-tester', ['action' => 'pending'])->assertUnprocessable();
-        $this->post('/integrasi/callback-tester', ['action' => 'success', 'url' => 'https://example.test/'])->assertUnprocessable();
+        $this->post('/integrasi/contoh-callback', ['action' => 'pending'])->assertUnprocessable();
+        $this->post('/integrasi/contoh-callback', ['action' => 'success', 'url' => 'https://example.test/'])->assertUnprocessable();
         $this->assertDatabaseCount('transactions', 0);
         $this->assertDatabaseCount('balance_mutations', 0);
         $this->assertSame('basic', $this->owner->refresh()->h2h_level);
         $this->owner->forceFill(['status' => 'frozen'])->save();
-        $this->post('/integrasi/callback-tester', ['action' => 'success'])->assertForbidden();
+        $this->post('/integrasi/contoh-callback', ['action' => 'success'])->assertForbidden();
         Http::assertNothingSent();
     }
 }

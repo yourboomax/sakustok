@@ -13,7 +13,7 @@
                 <li>Buka detail pesanan yang berhasil, pilih <strong>Cetak struk</strong>, lalu pilih printer atau Simpan sebagai PDF.</li>
                 <li>Matikan header dan footer browser. Periksa nama toko, tujuan dan nomor seri di pratinjau. Struk tidak menampilkan harga beli atau level reseller.</li>
             </ol>
-            <a class="reseller-link mt-2" href="{{ route('tools.printer') }}">Panduan lengkap dan uji cetak</a>
+            <a class="reseller-link mt-2" href="{{ route('tools.printer') }}">Panduan lengkap printer</a>
         </details>
         <form method="GET" class="member-card grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-3" data-live-filter>
             <label class="block text-sm font-semibold">Kelompok produk

@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Requests\CompanyRequest;
 use App\Services\CompanyService;
 use App\Services\ServiceReadiness;
+use App\Support\CategoryLabel;
 use App\Support\Faq;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\View\View;
@@ -27,51 +28,38 @@ class HomeController
     {
         $this->company->contact($request->validated());
 
-        return redirect()->route('company.page', 'kontak')->with('contact_sent', 'Pesan Anda sudah masuk ke kotak pesan admin.');
+        return redirect()->route('company.page', 'kontak')->with('contact_sent', 'Pesan Anda sudah diterima tim SakuStok.');
     }
 
     public function subscribe(CompanyRequest $request): RedirectResponse
     {
         $this->company->subscribe($request->validated('newsletter_email'));
 
-        return redirect()->to(route('home').'#newsletter')->with('subscribed', 'Terima kasih. Pendaftaran newsletter telah diterima.');
+        return redirect()->to(route('home').'#newsletter')->with('subscribed', 'Email Anda sudah terdaftar.');
     }
 
     public function testimonial(CompanyRequest $request): RedirectResponse
     {
         $this->company->testimonial($request->user(), $request->validated());
 
-        return redirect()->to(route('home').'#testimoni')->with('testimonial_sent', 'Ulasan Anda sudah diterima dan menunggu peninjauan.');
+        // Beranda hanya memuat ulasan yang sudah tayang, jadi konfirmasinya ditampilkan di halaman ulasan.
+        return redirect()->route('company.page', 'testimoni')->with('testimonial_sent', 'Ulasan Anda sudah diterima dan menunggu peninjauan.');
     }
 
     private function data(string $page): array
     {
         $data = $this->company->publicData();
-        if ($page === 'home') {
+        if (in_array($page, ['home', 'tentang'], true)) {
             $data += $this->company->directory();
         }
         if (in_array($page, ['home', 'faq'], true)) {
-            $data['availability'] = app(ServiceReadiness::class)->publicStatus()['services'];
-            $data['faq'] = Faq::items($data['availability']);
+            $data['faq'] = Faq::items(app(ServiceReadiness::class)->publicStatus()['services']);
         }
-        if ($page !== 'produk') {
-            return $data;
+        if ($page === 'produk') {
+            $data['catalog'] = $this->company->catalog();
+            $data['types'] = array_intersect_key(CategoryLabel::TYPES, $data['catalog']);
         }
-        $catalog = $this->company->catalog();
-        $services = [];
-        foreach (['game' => 'Top up game', 'pulsa' => 'Pulsa reguler', 'data' => 'Paket data', 'listrik' => 'PPOB', 'voucher' => 'Voucher', 'streaming' => 'Streaming', 'social' => 'Sosial Media', 'digital' => 'Produk digital'] as $icon => $title) {
-            $key = match ($icon) {
-                'listrik' => 'ppob', default => $icon,
-            };
-            $items = $catalog[$key] ?? collect();
-            if ($items->isNotEmpty()) {
-                $services[$icon] = [$title, $items->pluck('brand')->unique()->take(3)->implode(', '),
-                    route('company.page', 'produk').'#'.$key];
-            }
-        }
-        $services['dompet'] = ['Saldo reseller', 'Pencatatan saldo dan transaksi setelah layanan aktif', route('docs')];
-        $services['api'] = ['API H2H', 'Panduan integrasi', route('docs')];
 
-        return [...$data, 'catalog' => $catalog, 'services' => $services];
+        return $data;
     }
 }

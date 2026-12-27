@@ -132,8 +132,8 @@ class PublicSeoTest extends TestCase
         preg_match_all('/<script type="application\/ld\+json">(.*?)<\/script>/s', $html, $matches);
         $faq = json_decode($matches[1][1], true, flags: JSON_THROW_ON_ERROR);
         $answers = array_column(array_column($faq['mainEntity'], 'acceptedAnswer'), 'text');
-        $this->assertContains('Pembelian belum tersedia. Anda tetap dapat membaca panduan integrasi API.', $answers);
-        $this->assertContains('Deposit belum tersedia. Jangan mengirim pembayaran di luar panel.', $answers);
+        $this->assertContains('Pembelian belum tersedia. Dokumentasi dan kunci Development sudah dapat dipakai untuk menyiapkan integrasi.', $answers);
+        $this->assertContains('Deposit belum tersedia. Jangan mengirim pembayaran tanpa tagihan dari akun SakuStok Anda.', $answers);
         $this->assertStringContainsString('Pembelian belum tersedia', $html);
     }
 

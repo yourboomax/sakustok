@@ -51,7 +51,7 @@ final class SakuStokCatalog
             || ($parts['scheme'] !== 'https' && ! ($parts['scheme'] === 'http' && in_array($parts['host'], ['127.0.0.1', 'localhost'], true)))) {
             throw new RuntimeException('Gunakan URL dasar HTTPS tepercaya yang berakhir dengan /api/v1.');
         }
-        if (! in_array($mode, ['production', 'sandbox'], true) || ! preg_match('/\Asks_'.($mode === 'sandbox' ? 'test' : 'prod').'_[a-f0-9]{48}\z/', $key)
+        if (! in_array($mode, ['production', 'sandbox'], true) || ! preg_match('/\Asks_'.($mode === 'sandbox' ? '(?:dev|test)' : 'prod').'_[a-f0-9]{48}\z/', $key)
             || ! preg_match('/\A[a-f0-9]{64}\z/', $secret) || $margin < 0 || $margin > 1000000000 || ! is_dir($directory) || ! is_writable($directory)) {
             throw new RuntimeException('Periksa mode, kredensial member, margin dan direktori penyimpanan privat.');
         }

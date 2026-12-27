@@ -41,10 +41,10 @@ class CredentialController
     public function resendWebhook(Request $request, int $delivery, WebhookService $service): RedirectResponse
     {
         if (! $service->resend($delivery, $request->user()->id)) {
-            throw ValidationException::withMessages(['webhook' => 'Webhook ini tidak bisa dikirim ulang: sudah diterima, sedang dikirim, atau bukan milik akun Anda.']);
+            throw ValidationException::withMessages(['webhook' => 'Callback ini tidak bisa dikirim ulang: sudah diterima, sedang dikirim, atau bukan milik akun Anda.']);
         }
 
-        return back()->with('notice', 'Pengiriman webhook dijadwalkan ulang.');
+        return back()->with('notice', 'Pengiriman callback dijadwalkan ulang.');
     }
 
     public function destroy(RevokeCredentialRequest $request, string $mode, CredentialService $service): RedirectResponse
@@ -55,7 +55,7 @@ class CredentialController
             $request->validated('reason'),
             $request->ip(),
         );
-        $label = $mode === 'sandbox' ? 'Sandbox' : 'Produksi';
+        $label = $mode === 'sandbox' ? 'Development' : 'Production';
         $message = $credential->wasChanged('revoked_at')
             ? "API key {$label} telah dicabut."
             : "API key {$label} sudah dicabut sebelumnya.";

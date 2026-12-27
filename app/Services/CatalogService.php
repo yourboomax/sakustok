@@ -232,6 +232,6 @@ class CatalogService
             return [...$input, 'nickname' => $nickname, 'simulated' => false];
         }
 
-        return [...$input, 'nickname' => 'Sandbox-'.substr($input['destination'], -4), 'simulated' => true];
+        return [...$input, 'nickname' => 'Player-'.substr($input['destination'], -4), 'simulated' => true];
     }
 }

@@ -518,7 +518,8 @@ class TransactionProcessor
 
                 return;
             }
-            if (in_array($raw['rc'], ['51', '52', '54', '57', '59', '72', '73', '84'], true)) {
+            // SKU Development memiliki satu hasil tetap, tanpa perpindahan ke seller lain.
+            if ($order->mode === 'sandbox' || in_array($raw['rc'], ['51', '52', '54', '57', '59', '72', '73', '84'], true)) {
                 $this->finish($order, 'failed');
             } else {
                 ProcessTransaction::dispatch($order->id)->onQueue('transactions')->afterCommit();
@@ -1059,7 +1060,7 @@ class TransactionProcessor
 
     public function poll(): void
     {
-        // Pesanan sandbox memakai skenario simulasi (misalnya TEST-PENDING) dan tidak dipulihkan poller.
+        // Pesanan sandbox memakai skenario tetap (misalnya DEV-PENDING) dan tidak dipulihkan poller.
         Transaction::where('status', 'pending')->where('mode', 'production')->where('created_at', '<', now()->subMinutes(15))
             ->eachById(function ($candidate) {
                 $track = DB::transaction(function () use ($candidate) {

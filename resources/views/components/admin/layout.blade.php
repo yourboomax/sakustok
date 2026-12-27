@@ -59,7 +59,7 @@
                     @endforeach
                 @endforeach
                 <hr>
-                <a href="{{ route('dashboard') }}"><x-sks-icon name="user" size="19" />Panel member</a>
+                <a href="{{ route('dashboard') }}"><x-sks-icon name="user" size="19" />Dashboard member</a>
                 <a href="{{ route('home') }}"><x-sks-icon name="globe" size="19" />Website publik</a>
                 <form method="POST" action="{{ route('logout') }}">@csrf<button><x-sks-icon name="logout" size="19" />Keluar</button></form>
             </nav>

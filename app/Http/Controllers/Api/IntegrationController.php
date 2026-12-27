@@ -21,10 +21,10 @@ class IntegrationController
             $input = $request->all();
             $validator = Validator::make($input, [
                 'action' => ['required', 'string', Rule::in(array_keys($actions))],
-                'ref' => ['required_if:action,status', 'nullable', 'string', 'regex:/^UJI-[A-Z0-9]{10}$/D'],
+                'ref' => ['required_if:action,status', 'nullable', 'string', 'regex:'.SandboxPlayground::REFERENCE],
             ]);
             if (array_diff_key($input, array_flip(['_token', 'action', 'ref'])) || $validator->fails()) {
-                $result['error'] = 'Pilih aksi yang tersedia dan gunakan referensi uji dari sesi ini. Parameter tambahan dilarang.';
+                $result['error'] = 'Pilih permintaan yang tersedia dan gunakan referensi dari sesi ini. Parameter tambahan tidak diterima.';
             } else {
                 $action = $input['action'];
                 $result = $sandbox->run($request->session(), $request->user()->id, $action, $action === 'status' ? $input['ref'] : null);

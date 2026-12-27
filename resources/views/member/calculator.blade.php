@@ -64,9 +64,9 @@
                             <p class="reseller-note">Tambahan saldo yang dibutuhkan <strong>{{ $rp($quote['shortage']) }}</strong>.</p>
                         @endif
                         @if ($channel === 'panel' && auth()->user()->isSpecial())
-                            <p class="text-sm text-amber-900">Pesanan manual mencabut Spesial saat saldo terpotong. Simulasi ini tidak mengubah level.</p>
+                            <p class="text-sm text-amber-900">Pesanan manual mencabut Spesial saat saldo terpotong. Perhitungan ini tidak mengubah level.</p>
                         @endif
-                        <p class="reseller-note">Simulasi memakai harga saat ini. Periksa kembali harga sebelum menjual.</p>
+                        <p class="reseller-note">Perhitungan memakai harga saat ini. Periksa kembali harga sebelum menjual.</p>
                     @else
                         <p class="reseller-note">Harga belum tersedia. Pilih produk lain untuk menghitung laba.</p>
                     @endif

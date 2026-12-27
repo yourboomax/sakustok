@@ -6,6 +6,7 @@ use App\Jobs\DispatchMemberWebhook;
 use App\Models\User;
 use App\Services\CredentialService;
 use App\Services\TransactionService;
+use App\Services\WalletService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -17,6 +18,7 @@ class IntegrationToolsTest extends TestCase
     use RefreshDatabase;
 
     private const PLAY = '/integrasi/playground';
+
     private const MONITOR = '/integrasi/webhook';
 
     protected function setUp(): void
@@ -33,10 +35,10 @@ class IntegrationToolsTest extends TestCase
         $before = DB::table('api_credentials')->first();
         $balances = DB::table('balances')->get();
         $this->actingAs($user)->get(self::PLAY)->assertOk()->assertDontSee('sks_prod_');
-        foreach (['balance' => '1000000', 'products' => 'TEST-TIMEOUT', 'success' => 'Transaksi berhasil.',
+        foreach (['balance' => '1000000', 'products' => 'DEV-TIMEOUT', 'success' => 'Transaksi berhasil.',
             'failed' => 'Transaksi gagal.', 'pending' => 'Transaksi sedang diproses.'] as $action => $expected) {
             $result = $this->post(self::PLAY, compact('action'))->assertOk()->assertSee($expected)
-                ->assertSee('<API_KEY_SANDBOX>')->assertDontSee($issued['secret'])->assertDontSee('sks_prod_')
+                ->assertSee('<API_KEY_DEVELOPMENT>')->assertDontSee($issued['secret'])->assertDontSee('sks_prod_')
                 ->assertDontSee('private.example.com')->viewData('result');
             $response = json_decode($result['response'], true);
             $this->assertSame($action === 'failed' ? '30' : '00', $response['code']);
@@ -82,7 +84,7 @@ class IntegrationToolsTest extends TestCase
     private function attempt(User $user, string $ref, string $mode, array $fields): int
     {
         $order = app(TransactionService::class)->create($user, [
-            'ref_id' => $ref, 'sku' => $mode === 'sandbox' ? 'TEST-SUCCESS' : 'FF70', 'destination' => '081234567890',
+            'ref_id' => $ref, 'sku' => $mode === 'sandbox' ? 'DEV-SUCCESS' : 'FF70', 'destination' => '081234567890',
         ], $mode);
 
         return DB::table('webhook_deliveries')->insertGetId($fields + [
@@ -96,7 +98,7 @@ class IntegrationToolsTest extends TestCase
         $this->seed();
         $user = User::factory()->create();
         $other = User::factory()->create();
-        app(\App\Services\WalletService::class)->creditDeposit($user->id, 1, 100000);
+        app(WalletService::class)->creditDeposit($user->id, 1, 100000);
         $this->attempt($other, 'OTHER', 'sandbox', ['http_status' => 204]);
         $this->attempt($user, 'REF_PROD', 'production', ['http_status' => 200]);
         $this->attempt($user, 'REF_OLD', 'sandbox', ['http_status' => 500, 'created_at' => now()->subDays(3)]);

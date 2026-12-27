@@ -22,24 +22,24 @@ class Seo
     {
         return [
             'tentang' => [
-                'title' => 'Tentang Kami',
-                'description' => 'Kenali SakuStok H2H, platform katalog produk digital untuk reseller pulsa dan top up game dengan panel dan API dalam satu akun.',
+                'title' => 'Tentang SakuStok',
+                'description' => 'SakuStok menyediakan pulsa, paket data, token PLN, voucher, dan top up game untuk konter, server pulsa, dan toko online dalam satu akun deposit.',
             ],
             'produk' => [
-                'title' => 'Daftar Layanan',
-                'description' => 'Daftar layanan SakuStok H2H: top up game, pulsa, paket data, voucher, streaming, PPOB, saldo reseller, dan API H2H.',
+                'title' => 'Produk dan Layanan',
+                'description' => 'Daftar operator, game, dan biller di SakuStok: top up game, pulsa, paket data, token PLN, voucher, serta TV dan streaming untuk reseller.',
             ],
             'faq' => [
                 'title' => 'Pertanyaan Umum',
-                'description' => 'Pertanyaan umum SakuStok H2H tentang cara menghubungkan toko lewat API, sinkronisasi produk, isi saldo, dan status transaksi.',
+                'description' => 'Jawaban tentang harga Basic dan Spesial, API key, deposit, status pending, dan pengembalian saldo di SakuStok.',
             ],
             'kontak' => [
-                'title' => 'Kontak Admin',
-                'description' => 'Hubungi admin SakuStok H2H untuk pertanyaan, pengaduan, atau bantuan transaksi. Sertakan ID referensi pesanan.',
+                'title' => 'Hubungi Kami',
+                'description' => 'Hubungi tim SakuStok untuk kendala transaksi, tagihan deposit, atau integrasi API. Sertakan referensi pesanan agar dapat langsung diperiksa.',
             ],
             'testimoni' => [
-                'title' => 'Testimoni',
-                'description' => 'Ulasan reseller SakuStok H2H yang sudah memakai panel dan API H2H untuk melayani pembelian pulsa dan top up game.',
+                'title' => 'Ulasan Reseller',
+                'description' => 'Ulasan dari reseller yang menjual pulsa, PPOB, dan top up game lewat web atau API H2H SakuStok.',
             ],
             'ketentuan' => [
                 'title' => 'Ketentuan Layanan',
@@ -63,7 +63,7 @@ class Seo
     {
         return [
             'title' => 'Dokumentasi API H2H',
-            'description' => 'Dokumentasi API H2H SakuStok: autentikasi HMAC, endpoint saldo, produk, cek ID, transaksi, webhook, dan sinkronisasi katalog.',
+            'description' => 'Dokumentasi API H2H SakuStok: autentikasi HMAC-SHA256, daftar harga, transaksi, cek status, callback, riwayat mutasi, dan sinkron katalog.',
         ];
     }
 
@@ -98,8 +98,8 @@ class Seo
     public static function catalogIndex(): array
     {
         return [
-            'title' => 'Katalog Produk Digital',
-            'description' => 'Katalog publik SakuStok H2H: daftar kategori produk digital seperti top up game, pulsa, paket data, voucher, streaming, dan PPOB untuk reseller.',
+            'title' => 'Katalog Produk',
+            'description' => 'Katalog SakuStok menurut kategori: top up game, pulsa, paket data, token PLN, voucher, serta TV dan streaming. Pilih kategori untuk melihat nominalnya.',
         ];
     }
 
@@ -107,8 +107,8 @@ class Seo
     public static function catalogCategory(string $name): array
     {
         return [
-            'title' => 'Produk '.$name,
-            'description' => 'Daftar layanan dan brand produk '.$name.' yang tersedia di katalog SakuStok H2H. Harga dan pembelian tersedia di panel member.',
+            'title' => $name.' untuk Reseller',
+            'description' => $name.' di SakuStok H2H. Pilih operator, game, atau layanan untuk melihat nominal yang tersedia. Harga reseller tampil setelah masuk.',
         ];
     }
 
@@ -116,8 +116,8 @@ class Seo
     public static function catalogBrand(string $brand, string $category): array
     {
         return [
-            'title' => $brand,
-            'description' => 'Layanan '.$brand.' dalam kategori '.$category.' di katalog SakuStok H2H. Harga dan pembelian tersedia di panel member.',
+            'title' => $brand.' – '.$category,
+            'description' => 'Daftar nominal '.$brand.' kategori '.$category.' untuk reseller. Pesan lewat web atau API H2H SakuStok. Harga reseller tampil setelah masuk.',
         ];
     }
 

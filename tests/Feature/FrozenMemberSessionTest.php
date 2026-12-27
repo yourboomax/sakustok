@@ -36,7 +36,7 @@ class FrozenMemberSessionTest extends TestCase
 
         foreach (['/dashboard', '/riwayat', '/mutasi', '/deposit/riwayat', '/laporan', '/daftar-harga',
             '/integrasi', '/integrasi/webhook', '/profile', '/profile/dua-langkah'] as $url) {
-            $this->get($url)->assertOk()->assertSee('Akun dibekukan. Panel dalam mode baca-saja.')
+            $this->get($url)->assertOk()->assertSee('Akun dibekukan dan dalam mode baca-saja.')
                 ->assertSee('Hubungi dukungan untuk meninjau pembekuan')->assertSee(route('company.page', 'kontak'))
                 ->assertDontSee('href="'.route('orders.create'), false)
                 ->assertDontSee('href="'.route('deposits.create').'"', false)
@@ -150,7 +150,7 @@ class FrozenMemberSessionTest extends TestCase
         $user = User::factory()->create(['role' => 'member', 'status' => 'active']);
         $admin = User::factory()->create(['role' => 'admin']);
         $order = app(TransactionService::class)->create($user, [
-            'ref_id' => 'WAIT-1', 'sku' => 'TEST-SUCCESS', 'destination' => '123456',
+            'ref_id' => 'WAIT-1', 'sku' => 'DEV-SUCCESS', 'destination' => '123456',
         ], 'sandbox');
         $delivery = DB::table('webhook_deliveries')->insertGetId([
             'transaction_id' => $order->id, 'attempt' => 1, 'url' => 'https://example.invalid/mock',

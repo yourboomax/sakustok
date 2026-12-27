@@ -1,88 +1,120 @@
 @php
-    $seo = \App\Support\Seo::companyPage($page);
-    $title = $seo['title'];
-    $jsonLd = [\App\Support\Seo::breadcrumb([['name' => 'Beranda', 'url' => \App\Support\Seo::url('/')], ['name' => $title, 'url' => \App\Support\Seo::url($page)]])];
+    use App\Support\Seo;
+    use App\Support\ServiceBrand;
+
+    $seo = Seo::companyPage($page);
+    $trail = [['name' => 'Beranda', 'url' => Seo::url('/')], ['name' => $seo['title'], 'url' => Seo::url($page)]];
+    $jsonLd = [Seo::breadcrumb($trail)];
     if ($page === 'faq') {
-        $jsonLd[] = \App\Support\Seo::faqPage($faq);
+        $jsonLd[] = Seo::faqPage($faq);
     }
+    $lead = [
+        'tentang' => 'Server H2H untuk konter, server pulsa, dan toko online yang menjual produk digital.',
+        'produk' => 'Pilih kategori untuk melihat operator, game, dan biller yang tersedia.',
+        'faq' => 'Harga, API key, deposit, dan status transaksi.',
+        'kontak' => 'Kendala transaksi, tagihan deposit, kerja sama, dan integrasi API.',
+        'testimoni' => 'Pengalaman reseller yang bertransaksi lewat web dan API.',
+        'ketentuan' => 'Berlaku untuk pembelian lewat web dan API H2H.',
+        'privasi' => 'Data yang kami simpan dan cara memintanya diperbaiki.',
+    ][$page];
 @endphp
-<!DOCTYPE html>
-<html lang="id">
-<head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <x-seo-head :title="\App\Support\Seo::pageTitle($title)" :description="$seo['description']" :canonical="\App\Support\Seo::url($page)" :json-ld="$jsonLd" />
-    <x-site-icons />
-    @vite(['resources/css/app.css', 'resources/js/app.js'])
-</head>
-<body class="portal-home font-sans antialiased">
-    <x-site-header />
-    <header class="site-section-title">
-        <div class="mx-auto max-w-6xl px-5 py-9 sm:px-8 sm:py-12"><p class="text-sm font-semibold uppercase tracking-widest text-indigo-700">SakuStok H2H</p><h1 class="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">{{ $title }}</h1></div>
-    </header>
-    <main class="mx-auto min-h-[40vh] max-w-6xl space-y-8 px-5 py-12 sm:px-8">
+<x-public-layout :title="Seo::pageTitle($seo['title'])" :description="$seo['description']" :canonical="Seo::url($page)"
+    :$jsonLd :$trail :heading="$seo['title']" :$lead :$company>
+    <main class="site-width page-body">
         @switch($page)
             @case('produk')
-                <div class="flex flex-wrap gap-3"><a class="sks-primary" href="{{ route('catalog.index') }}">Jelajahi katalog publik <x-sks-icon name="arrow" size="17" /></a></div>
-                <x-company-products :services="$services" />
-                @foreach ($catalog as $key => $items)
-                    <section id="{{ $key }}" class="scroll-mt-6 rounded-2xl border border-indigo-100 bg-white p-5 sm:p-7">
-                        <h2 class="text-xl font-bold">{{ $services[$key === 'ppob' ? 'listrik' : $key][0] ?? ucfirst($key) }}</h2>
-                        <p class="my-3 text-sm text-slate-600">{{ number_format($items->sum('total'), 0, ',', '.') }} produk dari {{ $items->count() }} layanan. Harga tersedia di panel member.</p>
-                        <div class="public-brand-grid grid grid-cols-3 gap-2 sm:grid-cols-4 sm:gap-3 lg:grid-cols-6">
-                            @foreach ($items as $item)
-                                <a class="brand-card" href="{{ route('orders.create', ['layanan' => $key, 'brand' => $item->brand]) }}">
-                                    <x-brand-logo :brand="$item->brand" :type="$key" size="60" />
-                                    <strong>{{ \App\Support\ServiceBrand::label($item->brand) }}</strong>
+                @if ($types)
+                    <nav class="type-links" aria-label="Kategori produk">
+                        @foreach ($types as $type => $label)
+                            <a href="#{{ $type }}"><x-category-icon :type="\App\Services\MemberServices::icon($type)" :size="26" />{{ $label }}</a>
+                        @endforeach
+                    </nav>
+                @endif
+                @forelse ($types as $type => $label)
+                    @php($brands = $catalog[$type]->sortBy(fn ($item) => ServiceBrand::order($item->brand)))
+                    <section id="{{ $type }}" class="type-section">
+                        <div class="shop-heading">
+                            <div>
+                                <h2>{{ $label }}</h2>
+                                <p>{{ number_format($brands->sum('total'), 0, ',', '.') }} produk dari {{ $brands->count() }} layanan</p>
+                            </div>
+                            @if ($brands->count() > 12)
+                                <a class="site-text-link" href="{{ route('catalog.index') }}">Lihat semua <x-sks-icon name="arrow" size="16" /></a>
+                            @endif
+                        </div>
+                        <div class="public-brand-grid">
+                            @foreach ($brands->take(12) as $item)
+                                <a class="brand-card" href="{{ route('orders.create', ['layanan' => $type, 'brand' => $item->brand]) }}">
+                                    <x-brand-logo :brand="$item->brand" :$type size="60" />
+                                    <strong>{{ ServiceBrand::label($item->brand) }}</strong>
                                     <small>{{ number_format($item->total, 0, ',', '.') }} produk</small>
                                 </a>
                             @endforeach
                         </div>
                     </section>
-                @endforeach
+                @empty
+                    <p>Katalog sedang diperbarui. Lihat <a href="{{ route('status') }}">status layanan</a> untuk informasi terbaru.</p>
+                @endforelse
+                <x-reseller-cta />
                 @break
             @case('kontak')
-                <x-company-contact :company="$company" />
+                <x-company-contact :$company />
                 @break
             @case('faq')
-                <x-company-faq :items="$faq" :minimum="$minimum" />
+                <x-company-faq :items="$faq" :$minimum />
                 @break
             @case('testimoni')
-                <x-company-testimonials :testimonials="$testimonials" />
+                <x-company-testimonials :$testimonials />
                 @break
             @case('tentang')
-                <div class="grid items-center gap-10 md:grid-cols-[1.25fr_1fr]">
-                    <article class="space-y-5 text-lg leading-8 text-slate-700">
-                        <h2 class="text-3xl font-bold leading-tight text-slate-950">Satu akun untuk berjualan dari konter maupun toko online</h2>
-                        <p>SakuStok membantu reseller melayani pembelian pulsa dan top up game. Pemilik konter bisa memasukkan pesanan lewat panel, sedangkan pengelola toko online dapat menghubungkan sistem mereka melalui API H2H.</p>
-                        <p>Kedua jalur menggunakan katalog dan saldo yang sama. Setiap pesanan memiliki nomor referensi untuk memeriksa status dan mencocokkan perubahan saldo.</p>
-                        <div class="flex flex-wrap gap-3"><a class="sks-primary" href="{{ route('company.page', 'produk') }}">Daftar layanan</a><a class="sks-secondary" href="{{ route('company.page', 'kontak') }}">Kontak admin</a></div>
+                <div class="about">
+                    <article class="prose-page">
+                        <h2>Satu akun untuk konter, server pulsa, dan toko online</h2>
+                        <p>SakuStok menyediakan pulsa, paket data, token PLN, voucher, dan top up game untuk dijual kembali. Pemilik konter memesan lewat web. Pengelola server pulsa dan toko online mengirim pesanan dari sistemnya sendiri lewat API H2H.</p>
+                        <p>Kedua jalur memakai katalog dan saldo deposit yang sama. Setiap pesanan punya nomor referensi, sehingga status, nomor seri, dan perubahan saldo dapat dicocokkan kapan saja.</p>
+                        <h2>Cara kami menangani transaksi</h2>
+                        <p>Saldo dipotong saat pesanan diterima. Pesanan yang belum mendapat status akhir tetap pending dan terus diperiksa. Jika pesanan dipastikan gagal, saldo kembali otomatis dan tercatat di riwayat mutasi.</p>
                     </article>
-                    <x-phone-preview />
+                    @if ($directory)
+                        <dl class="about-facts">
+                            @foreach ([
+                                [array_sum($totals), 'produk aktif'],
+                                [count(array_unique(array_column($directory, 'label'))), 'operator, game, dan biller'],
+                                [count(array_filter($totals)), 'kategori produk'],
+                            ] as [$value, $label])
+                                <div><dt>{{ $label }}</dt><dd>{{ number_format($value, 0, ',', '.') }}</dd></div>
+                            @endforeach
+                        </dl>
+                    @endif
                 </div>
+                <x-reseller-cta />
                 @break
             @case('ketentuan')
-                <article class="mx-auto max-w-3xl space-y-5 leading-7">
-                    <h2 class="text-xl font-bold">Akun dan akses</h2><p>Gunakan email yang dapat Anda akses dan verifikasi sebelum melakukan transaksi. Simpan kata sandi dan kunci API secara rahasia. Jika akses diduga disalahgunakan, perbarui kredensial dan hubungi admin.</p>
-                    <h2 class="text-xl font-bold">Pembelian dan saldo</h2><p>Periksa produk, harga, ID tujuan, dan zona sebelum konfirmasi. Saldo dipotong saat pesanan diterima. Saldo dikembalikan otomatis jika pesanan dipastikan gagal. Status tertunda bukan kegagalan. Gunakan referensi yang sama untuk pengecekan ulang.</p>
-                    <h2 class="text-xl font-bold">Level dan harga</h2><p>Akun baru memakai harga Basic. Setelah satu pesanan API produksi sukses, harga Spesial berlaku untuk pesanan API berikutnya. Pesanan manual di panel memakai harga Basic dan mencabut level Spesial saat saldo dipotong, termasuk bila pesanan kemudian dikembalikan. Hanya admin yang dapat memulihkan level tersebut.</p>
-                    <h2 id="deposit" class="scroll-mt-28 text-xl font-bold">Deposit dan pengaduan</h2>
+                <article class="prose-page">
+                    <h2>Akun dan akses</h2>
+                    <p>Gunakan email yang dapat Anda akses dan verifikasi sebelum melakukan transaksi. Simpan kata sandi dan kunci API secara rahasia. Jika akses diduga disalahgunakan, perbarui kredensial dan hubungi kami.</p>
+                    <h2>Pembelian dan saldo</h2>
+                    <p>Periksa produk, harga, ID tujuan, dan zona sebelum konfirmasi. Saldo dipotong saat pesanan diterima. Saldo dikembalikan otomatis jika pesanan dipastikan gagal. Status pending bukan kegagalan. Gunakan referensi yang sama untuk pengecekan ulang.</p>
+                    <h2>Level dan harga</h2>
+                    <p>Akun baru memakai harga Basic. Setelah satu pesanan API Production sukses, harga Spesial berlaku untuk pesanan API berikutnya. Pesanan lewat web memakai harga Basic dan mencabut level Spesial saat saldo dipotong, termasuk bila pesanan kemudian dikembalikan. Hanya admin yang dapat memulihkan level tersebut.</p>
+                    <h2 id="deposit">Deposit dan pengaduan</h2>
                     <p>Saldo deposit digunakan untuk membeli produk SakuStok. Sisa saldo tidak dapat ditarik tunai atau dicairkan ke rekening. Pengembalian untuk pesanan yang dipastikan gagal masuk kembali ke saldo SakuStok.</p>
-                    <p>Periksa nominal, tarif layanan, total bayar, dan saldo yang akan masuk sebelum menyetujui tagihan. Biaya admin, biaya kanal pelanggan, dan kode unik yang ditampilkan ditambahkan ke total bayar. Komponen tersebut tidak menambah saldo. Potongan layanan mengurangi saldo yang masuk. Biaya pemrosesan yang menjadi tanggungan SakuStok tidak dipotong lagi dari saldo.</p>
-                    <p>Bayar tepat sesuai tagihan sebelum batas waktu. Jika nominal tidak sesuai atau saldo belum masuk, jangan membayar ulang. Pembayaran setelah kedaluwarsa memerlukan pemeriksaan admin. Sertakan referensi melalui <a href="{{ route('company.page', 'kontak') }}" class="font-bold text-indigo-700 underline">formulir kontak</a>.</p>
+                    <p>Periksa nominal, tarif layanan, total bayar, dan saldo yang akan masuk sebelum menyetujui tagihan. Biaya admin, biaya kanal pembayaran, dan kode unik yang ditampilkan ditambahkan ke total bayar. Komponen tersebut tidak menambah saldo. Potongan layanan mengurangi saldo yang masuk. Biaya pemrosesan yang menjadi tanggungan SakuStok tidak dipotong lagi dari saldo.</p>
+                    <p>Bayar tepat sesuai tagihan sebelum batas waktu. Jika nominal tidak sesuai atau saldo belum masuk, jangan membayar ulang. Pembayaran setelah kedaluwarsa memerlukan pemeriksaan admin. Sertakan referensi melalui <a href="{{ route('company.page', 'kontak') }}">formulir kontak</a>.</p>
                 </article>
                 @break
             @case('privasi')
-                <article class="mx-auto max-w-3xl space-y-5 leading-7">
-                    <h2 class="text-xl font-bold">Data yang digunakan</h2><p>Nama dan email digunakan untuk akun serta komunikasi. Tujuan pesanan, referensi, riwayat saldo, serta log akses digunakan untuk memproses transaksi dan memeriksa masalah. Data yang diperlukan untuk pemenuhan pesanan dan pembayaran diteruskan kepada penyedia terkait.</p>
-                    <h2 class="text-xl font-bold">Nomor WhatsApp</h2>
+                <article class="prose-page">
+                    <h2>Data yang digunakan</h2>
+                    <p>Nama dan email digunakan untuk akun serta komunikasi. Tujuan pesanan, referensi, riwayat saldo, serta log akses digunakan untuk memproses transaksi dan memeriksa masalah. Data yang diperlukan untuk pemenuhan pesanan dan pembayaran diteruskan kepada penyedia terkait.</p>
+                    <h2>Nomor WhatsApp</h2>
                     <p>Nomor WhatsApp Indonesia wajib saat mendaftar. Kami menyimpannya di profil sebagai kontak akun. Kami menyeragamkan penulisan nomor ke format 628… untuk mencegah penggunaan nomor yang sama pada beberapa akun.</p>
                     <p>Anda dapat memperbarui nomor di profil saat akun aktif. Admin dapat melihat dan memperbaruinya untuk mengelola akun. Saat admin membuat atau memperbarui profil member, nomor turut tercatat dalam riwayat audit. Tautan verifikasi akun dan pengaturan ulang kata sandi dikirim melalui email. Kami tidak menggunakan OTP WhatsApp untuk verifikasi akun.</p>
-                    <h2 class="text-xl font-bold">Pesan dan publikasi</h2><p>Pesan kontak disimpan untuk ditinjau admin. Alamat newsletter disimpan saat Anda mendaftar. Testimoni hanya ditampilkan setelah persetujuan Anda dan peninjauan admin.</p>
-                    <p>Untuk berhenti berlangganan, meminta koreksi data, atau menarik testimoni, kirim permintaan melalui <a class="font-bold text-indigo-700 underline" href="{{ route('company.page', 'kontak') }}">Kontak Admin</a>.</p>
+                    <h2>Pesan dan publikasi</h2>
+                    <p>Pesan dari formulir kontak disimpan untuk ditindaklanjuti. Alamat email disimpan saat Anda berlangganan kabar produk. Ulasan hanya ditampilkan setelah persetujuan Anda dan peninjauan admin.</p>
+                    <p>Untuk berhenti berlangganan, meminta koreksi data, atau menarik ulasan, kirim permintaan lewat <a href="{{ route('company.page', 'kontak') }}">halaman kontak</a>.</p>
                 </article>
+                @break
         @endswitch
     </main>
-    <x-company-footer />
-</body>
-</html>
+</x-public-layout>

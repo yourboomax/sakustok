@@ -6,26 +6,26 @@
         <p>Harga Rp{{ number_format($order->price, 0, ',', '.') }} · Modal Rp{{ number_format($order->cost, 0, ',', '.') }} · SN {{ $order->sn ?: 'Belum tersedia' }}</p>
         @foreach ($entries as $entry)<p class="text-sm">{{ $entry->type }}: Rp{{ number_format($entry->amount, 0, ',', '.') }} · Saldo akhir Rp{{ number_format($entry->balance_after, 0, ',', '.') }}</p>@endforeach
     </x-admin.card>
-    <x-admin.card title="Percobaan ke pemasok">
+    <x-admin.card title="Pengiriman ke pemasok">
         @forelse ($order->attempts as $attempt)
             <details class="rounded-xl border p-4">
                 <summary class="cursor-pointer list-none break-all font-semibold">{{ $attempt->supplier_ref_id }} · {{ $attempt->result }}{{ $attempt->trust ? ' · '.$attempt->trust : '' }} · Lihat data asli</summary>
                 <pre class="mt-3 overflow-x-auto rounded-lg bg-slate-950 p-4 text-xs leading-6 text-slate-100">{{ json_encode(['request' => $attempt->request, 'response' => $attempt->raw_response], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE) }}</pre>
             </details>
-        @empty<p>Belum ada percobaan.</p>@endforelse
+        @empty<p>Belum ada pengiriman.</p>@endforelse
     </x-admin.card>
     <x-admin.card title="Webhook member" id="webhook">
         <nav class="flex flex-wrap gap-3 text-sm font-semibold" aria-label="Filter webhook">
-            @foreach ([0 => 'Semua percobaan', 1 => 'Perlu kirim ulang'] as $filter => $label)
+            @foreach ([0 => 'Semua pengiriman', 1 => 'Perlu kirim ulang'] as $filter => $label)
                 <a href="{{ route('admin.transactions.show', ['transaction' => $order, 'retry_only' => $filter]) }}#webhook"
                    @if ($retryOnly === (bool) $filter) aria-current="page" @endif
                    @class(['rounded-lg px-3 py-2', 'bg-indigo-700 text-white' => $retryOnly === (bool) $filter, 'bg-slate-100 text-indigo-800' => $retryOnly !== (bool) $filter])>{{ $label }}</a>
             @endforeach
         </nav>
-        <p class="text-sm text-slate-600">Satu transaksi dapat memiliki beberapa event, misalnya event final lalu pelepasan SN. Setiap event dinilai dan dikirim ulang terpisah. Filter menampilkan kegagalan terakhir per event tanpa bukti penerimaan, klaim atau jadwal aktif. Cocokkan dengan log penerima sebelum mengambil tindakan. Hasil tidak pasti perlu diperiksa di semua percobaan.</p>
+        <p class="text-sm text-slate-600">Satu transaksi dapat memiliki beberapa event, misalnya event final lalu pelepasan SN. Setiap event dinilai dan dikirim ulang terpisah. Filter menampilkan kegagalan terakhir per event tanpa bukti penerimaan, klaim atau jadwal aktif. Cocokkan dengan log penerima sebelum mengambil tindakan. Hasil tidak pasti perlu diperiksa di semua pengiriman.</p>
         @forelse ($webhooks as $item)
             <article class="space-y-3 rounded-xl border p-4 text-sm">
-                <h3 class="font-semibold">Event {{ $item->event_no }} · Percobaan {{ $item->attempt }} · HTTP {{ $item->http_status ?? 'Belum ada respons' }}</h3>
+                <h3 class="font-semibold">Event {{ $item->event_no }} · Pengiriman ke-{{ $item->attempt }} · HTTP {{ $item->http_status ?? 'Belum ada respons' }}</h3>
                 <dl class="grid gap-3 sm:grid-cols-2">
                     <div><dt class="text-slate-600">ID event</dt><dd class="break-all font-mono">{{ $item->event_id ?? 'Belum tercatat' }}</dd></div>
                     <div><dt class="text-slate-600">Hasil</dt><dd>{{ $item->outcome ?? 'Belum tercatat' }}</dd></div>
@@ -48,7 +48,7 @@
                 @endif
             </article>
         @empty
-            <p class="text-sm">{{ $retryOnly ? 'Tidak ada kegagalan yang sesuai filter.' : 'Belum ada percobaan webhook.' }}</p>
+            <p class="text-sm">{{ $retryOnly ? 'Tidak ada kegagalan yang sesuai filter.' : 'Belum ada pengiriman webhook.' }}</p>
         @endforelse
     </x-admin.card>
     <x-admin.card title="{{ $order->needs_review ? 'Perlu tinjauan' : 'Tindakan admin' }}">

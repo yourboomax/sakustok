@@ -36,11 +36,11 @@
                 <ol class="website-steps">
                     <li><strong>Terima nomor tiket</strong><p>Rencana toko tersimpan di Tiket bantuan. Anda dapat menambahkan rincian kapan saja selama tiket terbuka.</p></li>
                     <li><strong>Diskusikan dengan admin</strong><p>Sepakati fitur, biaya, dan jadwal terlebih dahulu. Pengajuan ini tidak memotong saldo atau mendaftarkan domain.</p></li>
-                    <li><strong>Siapkan integrasi</strong><p>Jika Anda sudah punya developer, gunakan sandbox untuk menguji pesanan dan callback sebelum menerima pelanggan.</p></li>
+                    <li><strong>Siapkan integrasi</strong><p>Jika Anda sudah punya developer, gunakan kunci Development untuk menyelesaikan alur pesanan dan callback sebelum menerima pelanggan.</p></li>
                 </ol>
                 <div class="reseller-choices mt-auto">
                     <a href="{{ route('docs') }}" class="sks-secondary">Dokumentasi API</a>
-                    <a href="{{ route('integration.playground') }}" class="sks-secondary">Coba sandbox</a>
+                    <a href="{{ route('integration.playground') }}" class="sks-secondary">Playground API</a>
                 </div>
             </aside>
         </div>

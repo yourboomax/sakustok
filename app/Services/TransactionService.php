@@ -90,7 +90,9 @@ class TransactionService
                         MemberLevel::transition($transaction, manual: true);
                     }
                 }
-                ProcessTransaction::dispatch($transaction->id)->onQueue('transactions')->afterCommit();
+                // Pesanan Development dijawab driver lokal, jadi hasilnya tidak perlu menunggu worker antrean.
+                ProcessTransaction::dispatch($transaction->id)->onConnection($order['mode'] === 'sandbox' ? 'sync' : null)
+                    ->onQueue('transactions')->afterCommit();
 
                 return $transaction;
             }, 3);

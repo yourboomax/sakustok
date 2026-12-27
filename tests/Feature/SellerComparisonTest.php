@@ -147,7 +147,7 @@ class SellerComparisonTest extends TestCase
         });
         foreach (['cepat' => [$fast, $steady], 'andal' => [$steady, $fast], 'biaya' => [$cheap, $steady]] as $strategy => [$one, $two]) {
             $response = $this->get('/admin/pemasok/'.$this->product->id.'?pilih='.$strategy)
-                ->assertOk()->assertSee('Sampel simulasi')->assertSee('83,33%')->assertSee('3 dtk')
+                ->assertOk()->assertSee('Data pengembangan')->assertSee('83,33%')->assertSee('3 dtk')
                 ->assertDontSee('private-')->assertDontSee('0012345678');
             $rows = $response->viewData('rows');
             $this->assertSame([$one->id, $two->id], [$rows[0]['seller']->id, $rows[1]['seller']->id]);
@@ -165,7 +165,7 @@ class SellerComparisonTest extends TestCase
         $this->attempt($seller->id, 10, 'success', ['environment' => 'live']);
         $this->attempt($seller->id, 20, 'failed');
         $this->get('/admin/pemasok/'.$this->product->id.'?pilih=andal')
-            ->assertOk()->assertSee('Riwayat aktual')->assertSee('100,00%')->assertSee('Tidak ada kandidat');
+            ->assertOk()->assertSee('Riwayat transaksi')->assertSee('100,00%')->assertSee('Tidak ada kandidat');
         foreach (range(1, 20) as $i) {
             $this->seller(18000, ['supplier' => 'digiflazz']);
         }

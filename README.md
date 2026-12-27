@@ -46,7 +46,7 @@ DB_CONNECTION=sqlite DB_DATABASE=:memory: "$PHP" artisan test --filter='Performa
 
 Tes merender halaman kosong terlebih dahulu, lalu mengukur permintaan Laravel hingga HTML selesai dirender pada 1.000 dan 100.000 transaksi sintetis untuk 23 member. Waktu pengisian data dicatat terpisah. Jumlah kueri harus sama pada kedua volume, maksimal 10 untuk `/admin` dan 3 untuk `/admin/transaksi`. Bandingkan durasi pada perangkat dan basis data yang sama karena PRD v4 tidak menetapkan batas waktu mutlak untuk kedua halaman ini. Tes juga memeriksa omzet, modal, dan laba pada batas hari dan bulan WIB.
 
-- Opsional: jalankan `"$PHP" artisan db:seed` untuk menyiapkan SKU khusus sandbox API, bukan produk operasional. Sandbox API member memakai SKU `TEST-SUCCESS`, `TEST-FAILED`, `TEST-PENDING`, dan `TEST-TIMEOUT`; sandbox terpisah dan tidak mendebit saldo panel.
+- Jalankan `"$PHP" artisan db:seed` satu kali untuk menyiapkan SKU Development: `DEV-SUCCESS`, `DEV-FAILED`, `DEV-PENDING`, dan `DEV-TIMEOUT`. SKU ini terpisah dari produk operasional dan tidak mendebit saldo deposit.
 - Transaksi panel hanya dapat diaktifkan setelah username, API key, dan callback resmi pemasok tersedia. Deposit memerlukan kredensial gateway, URL HTTPS publik, dan penerimaan callback yang tervalidasi. Ketika konfigurasi belum lengkap, server menolak operasi dengan aman.
 - Driver `digiflazz` menggunakan API resmi prabayar, `max_price`, dan referensi tetap untuk pengecekan status. Verifikasi sandbox resmi, keamanan, rekonsiliasi, penanganan review manual, worker persisten dan konkurensi sebelum mengaktifkan layanan nyata.
 

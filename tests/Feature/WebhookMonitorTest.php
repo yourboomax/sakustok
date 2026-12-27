@@ -19,7 +19,7 @@ class WebhookMonitorTest extends TestCase
     private function insert(User $member, string $ref, array $fields): void
     {
         $order = app(TransactionService::class)->create($member, [
-            'sku' => 'TEST-SUCCESS', 'destination' => '00123', 'ref_id' => $ref,
+            'sku' => 'DEV-SUCCESS', 'destination' => '00123', 'ref_id' => $ref,
         ], 'sandbox');
         DB::table('webhook_deliveries')->insert($fields + [
             'transaction_id' => $order->id, 'attempt' => 1, 'created_at' => now(),
@@ -53,7 +53,7 @@ class WebhookMonitorTest extends TestCase
         $this->assertStringContainsString('Penerimaan belum pasti', $data['attempts']->first()->hint);
         $this->assertSame(0, $monitor->search($member->id, ['mode' => 'production'])['attempts']->total());
         $this->actingAs($member)->get(route('integration.monitor', [...$filters, 'page' => 2]))
-            ->assertOk()->assertSee('16 percobaan sesuai filter')->assertSee('A_ERROR1')
+            ->assertOk()->assertSee('16 pengiriman sesuai filter')->assertSee('A_ERROR1')
             ->assertDontSee(['A_ERROR2', 'A_OTHER', 'AXNOT_LITERAL', 'A_TOO_OLD', 'private.example.test'])
             ->assertViewHas('attempts', function ($rows) use ($filters) {
                 parse_str(parse_url($rows->previousPageUrl(), PHP_URL_QUERY), $query);

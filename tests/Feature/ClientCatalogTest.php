@@ -34,7 +34,7 @@ class ClientCatalogTest extends TestCase
         $this->assertStringContainsString("ML86,'=SUM(1)", $csv);
         $this->assertStringContainsString('19500,active', $csv);
         $this->assertStringNotContainsString('DEMO-ML86', $csv);
-        $this->assertStringNotContainsString('TEST-SUCCESS', $csv);
+        $this->assertStringNotContainsString('DEV-SUCCESS', $csv);
         $this->assertStringNotContainsString('seller', $csv);
     }
 

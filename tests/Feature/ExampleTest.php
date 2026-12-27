@@ -13,8 +13,9 @@ class ExampleTest extends TestCase
     public function test_company_pages_footer_and_navigation(): void
     {
         foreach (['/', '/tentang', '/faq', '/produk', '/testimoni', '/kontak', '/ketentuan', '/privasi'] as $url) {
-            $this->get($url)->assertOk()->assertSee('Company')->assertSee('Kontak Admin')->assertSee('Newsletter')
-                ->assertDontSee('ikon-lanjut')->assertDontSee('→')->assertDontSee('↗')->assertDontSee('vip-reseller.co.id');
+            $this->get($url)->assertOk()->assertSee('Dokumentasi API')->assertSee('Hubungi kami')->assertSee('Kabar produk dan pembaruan API')
+                ->assertDontSee('ikon-lanjut')->assertDontSee('→')->assertDontSee('↗')->assertDontSee('vip-reseller.co.id')
+                ->assertDontSee('Panel member', false)->assertDontSee('Kontak Admin');
         }
     }
 
