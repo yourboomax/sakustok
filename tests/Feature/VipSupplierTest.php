@@ -511,7 +511,8 @@ class VipSupplierTest extends TestCase
         $this->assertSame(1, $product->sellers()->count());
         $this->post('/admin/katalog/'.$offer->id, [...$input, 'equivalent' => '1'])->assertSessionHasNoErrors();
         $this->assertSame(['digiflazz', 'vip'], $product->sellers()->available()->pluck('supplier')->all());
-        $this->assertStringContainsString('"equivalent":true', DB::table('audit_logs')->where('action', 'catalog.imported')->value('after'));
+        // MySQL menata ulang spasi pada kolom JSON, jadi bandingkan isinya, bukan teks mentahnya.
+        $this->assertTrue(json_decode(DB::table('audit_logs')->where('action', 'catalog.imported')->value('after'), true)['equivalent']);
 
         $offer = DB::table('catalog_offers')->where('buyer_sku_code', 'game:RBX400')->first();
         $new = app(ImportCatalogOffer::class)->import($admin, $offer->id, ['target' => 'new', 'version' => $offer->catalog_sync_id, 'sku' => 'RBX400',
