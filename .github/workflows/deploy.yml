@@ -20,13 +20,16 @@ concurrency:
 jobs:
     deploy:
         name: Rilis ke sakustok.id
+        # Log Actions di repo publik terbaca siapa pun, termasuk host dan pengguna server. Selama repo
+        # publik, pengelola merilis lewat SSH sesuai docs/runbook-rilis.md.
         if: >-
-            (github.event_name == 'workflow_dispatch' &&
+            github.event.repository.private &&
+            ((github.event_name == 'workflow_dispatch' &&
             github.ref == 'refs/heads/main') ||
             (github.event_name == 'workflow_run' &&
             github.event.workflow_run.conclusion == 'success' &&
             github.event.workflow_run.head_branch == 'main' &&
-            github.event.workflow_run.event == 'push')
+            github.event.workflow_run.event == 'push'))
         runs-on: ubuntu-latest
         timeout-minutes: 20
         environment: production

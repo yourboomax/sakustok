@@ -63,9 +63,8 @@ jobs:
                       shard: 3
                       timeout: 20
         name: MySQL 8.4 InnoDB / PHP ${{ matrix.php }} / ${{ matrix.suite.name }}
-        # Saat kuota runner GitHub habis, pemilik repo dapat mengisi variabel CI_RUNNER dengan label
-        # runner Linux sendiri. Workflow deploy sengaja tidak memakainya.
-        runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+        # Jangan diganti ke runner sendiri: di repo publik, PR dari luar dapat menjalankan kode di mesin itu.
+        runs-on: ubuntu-latest
         timeout-minutes: ${{ matrix.suite.timeout }}
         env:
             APP_ENV: testing
