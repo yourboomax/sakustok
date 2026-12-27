@@ -3,7 +3,7 @@
 @php
     $categories = \App\Actions\MemberPanel::CATEGORIES;
     $serviceName = ServiceBrand::label($initialBrand);
-    $regionName = $region === null ? null : GameRegion::label($region);
+    $regionName = $region === null ? null : GameRegion::label($region, $initialBrand);
     $isMlbb = $initialCategory === 'game' && \App\Services\H2hPricing::brand($initialBrand) === 'mobile legends';
     $targetRegion = $verifiedTarget['region'] ?? null;
 @endphp
@@ -91,11 +91,11 @@
                                 @foreach (array_keys($regions) as $code)
                                     <a class="region-chip" @if ($region === $code) aria-current="true" @endif
                                        href="{{ route('orders.create', ['layanan' => $initialCategory, 'brand' => $initialBrand, 'jenis' => $initialSection, 'region' => $code]) }}">
-                                        <x-region-flag :code="$code" /><span>{{ GameRegion::label($code) }}</span>
+                                        <x-region-flag :code="$code" /><span>{{ GameRegion::label($code, $initialBrand) }}</span>
                                     </a>
                                 @endforeach
                             </div>
-                            <p>{{ $region === GameRegion::UNKNOWN ? 'Wilayah paket ini belum pasti. Tanyakan admin sebelum membeli.' : 'Paket hanya masuk ke akun '.$serviceName.' wilayah '.$regionName.'.' }}</p>
+                            <p>{{ $region === GameRegion::UNKNOWN ? (GameRegion::applies($initialBrand) ? 'Wilayah paket ini belum pasti. Tanyakan admin sebelum membeli.' : 'Paket reguler '.$serviceName.'. Pilih wilayah lain bila akun terdaftar di negara tersebut.') : 'Paket hanya masuk ke akun '.$serviceName.' wilayah '.$regionName.'.' }}</p>
                         </div>
                     @endif
                     @if ($targetRegion && $region !== null && $targetRegion !== $region)

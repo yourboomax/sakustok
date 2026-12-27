@@ -22,35 +22,23 @@ use App\Services\WalletService;
 use Closure;
 use Illuminate\Database\Events\TransactionCommitted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Concerns\FakesOmnisaku;
 use Tests\TestCase;
 
-/** Kontrak privat v1 dengan skema dan fixture sintetis dari Omnisaku. */
+/** Produk digital lewat kontrak H2H v1, saat Digiflazz masih menjadi sumber utama. */
 class OmnisakuDigitalTest extends TestCase
 {
-    use RefreshDatabase;
-
-    private const SECRET = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+    use FakesOmnisaku, RefreshDatabase;
 
     private const PASSWORD = 'Rahasia-Pembeli-9';
 
     private User $member;
-
-    private string $directory;
-
-    /** Lingkungan yang dinyatakan server pada setiap balasan. */
-    private string $environment = 'live';
-
-    private string $secret = self::SECRET;
-
-    /** @var list<array{endpoint: string, body: array}> */
-    private array $calls = [];
 
     protected function setUp(): void
     {
@@ -61,68 +49,24 @@ class OmnisakuDigitalTest extends TestCase
             'h2h.driver' => 'digiflazz', 'h2h.testing' => false, 'h2h.catalog_driver' => 'digiflazz', 'h2h.shared_account' => false,
             'h2h.username' => 'buyer-a', 'h2h.key' => 'dummy-key', 'h2h.callback_secret' => 'test-only',
         ]);
-        $this->directory = sys_get_temp_dir().'/sks-partner-'.bin2hex(random_bytes(6));
-        mkdir($this->directory, 0700);
-        $this->beforeApplicationDestroyed(function () {
-            array_map('unlink', glob($this->directory.'/*'));
-            rmdir($this->directory);
-        });
-        config(['partners.omnisaku' => ['mode' => 'live', 'directory' => $this->directory]]);
-        $this->key();
+        $this->prepareKeys();
         DB::table('settings')->updateOrInsert(['key' => 'trading_mode'], ['value' => 'live']);
         $this->member = User::factory()->create();
         app(WalletService::class)->creditDeposit($this->member->id, 1, 20000);
     }
 
-    private function key(array $change = [], string $environment = 'live', int $mode = 0600): void
-    {
-        $file = $this->directory.'/sakustok-'.$environment.'.json';
-        file_put_contents($file, json_encode(['partner' => 'sakustok', 'environment' => $environment, 'key_id' => 'odk_contoh',
-            'secret' => self::SECRET, 'created_at' => '2026-12-27T11:00:00+07:00', ...$change]));
-        chmod($file, $mode);
-    }
-
-    /** Balasan berupa [status HTTP, isi] atau null untuk koneksi putus. Setiap permintaan diperiksa tanda tangannya. */
-    private function partner(Closure $reply): void
-    {
-        $nonces = [];
-        Http::fake(['https://omnisaku.com/api/partner/v1/digital/*' => function (Request $request) use ($reply, &$nonces) {
-            $path = parse_url($request->url(), PHP_URL_PATH);
-            [$time, $nonce] = [$request->header('X-Timestamp')[0], $request->header('X-Nonce')[0]];
-            $this->assertSame('POST', $request->method());
-            $this->assertSame('sakustok', $request->header('X-Partner')[0]);
-            $this->assertMatchesRegularExpression('/\A[0-9a-f]{32}\z/', $nonce);
-            $this->assertNotContains($nonce, $nonces);
-            $nonces[] = $nonce;
-            $this->assertSame(hash_hmac('sha256', "sakustok\nPOST\n{$path}\n{$time}\n{$nonce}\n".hash('sha256', $request->body()), $this->secret),
-                $request->header('X-Signature')[0]);
-            $endpoint = basename($path);
-            $this->calls[] = ['endpoint' => $endpoint, 'body' => $request->data()];
-            $answer = $reply($endpoint, $request->data());
-            if ($answer === null) {
-                return Http::failedConnection()($request);
-            }
-            [$status, $body] = $answer;
-
-            return Http::response($status < 300 ? ['success' => true, 'environment' => $this->environment, ...$body] : ['success' => false, ...$body], $status);
-        }]);
-    }
-
     private function item(array $change = []): array
     {
         return ['variant_id' => 1, 'sku' => 'UJIDIGITAL-1', 'product' => 'Produk uji', 'name' => 'Paket 1 bulan', 'type' => 'digital',
+            'category' => 'digital', 'region' => null, 'input_version' => null, 'nickname_check' => false, 'fields' => [$this->field('target', 'Email pembeli', null)],
             'origin' => 'omnisaku', 'unit_cost_idr' => 10000, 'price_unit' => 'per_order', 'available' => true, 'stock' => 5, ...$change];
     }
 
     private function state(string $reference, string $status, array $change = []): array
     {
         return ['data' => ['reference' => $reference, 'ref_id' => 'OS-1', 'variant_id' => 1, 'sku' => 'UJIDIGITAL-1', 'target' => 'uji@example.test',
+            'type' => 'digital', 'region' => null, 'target_zone' => null, 'quantity' => 1, 'delivered_quantity' => null, 'sn' => null,
             'total_cost_idr' => 10000, 'status' => $status, 'refunded' => false, 'refunded_amount_idr' => 0, ...$change]];
-    }
-
-    private function catalog(array $items): array
-    {
-        return [200, ['data' => $items, 'meta' => ['page' => 1, 'last_page' => 1, 'total' => count($items)]]];
     }
 
     /** Produk yang sudah diperiksa admin: modal 10.000, harga jual 15.000. */
@@ -132,7 +76,8 @@ class OmnisakuDigitalTest extends TestCase
         $product = Product::create(['sku' => 'UJIDIGITAL-1', 'name' => 'Paket 1 bulan', 'brand' => 'Produk uji', 'environment' => 'live',
             'status' => 'active', 'needs_zone' => false, 'input_profile' => 'buyer']);
         $product->price()->create(['tier' => 'public', 'price' => 15000, 'min_margin' => 500]);
-        $product->sellers()->create(['supplier' => 'omnisaku', 'buyer_sku_code' => '1:UJIDIGITAL-1', 'cost' => 10000, 'priority' => 1]);
+        $product->sellers()->create(['supplier' => 'omnisaku', 'buyer_sku_code' => '1:UJIDIGITAL-1', 'cost' => 10000, 'priority' => 1,
+            'terms' => ['type' => 'digital', 'region' => null, 'input_version' => null, 'nickname' => false, 'input' => null]]);
 
         return $product;
     }
@@ -151,11 +96,6 @@ class OmnisakuDigitalTest extends TestCase
         }
 
         return $order->refresh();
-    }
-
-    private function endpoints(): array
-    {
-        return array_count_values(array_column($this->calls, 'endpoint'));
     }
 
     private function assertMoney(string $status, int $refunds): void
@@ -177,7 +117,7 @@ class OmnisakuDigitalTest extends TestCase
         $this->assertSame(['UJIDIGITAL-1', 'inactive', true, 'digital', 'buyer', false],
             [$product->sku, $product->status, $product->locked, $product->category->type, $product->input_profile, $product->needs_zone]);
         $this->assertSame([10000, 12500], [$product->sellers->sole()->cost, $product->price->price]);
-        $this->assertSame([['page' => 1, 'per_page' => 200]], array_column($this->calls, 'body'));
+        $this->assertSame([['type' => 'digital', 'page' => 1, 'per_page' => 500]], array_column($this->calls, 'body'));
     }
 
     public static function foreignItems(): array
@@ -211,7 +151,8 @@ class OmnisakuDigitalTest extends TestCase
         $order = $this->order();
         $this->process($order, 3);
         $reference = $order->attempts()->sole()->supplier_ref_id;
-        $this->assertSame(['reference' => $reference, 'variant_id' => 1, 'sku' => 'UJIDIGITAL-1', 'target' => 'uji@example.test', 'max_price' => 10000],
+        $this->assertSame(['reference' => $reference, 'max_price' => 10000, 'variant_id' => 1, 'sku' => 'UJIDIGITAL-1', 'region' => null,
+            'input_version' => null, 'target' => 'uji@example.test'],
             $this->calls[0]['body']);
         $this->assertMoney('pending', 0);
         // Status yang sama tidak menambah jurnal bukti.
@@ -262,8 +203,12 @@ class OmnisakuDigitalTest extends TestCase
     public static function rejections(): array
     {
         $rows = ['400 invalid_request' => [400, 'invalid_request'], '401 invalid_signature' => [401, 'invalid_signature'], '403 ip_not_allowed' => [403, 'ip_not_allowed']];
-        foreach (['out_of_stock', 'price_changed', 'invalid_request', 'sku_mismatch', 'not_available'] as $code) {
+        foreach (['out_of_stock', 'price_changed', 'invalid_request', 'sku_mismatch', 'not_available', 'region_mismatch', 'input_changed',
+            'invalid_target', 'invalid_quantity'] as $code) {
             $rows['422 '.$code] = [422, $code];
+        }
+        foreach (['h2h_disabled', 'disabled', 'unavailable'] as $code) {
+            $rows['503 '.$code] = [503, $code];
         }
 
         return $rows;
@@ -285,7 +230,7 @@ class OmnisakuDigitalTest extends TestCase
         return [
             'koneksi putus' => [null], 'referensi bentrok' => [[409, ['code' => 'reference_conflict']]], 'galat server' => [[500, ['code' => 'server_error']]],
             'kode tidak dikenal' => [[422, ['code' => 'something_new']]], 'nonce bentrok' => [[401, ['code' => 'nonce_used']]],
-            'jalur dimatikan' => [[503, ['code' => 'disabled']]], 'batas permintaan' => [[429, ['code' => 'rate_limited']]],
+            'penolakan tanpa kode' => [[503, []]], 'batas permintaan' => [[429, ['code' => 'rate_limited']]],
         ];
     }
 
@@ -445,7 +390,7 @@ class OmnisakuDigitalTest extends TestCase
         $this->expectException(H2hException::class);
         try {
             app(OmnisakuDriver::class)->transact(['ref_id' => 'X', 'buyer_sku_code' => '1:UJIDIGITAL-1', 'destination' => 'uji@example.test',
-                'max_price' => 10000, 'account' => SupplierRegistry::account('omnisaku')]);
+                'max_price' => 10000, 'terms' => ['type' => 'digital', 'region' => null, 'input_version' => null], 'account' => SupplierRegistry::account('omnisaku')]);
         } finally {
             Http::assertNothingSent();
         }
@@ -479,7 +424,8 @@ class OmnisakuDigitalTest extends TestCase
             return $endpoint === 'orders' ? [201, $this->state($body['reference'], 'pending')] : [200, $this->state($body['reference'], 'success', $change)];
         });
         $order = $this->process($this->order());
-        foreach ([['reference' => 'OTHER'], ['variant_id' => 2], ['sku' => 'LAIN-1'], ['target' => 'lain@example.test'], ['total_cost_idr' => '10000']] as $change) {
+        foreach ([['reference' => 'OTHER'], ['variant_id' => 2], ['sku' => 'LAIN-1'], ['target' => 'lain@example.test'], ['total_cost_idr' => '10000'],
+            ['type' => 'game'], ['region' => 'my'], ['target_zone' => '1'], ['quantity' => 2], ['sn' => 5]] as $change) {
             $this->process($order);
             $this->assertMoney('pending', 0);
         }
@@ -568,8 +514,8 @@ class OmnisakuDigitalTest extends TestCase
             return $code ? [503, ['code' => $code]] : $this->catalog([$this->item()]);
         });
         $this->artisan('h2h:sync', ['--source' => 'omnisaku'])->assertSuccessful();
-        $this->secret = strrev(self::SECRET);
-        $this->key(['secret' => $this->secret]);
+        $this->secret = strrev($this->secret);
+        $this->key();
         $this->artisan('h2h:sync', ['--source' => 'omnisaku'])->assertSuccessful();
         $this->assertNotContains('omnisaku', SupplierRegistry::closed());
         $code = 'disabled';
@@ -591,7 +537,8 @@ class OmnisakuDigitalTest extends TestCase
         $this->partner(fn ($endpoint, $body) => [200, ['data' => [$this->item(['variant_id' => $body['page'] + 1, 'sku' => 'PAKET-'.$body['page']])],
             'meta' => ['page' => $body['page'], 'last_page' => 2, 'total' => 3]]]);
         $this->artisan('h2h:sync', ['--source' => 'omnisaku'])->assertFailed();
-        $this->assertSame(2, $this->endpoints()['catalog']);
+        // Dua halaman yang tidak lengkap diulang tiga kali, lalu harga terakhir dipertahankan.
+        $this->assertSame(6, $this->endpoints()['catalog']);
         $this->assertTrue($product->sellers()->sole()->is_active);
         $this->assertSame(0, DB::table('catalog_offers')->count());
     }
@@ -613,43 +560,59 @@ class OmnisakuDigitalTest extends TestCase
         $this->assertSame(1, Product::sole()->sellers()->count());
     }
 
-    /** Server uji sesuai kontrak rilis: referensi disimpan, isi berbeda bentrok, stok habis ditolak. */
+    /** Paket Development sesuai kontrak rilis: referensi disimpan dan isi berbeda bentrok. */
     private function sandbox(): void
     {
         $this->environment = 'sandbox';
-        config(['partners.omnisaku.mode' => 'sandbox']);
         $this->key(environment: 'sandbox');
+        $packages = [
+            1 => ['UJIGAME-1', 'game', 'topup-game', 'id', 20000, [$this->field('target', 'User ID', '^[0-9]{6,20}$'), $this->field('target_zone', 'Zone ID', '^[0-9]{1,8}$')]],
+            4 => ['UJIPPOB-4', 'ppob', 'pulsa-reguler', 'id', 10500, [$this->field('target', 'Nomor HP', '^08[1-9][0-9]{7,10}$')]],
+            8 => ['UJIDIGITAL-8', 'digital', 'digital', null, 25000, [$this->field('target', 'Email atau nama pembeli', null)]],
+        ];
         $stored = [];
-        $this->partner(function (string $endpoint, array $body) use (&$stored) {
+        $this->partner(function (string $endpoint, array $body) use (&$stored, $packages) {
             if ($endpoint === 'catalog') {
-                return $this->catalog([$this->item(['stock' => null]), $this->item(['variant_id' => 2, 'sku' => 'UJIDIGITAL-2', 'unit_cost_idr' => 15000, 'available' => false, 'stock' => 0])]);
+                $items = [];
+                foreach ($packages as $id => [$sku, $type, $category, $region, $cost, $fields]) {
+                    $items[] = $this->item(['variant_id' => $id, 'input_version' => $type === 'digital' ? null : hash('sha256', 'uji-'.$id), 'unit_cost_idr' => $cost,
+                        'stock' => null, ...compact('sku', 'type', 'category', 'region', 'fields')]);
+                }
+
+                return $this->catalog(array_values(array_filter($items, fn ($item) => $item['type'] === $body['type'])));
+            }
+            if ($endpoint === 'nickname') {
+                return $body['target'] === '123456789' && $body['target_zone'] === '1234' ? [200, ['data' => ['nickname' => 'Pemain Uji']]] : [422, ['code' => 'account_not_found']];
             }
             $known = $stored[$body['reference']] ?? null;
             if ($endpoint === 'status') {
-                return $known ? [200, ['data' => $known['data'] + ['accounts' => [['username' => $known['data']['target'], 'password' => 'dummy-only', 'code' => null, 'notes' => null]]]]]
-                    : [404, ['code' => 'not_found']];
+                return $known === null ? [404, ['code' => 'not_found']] : [200, ['data' => $known + ($known['type'] === 'digital'
+                    ? ['accounts' => [['username' => $known['target'], 'password' => 'dummy-only', 'code' => null, 'notes' => null]]] : [])]];
             }
-            if ($body['variant_id'] === 2) {
-                return [422, ['code' => 'out_of_stock']];
+            if ($known !== null) {
+                return $known['target'] === $body['target'] ? [200, ['data' => $known]] : [409, ['code' => 'reference_conflict']];
             }
-            if ($known) {
-                return $known['data']['target'] === $body['target'] ? [200, $known] : [409, ['code' => 'reference_conflict']];
-            }
-            $status = ['gagal@example.test' => 'failed', 'proses@example.test' => 'processing'][$body['target']] ?? 'success';
+            [$sku, $type, , $region, $cost] = $packages[$body['variant_id']];
+            $this->assertSame([$sku, $region, $type === 'digital' ? null : hash('sha256', 'uji-'.$body['variant_id'])], [$body['sku'], $body['region'], $body['input_version']]);
+            $status = ['0001' => 'failed', '0002' => 'processing'][substr($body['target'], -4)] ?? 'success';
+            $stored[$body['reference']] = $this->state($body['reference'], $status, ['ref_id' => 'UJI-'.count($stored), 'variant_id' => $body['variant_id'],
+                'target' => $body['target'], 'target_zone' => $body['target_zone'] ?? null, 'total_cost_idr' => $cost, 'refunded' => $status === 'failed',
+                'refunded_amount_idr' => $status === 'failed' ? $cost : 0, 'sn' => $status === 'success' && $type !== 'digital' ? '1234-5678-9012-3456-7890' : null,
+                ...compact('sku', 'type', 'region')])['data'];
 
-            return [201, $stored[$body['reference']] = $this->state($body['reference'], $status, ['target' => $body['target'], 'ref_id' => 'OS-'.count($stored)])];
+            return [201, ['data' => $stored[$body['reference']]]];
         });
     }
 
-    public function test_the_owner_can_check_the_sandbox_from_a_live_server_without_touching_money(): void
+    public function test_the_contract_can_be_checked_from_a_live_server_without_touching_money(): void
     {
-        $this->artisan('h2h:omnisaku-check')->expectsOutputToContain('hanya untuk kunci uji')->assertFailed();
+        $this->artisan('h2h:omnisaku-check')->expectsOutputToContain('Kunci Development Omnisaku belum tersedia')->assertFailed();
         $this->sandbox();
-        $this->assertSame('live', TradingMode::current());
-        $this->assertFalse(OmnisakuDriver::enabled());
         $this->artisan('h2h:omnisaku-check')->doesntExpectOutputToContain('dummy-only')->doesntExpectOutputToContain('Tidak sesuai')->assertSuccessful();
+        // Kunci nyata tetap dipakai sesudah pemeriksaan selesai.
+        $this->assertSame(['live', 'live'], [config('partners.omnisaku.mode'), TradingMode::current()]);
         $this->assertSame([0, 0, 1, 0], [Transaction::count(), DB::table('catalog_offers')->count(), BalanceMutation::count(), DB::table('supplier_evidence')->count()]);
-        // Data uji tidak pernah menjadi bukti di mode nyata.
+        // Balasan dari lingkungan lain tidak pernah diterima.
         $this->environment = 'live';
         $this->artisan('h2h:omnisaku-check')->expectsOutputToContain('Tidak sesuai')->assertFailed();
     }

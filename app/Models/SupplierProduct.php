@@ -11,7 +11,7 @@ class SupplierProduct extends Model
 {
     protected $guarded = ['id'];
 
-    protected $casts = ['cost' => 'integer', 'is_active' => 'boolean', 'is_blocked' => 'boolean'];
+    protected $casts = ['cost' => 'integer', 'is_active' => 'boolean', 'is_blocked' => 'boolean', 'terms' => 'array'];
 
     public function score(): HasOne
     {

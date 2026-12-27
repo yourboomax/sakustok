@@ -20,6 +20,7 @@ use App\Services\Deposits\DepositAmounts;
 use App\Services\Deposits\DepositSettlement;
 use App\Services\FinancialReport;
 use App\Services\ServiceReadiness;
+use App\Services\Suppliers\OmnisakuDriver;
 use App\Services\Suppliers\SupplierRegistry;
 use App\Services\TradingMode;
 use App\Services\WalletService;
@@ -30,6 +31,16 @@ use Illuminate\Support\LazyCollection;
 
 class AdminPanel
 {
+    /** @return array{ready: int, at: ?Carbon, issue: ?string} */
+    private function source(string $mode): array
+    {
+        $synced = DB::table('catalog_syncs')->where('source', SupplierRegistry::OMNISAKU)->where('environment', $mode)
+            ->where('status', 'success')->max('created_at');
+
+        return ['ready' => Product::where('environment', $mode)->where('status', 'active')->count(),
+            'at' => $synced === null ? null : Carbon::parse($synced), 'issue' => OmnisakuDriver::issue()];
+    }
+
     public function dashboard(array $filters = []): array
     {
         $mode = TradingMode::current();
@@ -58,6 +69,7 @@ class AdminPanel
             'stale' => $stale->count(),
             'openAlerts' => DB::table('fraud_alerts')->whereIn('state', ['open', 'investigating'])->count(),
             'lastScan' => ServiceReadiness::lastScan(),
+            'source' => SupplierRegistry::primary() === SupplierRegistry::OMNISAKU ? $this->source($mode) : null,
             'balance' => TradingMode::ordersEnabled() && ($snapshot['environment'] ?? null) === $mode ? $snapshot : null,
             'members' => (int) $summary->members,
             'premium' => (int) $summary->premium,

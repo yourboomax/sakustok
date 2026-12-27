@@ -2,9 +2,11 @@
 
 return [
     'omnisaku' => [
-        'mode' => env('OMNISAKU_DIGITAL_MODE', 'off'),
+        'mode' => env('OMNISAKU_MODE', 'off'),
         // Direktori privat tempat panel owner Omnisaku menulis berkas kunci. Isinya tidak pernah disalin ke sini.
-        'directory' => env('OMNISAKU_DIGITAL_KEYS'),
+        'directory' => env('OMNISAKU_KEYS'),
+        // Katalog dapat dibaca lebih dahulu. Pesanan nyata dibuka terpisah setelah worker dan saldo siap.
+        'orders' => env('OMNISAKU_ORDERS_ENABLED', false),
     ],
     'vip' => [
         'enabled' => env('VIPRESELLER_ENABLED', false),

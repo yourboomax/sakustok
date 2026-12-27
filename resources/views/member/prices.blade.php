@@ -42,7 +42,7 @@
                     <label>Wilayah akun
                         <select name="region" class="select-control">
                             <option value="">Semua</option>
-                            @foreach ($regions as $code => $total)<option value="{{ $code }}" @selected($region === $code)>{{ GameRegion::label($code) }} ({{ $total }})</option>@endforeach
+                            @foreach ($regions as $code => $total)<option value="{{ $code }}" @selected($region === $code)>{{ GameRegion::label($code, $brand) }} ({{ $total }})</option>@endforeach
                         </select>
                     </label>
                 @endif

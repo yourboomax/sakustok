@@ -3,10 +3,12 @@
 namespace App\Services;
 
 use App\Models\Product;
+use App\Services\Suppliers\OmnisakuDriver;
 use App\Services\Suppliers\SupplierRegistry;
 use App\Services\Suppliers\VipDriver;
 use App\Support\GameRegion;
 use App\Support\ProductInputProfile;
+use Closure;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\Cache;
@@ -46,20 +48,20 @@ class CatalogService
     }
 
     /**
-     * Wilayah yang ada pada satu layanan, Indonesia lebih dahulu. Kosong untuk layanan yang tidak dipisah per wilayah.
+     * Pilihan wilayah pada satu layanan. Kosong untuk layanan yang tidak dipisah per wilayah.
      *
      * @return array<string, int>
      */
     public function regions(string $mode, ?string $category, string $brand, array $slugs = []): array
     {
-        if (! GameRegion::applies($brand)) {
+        if ($brand === '') {
             return [];
         }
 
         return GameRegion::totals(DB::table('products as p')->whereNull('p.deleted_at')->join('categories as c', 'c.id', '=', 'p.category_id')
             ->where('p.environment', $this->environment($mode))->where('p.brand', $brand)
             ->when($category, fn ($query) => $query->where('c.type', $category))
-            ->when($slugs, fn ($query) => $query->whereIn('c.slug', $slugs)));
+            ->when($slugs, fn ($query) => $query->whereIn('c.slug', $slugs)), $brand);
     }
 
     /** Satu produk beserta format tujuannya, untuk diperiksa reseller sebelum memesan. */
@@ -217,21 +219,37 @@ class CatalogService
         if ($product->needs_zone !== isset($input['zone'])) {
             throw new H2hException('23', 'Periksa User ID dan Zone ID.');
         }
+        $zone = $input['zone'] ?? null;
+        $seller = $product->sellers->first();
+        if ($seller?->supplier === SupplierRegistry::OMNISAKU) {
+            if (! ($seller->terms['nickname'] ?? false)) {
+                throw new H2hException('22', 'Produk ini tidak memiliki cek nama pemain.', 503);
+            }
+
+            return $this->identity($input, [$seller->terms['region'], $product->brand],
+                fn () => app(OmnisakuDriver::class)->nickname($seller->buyer_sku_code, $seller->terms, $input['destination'], $zone));
+        }
         if ($product->environment !== 'sandbox' && ! ($product->environment === 'mock' && app()->runningUnitTests())) {
             $game = config('partners.vip.nickname.'.H2hPricing::brand((string) $product->brand));
             if (! VipDriver::enabled() || ! is_string($game)) {
                 throw new H2hException('22', 'Verifikasi nama pemain belum tersedia.', 503);
             }
-            $zone = $input['zone'] ?? null;
-            $nickname = Cache::remember('nickname:'.hash('sha256', json_encode([$game, $input['destination'], $zone], JSON_THROW_ON_ERROR)), 600,
-                fn () => app(VipDriver::class)->nickname($game, $input['destination'], $zone));
-            if ($nickname === null) {
-                throw new H2hException('23', 'Nama pemain tidak ditemukan. Periksa ID dan zona.');
-            }
 
-            return [...$input, 'nickname' => $nickname, 'simulated' => false];
+            return $this->identity($input, [$game], fn () => app(VipDriver::class)->nickname($game, $input['destination'], $zone));
         }
 
         return [...$input, 'nickname' => 'Player-'.substr($input['destination'], -4), 'simulated' => true];
+    }
+
+    /** Akun yang sama pada gim yang sama cukup ditanyakan sekali dalam sepuluh menit. */
+    private function identity(array $input, array $game, Closure $lookup): array
+    {
+        $key = 'nickname:'.hash('sha256', json_encode([...$game, $input['destination'], $input['zone'] ?? null], JSON_THROW_ON_ERROR));
+        $nickname = Cache::remember($key, 600, $lookup);
+        if ($nickname === null) {
+            throw new H2hException('23', 'Nama pemain tidak ditemukan. Periksa ID dan zona.');
+        }
+
+        return [...$input, 'nickname' => $nickname, 'simulated' => false];
     }
 }

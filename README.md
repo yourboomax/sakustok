@@ -60,7 +60,7 @@ Sudah ada dan diuji:
 - Playground H2H terisolasi dan monitor webhook per akun, termasuk kirim ulang webhook (`tests/Feature/IntegrationToolsTest.php`).
 - Sinkronisasi katalog web client lewat CSV atau JSON privat (`tests/Feature/ClientCatalogTest.php`).
 - Harga Basic dan Spesial, pemulihan oleh admin dan pemisahan transaksi per toko di akun pemasok bersama (`H2hMemberLevelTest`, `SharedDigiflazzAccountTest`).
-- Beberapa pemasok: Digiflazz sebagai jalur utama, VIP Payment sebagai pelengkap, dan produk digital milik Omnisaku tanpa margin antaraplikasi. `config/h2h.php` memilih jalur utama, `config/partners.php` mengatur dua lainnya yang mati secara bawaan (`VipSupplierTest`, `OmnisakuDigitalTest`). Lihat [cara menyalakan dan mengujinya](docs/h2h-omnisaku.md#vip-payment-sebagai-pelengkap).
+- Sumber produk: Omnisaku untuk semua produk tanpa margin antaraplikasi, atau Digiflazz dengan VIP Payment sebagai pelengkap. `H2H_DRIVER` di `config/h2h.php` memilih jalur utama. `config/partners.php` mengatur Omnisaku dan VIP Payment yang mati secara bawaan (`OmnisakuCatalogTest`, `OmnisakuDigitalTest`, `VipSupplierTest`). Lihat [cara menyalakan dan mengujinya](docs/h2h-omnisaku.md#semua-produk-dari-omnisaku).
 - API reseller untuk detail produk, kategori, riwayat pesanan, mutasi saldo dan data produk digital (`ResellerApiTest`, `ApiDocumentationTest`).
 - Monitoring produk per merek dan SKU: pemasok yang melayani, margin, dan alasan bila tidak dapat dijual (`ProductMonitorTest`).
 - Hak Premium untuk transfer dan voucher internal ke downline langsung, PIN, tiket bantuan dan alat reseller (`MemberTransfersTest`, `MemberSupportTest`, `ResellerToolsTest`).

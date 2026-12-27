@@ -38,7 +38,7 @@ final class AttemptEvidence
     /** Produk digital dikirim manual dan datanya dibaca pemilik lewat jalur privat, bukan lewat SN. */
     public static function digital(?TransactionAttempt $attempt): bool
     {
-        return ($attempt?->request['supplier'] ?? null) === SupplierRegistry::OMNISAKU;
+        return ($attempt?->request['supplier'] ?? null) === SupplierRegistry::OMNISAKU && ($attempt->request['terms']['type'] ?? null) === 'digital';
     }
 
     public static function validRequest(Transaction $order, TransactionAttempt $attempt): bool

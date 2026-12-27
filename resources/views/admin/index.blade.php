@@ -1,5 +1,17 @@
 <x-admin.layout title="Ringkasan operasional">
     <div class="admin-overview">
+    @if ($source)
+    <section class="portal-hero admin-wallet">
+        <div><h2 class="text-sm font-semibold text-indigo-100">Sumber produk · Omnisaku</h2>
+            <p class="my-2 text-3xl font-bold tabular-nums">{{ number_format($source['ready'], 0, ',', '.') }} SKU aktif</p>
+            <p class="text-sm text-teal-100">{{ $source['at'] ? 'Katalog diperbarui '.$source['at']->timezone('Asia/Jakarta')->format('d/m/Y H:i').' WIB' : 'Katalog belum pernah disinkronkan.' }}</p>
+        </div>
+        <div class="max-w-md space-y-3 text-sm leading-6 text-teal-100">
+            <p>{{ $source['issue'] ?? 'Pesanan baru diterima. Modal mengikuti Omnisaku tanpa margin antaraplikasi.' }}</p>
+            <a class="sks-secondary" href="{{ route('admin.monitor.products') }}">Monitoring produk <x-sks-icon name="arrow" size="16" /></a>
+        </div>
+    </section>
+    @else
     <section class="portal-hero admin-wallet">
         <div><h2 class="text-sm font-semibold text-indigo-100">Saldo Digiflazz</h2>
             <p class="my-2 text-3xl font-bold tabular-nums">{{ $balance ? 'Rp'.number_format($balance['amount'], 0, ',', '.') : 'Belum diperiksa' }}</p>
@@ -11,6 +23,7 @@
             <p class="max-w-md text-sm leading-6 text-teal-100">Saldo pemasok belum terhubung. Periksa kredensial resmi sebelum mengaktifkan transaksi.</p>
         @endif
     </section>
+    @endif
     <section class="admin-health member-card">
         <x-sks-icon name="pulse" size="30" />
         <div>

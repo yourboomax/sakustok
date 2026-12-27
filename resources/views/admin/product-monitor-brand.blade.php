@@ -3,7 +3,10 @@
     @php($rupiah = fn ($amount) => $amount === null ? '—' : ($amount < 0 ? '−' : '').'Rp'.number_format(abs($amount), 0, ',', '.'))
     <div class="order-service"><x-brand-logo :brand="$brand" :type="$category" size="48" />
     <a href="{{ route('admin.monitor.products', ['category' => $category]) }}" class="inline-block py-2 font-semibold text-indigo-800">← Kembali ke daftar merek</a></div>
-    <p class="text-sm leading-6 text-slate-600">{{ $products->total() }} SKU. Pemasok ditampilkan sesuai urutan pemakaian: Digiflazz lebih dahulu, VIP Payment hanya saat Digiflazz tidak tersedia atau gagal pasti.</p>
+    <p class="text-sm leading-6 text-slate-600">{{ number_format($products->total(), 0, ',', '.') }} SKU. {{ \App\Services\Suppliers\SupplierRegistry::order() }}</p>
+    @unless ($accepting)
+        <p class="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-950">Pembelian sedang ditutup. Kondisi di bawah berlaku setelah jalur utama dibuka.</p>
+    @endunless
     @foreach ($products as $row)
         <x-admin.card>
             <div class="flex flex-wrap items-start justify-between gap-3">

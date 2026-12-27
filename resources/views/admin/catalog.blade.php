@@ -1,14 +1,15 @@
 <x-admin.layout title="Katalog pemasok">
+    @php($number = fn ($value) => number_format((int) $value, 0, ',', '.'))
     <section class="portal-hero flex flex-wrap items-center justify-between gap-5 rounded-3xl p-6 sm:p-8">
         <div class="max-w-lg">
-            <p class="text-sm font-semibold text-teal-100">{{ ['vip' => 'Pelengkap · VIP Payment', 'omnisaku' => 'Produk digital · Omnisaku'][$source] ?? 'Prabayar · Digiflazz Buyer' }}</p>
+            <p class="text-sm font-semibold text-teal-100">{{ ['vip' => 'Pelengkap · VIP Payment', 'omnisaku' => count($sources) === 1 ? 'Semua produk · Omnisaku' : 'Produk digital · Omnisaku'][$source] ?? 'Prabayar · Digiflazz Buyer' }}</p>
             <h2 class="mt-2 text-2xl font-bold">Sinkronisasi produk dan harga</h2>
             @if ($source === 'vip')
                 <p class="mt-2 text-sm leading-6 text-indigo-50">Dipakai hanya untuk layanan yang tidak tersedia di Digiflazz, atau sebagai cadangan paket yang sudah dicocokkan. Layanan yang meminta kata sandi pelanggan tidak ditampilkan.</p>
             @elseif ($source === 'omnisaku')
                 <p class="mt-2 text-sm leading-6 text-indigo-50">Modal sama persis dengan modal Omnisaku, tanpa margin antaraplikasi. Harga jual ke member ditentukan di panel ini.</p>
             @endif
-            <p class="mt-2 text-sm leading-6 text-indigo-50">Harga jual otomatis mengikuti modal seller prioritas ditambah margin minimum. SKU terkunci mempertahankan harga manual. Produk baru harus dipetakan dahulu.</p>
+            <p class="mt-2 text-sm leading-6 text-indigo-50">Harga jual otomatis mengikuti modal seller prioritas ditambah margin minimum. SKU terkunci mempertahankan harga manual. {{ $source === 'omnisaku' && count($sources) === 1 ? 'Paket baru langsung mendapat SKU.' : 'Produk baru harus dipetakan dahulu.' }}</p>
         </div>
         <form method="POST" action="{{ route('admin.catalog.sync') }}" x-data="{ busy: false }" @submit="busy = true">
             @csrf
@@ -31,7 +32,7 @@
     @if (!$ready)
         <p class="rounded-xl bg-amber-50 p-4 text-sm text-amber-950">Username dan API key belum lengkap di konfigurasi server. Jangan masukkan kunci melalui halaman ini.</p>
     @elseif ($source === 'omnisaku')
-        <p class="text-sm leading-6 text-slate-600">Sinkronisasi otomatis setiap 15 menit. Produk baru disimpan nonaktif sampai Anda memeriksa harganya. Bila katalog tidak diperbarui selama {{ \App\Services\Suppliers\SupplierRegistry::FRESH_MINUTES }} menit, pesanan baru untuk pemasok ini ditutup otomatis.</p>
+        <p class="text-sm leading-6 text-slate-600">Katalog diperiksa otomatis setiap 10 menit. {{ count($sources) === 1 ? 'Paket baru langsung aktif dengan margin bawaan. Paket yang wilayah atau format tujuannya belum pasti tidak dijual.' : 'Produk baru disimpan nonaktif sampai Anda memeriksa harganya.' }} Bila katalog tidak diperbarui selama {{ \App\Services\Suppliers\SupplierRegistry::FRESH_MINUTES }} menit, pesanan baru ditutup otomatis.</p>
     @elseif ($source === 'vip')
         <p class="text-sm leading-6 text-slate-600">Sinkronisasi otomatis setiap 30 menit, dibatasi satu kali per lima menit karena akunnya dipakai bersama Omnisaku. Bila katalog tidak diperbarui selama {{ \App\Services\Suppliers\SupplierRegistry::FRESH_MINUTES }} menit, pesanan baru untuk pemasok ini ditutup otomatis.</p>
     @else
@@ -54,12 +55,12 @@
             <input type="hidden" name="source" value="{{ $source }}">
             <x-admin.field name="category" label="Kategori" :options="['' => 'Semua'] + $categories" :value="request('category')" :required="false" />
         </x-admin.filter>
-        <p class="text-sm text-slate-600">{{ $offers->total() }} penawaran · Modal dan identitas seller hanya terlihat oleh admin.</p>
+        <p class="text-sm text-slate-600">{{ $number($offers->total()) }} penawaran · Modal dan identitas seller hanya terlihat oleh admin.</p>
         <div class="divide-y divide-slate-200">
             @forelse ($offers as $offer)
                 <article class="grid min-w-0 items-center gap-3 break-words py-5 text-sm md:grid-cols-[1.5fr_1fr_1fr]">
                     <div class="order-service">
-                        <x-brand-logo :brand="$offer->brand" size="44" />
+                        <x-brand-logo :brand="$offer->brand" :type="\App\Services\OfferCategory::type($offer)" size="44" />
                         <div class="min-w-0">
                         <h3 class="font-bold text-slate-900">{{ $offer->product_name }}</h3>
                         <p class="mt-1 text-slate-600">{{ $offer->brand }} · {{ $offer->category }}</p>
@@ -97,7 +98,7 @@
             <div class="border-t pt-3 text-sm leading-6">
                 <p class="font-semibold">{{ \Illuminate\Support\Carbon::parse($run->created_at)->timezone('Asia/Jakarta')->format('d/m/Y H:i:s') }} WIB · {{ $run->actor_id ? 'Admin' : 'CLI / Jadwal' }} · {{ ['success' => 'Berhasil', 'failed' => 'Gagal', 'running' => 'Berjalan'][$run->status] }}</p>
                 @if ($run->status === 'success')
-                    <p>{{ $run->received }} diterima · {{ $run->mapped }} terpetakan · {{ $run->repriced }} harga berubah · {{ $run->unavailable }} SKU tidak tersedia</p>
+                    <p>{{ $number($run->received) }} diterima · {{ $number($run->mapped) }} terpetakan · {{ $number($run->repriced) }} harga berubah · {{ $number($run->unavailable) }} SKU tidak tersedia</p>
                 @endif
                 @if ($run->message)<p @class(['font-semibold', 'text-amber-900' => $run->status === 'success', 'text-rose-800' => $run->status !== 'success'])>{{ $run->message }}</p>@endif
             </div>

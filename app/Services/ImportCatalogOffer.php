@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Product;
 use App\Models\SupplierProduct;
 use App\Models\User;
+use App\Services\Suppliers\OmnisakuOffer;
 use App\Services\Suppliers\SupplierRegistry;
 use App\Support\ProductInputProfile;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -25,6 +26,7 @@ class ImportCatalogOffer
                     ->where('id', $offerId)->lockForUpdate()->first();
                 abort_unless($offer, 404);
                 $source = $offer->source;
+                $terms = $offer->terms === null ? null : json_decode($offer->terms, true);
                 $mixed = false;
                 if (! $offer->available || (int) $offer->catalog_sync_id !== (int) $input['version']) {
                     throw new H2hException('22', 'Penawaran berubah atau tidak tersedia. Periksa katalog terbaru.');
@@ -41,7 +43,7 @@ class ImportCatalogOffer
                         'category_id' => $input['category_id'], 'needs_zone' => (bool) $input['needs_zone'],
                         'min_margin' => $margin, 'price' => $quote['price'],
                         'status' => 'inactive', 'locked' => true,
-                        ...(ProductInputProfile::forSupplier($source, $offer->brand) ?? []),
+                        ...($terms !== null ? OmnisakuOffer::attributes($terms) : (ProductInputProfile::forSupplier($source, $offer->brand) ?? [])),
                     ]);
                     $product->price()->update($quote);
                 } else {
@@ -74,6 +76,7 @@ class ImportCatalogOffer
                 $this->catalog->seller($actor, $product, [
                     'buyer_sku_code' => $offer->buyer_sku_code, 'seller_name' => $offer->seller_name,
                     'cost' => (int) $offer->cost, 'priority' => $priority, 'is_active' => true, 'is_blocked' => false,
+                    'terms' => $terms,
                 ], source: $source);
                 AdminAudit::record($actor, 'catalog.imported', 'product', $product->id, [], [
                     'source' => $source, 'offer' => $offer->id, 'sync' => $offer->catalog_sync_id, 'priority' => $priority,

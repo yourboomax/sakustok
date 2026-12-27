@@ -47,7 +47,7 @@ class ApprovalService
     ];
 
     // Sumber resmi yang dapat diperiksa ulang. Isinya tetap transkripsi admin, bukan data bertanda tangan pemasok.
-    public const EVIDENCE_SOURCES = ['provider_dashboard' => 'Riwayat transaksi di dashboard Digiflazz', 'support_ticket' => 'Tiket atau jawaban tertulis kanal resmi Digiflazz'];
+    public const EVIDENCE_SOURCES = ['provider_dashboard' => 'Riwayat transaksi di dashboard pemasok', 'support_ticket' => 'Tiket atau jawaban tertulis kanal resmi pemasok'];
 
     public const TTL_HOURS = 24;
 
@@ -283,7 +283,7 @@ class ApprovalService
     {
         $statement = $payload['statement'];
         if (! isset(self::EVIDENCE_SOURCES[$check['method'] ?? '']) || mb_strlen(trim($check['reference'] ?? '')) < 3 || mb_strlen($check['reference']) > 100) {
-            throw new H2hException('23', 'Isi cara dan referensi pemeriksaan Anda ke sumber resmi Digiflazz.', 422);
+            throw new H2hException('23', 'Isi cara dan referensi pemeriksaan Anda ke sumber resmi pemasok.', 422);
         }
         if (! EvidenceArtifact::viewedBy($payload['artifact']['id'], $checker->id)) {
             throw new H2hException('22', 'Buka artefak bukti sebelum memutuskan.');

@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Services\Deposits\BinancePay;
+use App\Services\Suppliers\OmnisakuDriver;
 use App\Services\Suppliers\SupplierRegistry;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -119,6 +120,7 @@ class ServiceReadiness
         return $this->check($name, $row->reported !== null ?: null, $row->reported === null ? 'Nominal pemasok belum dicatat.' : 'Laporan cocok.', $action);
     }
 
+    /** Omnisaku menalangi modal tanpa deposit SakuStok, jadi hanya Digiflazz yang saldonya diperiksa. */
     private function supplierBalance(): array
     {
         $name = 'Saldo Digiflazz';
@@ -139,11 +141,11 @@ class ServiceReadiness
 
     private function catalog(): array
     {
-        $sync = DB::table('catalog_syncs')->where('source', 'digiflazz')->where('environment', 'live')->latest('id')->first();
-        $action = 'Periksa log sinkronisasi dan jadwal setiap 30 menit.';
+        $sync = DB::table('catalog_syncs')->where('source', SupplierRegistry::primary())->where('environment', 'live')->latest('id')->first();
+        $action = 'Periksa log sinkronisasi dan jadwalnya.';
         $catalog = $sync && $sync->status !== 'success'
             ? $this->check('Katalog', $sync->status === 'failed' ? false : null, $sync->status === 'failed' ? 'Sinkronisasi gagal.' : 'Sinkronisasi belum selesai.', $action)
-            : $this->recent('Katalog', $sync?->updated_at, 65, $action);
+            : $this->recent('Katalog', $sync?->updated_at, SupplierRegistry::primary() === SupplierRegistry::OMNISAKU ? SupplierRegistry::FRESH_MINUTES : 65, $action);
         $mapped = $this->hasSellableProduct();
 
         return [$catalog, $this->check('Pemetaan', $mapped, $mapped ? 'Ada SKU aktif yang memenuhi margin.' : 'Tidak ada SKU layak jual.',
@@ -155,8 +157,25 @@ class ServiceReadiness
         return DB::table('products as p')->whereNull('p.deleted_at')->join('product_prices as pp', 'pp.product_id', '=', 'p.id')
             ->join('supplier_products as s', 's.product_id', '=', 'p.id')
             ->where('p.environment', 'live')->where('p.status', 'active')->where('pp.tier', 'public')
-            ->where('s.supplier', 'digiflazz')->where('s.is_active', true)->where('s.is_blocked', false)
+            ->where('s.supplier', SupplierRegistry::primary())->where('s.is_active', true)->where('s.is_blocked', false)
             ->where('s.cost', '>', 0)->whereRaw(H2hPricing::coveredSql())->exists();
+    }
+
+    /** Konfigurasi dan izin pesanan pemasok utama. */
+    private function supplier(bool $live): array
+    {
+        $name = 'Pengaman '.SupplierRegistry::LABELS[SupplierRegistry::primary()];
+        if (SupplierRegistry::primary() === SupplierRegistry::OMNISAKU) {
+            return $this->check($name, $live, OmnisakuDriver::issue() ?? 'Jalur pesanan terbuka.', 'Periksa OMNISAKU_ORDERS_ENABLED di server dan menu API Privat SakuStok di Omnisaku.');
+        }
+
+        return $this->check($name, $live, match (true) {
+            TradingMode::current() !== 'live' => 'Mode produksi tidak aktif.',
+            blank(config('h2h.username')) => 'Identitas pemasok belum diatur.',
+            blank(config('h2h.key')) => 'Kunci API belum diatur.',
+            ! $live => 'Kunci callback belum diatur.',
+            default => 'Parameter produksi lengkap.',
+        }, 'Verifikasi mode dan konfigurasi di server.');
     }
 
     private function group(array $checks): array
@@ -192,15 +211,9 @@ class ServiceReadiness
         return [
             'Pembelian' => $this->group([
                 ...$common,
-                $this->check('Pengaman Digiflazz', $live, match (true) {
-                    TradingMode::current() !== 'live' => 'Mode produksi tidak aktif.',
-                    blank(config('h2h.username')) => 'Identitas pemasok belum diatur.',
-                    blank(config('h2h.key')) => 'Kunci API belum diatur.',
-                    ! $live => 'Kunci callback belum diatur.',
-                    default => 'Parameter produksi lengkap.',
-                }, 'Verifikasi mode dan konfigurasi di server.'),
-                $this->recent('Digiflazz · sukses produksi', $orders->where('status', 'success')->max('finalized_at'), 1440, 'Periksa riwayat penyelesaian pemasok.'),
-                $this->supplierBalance(),
+                $this->supplier($live),
+                $this->recent(SupplierRegistry::LABELS[SupplierRegistry::primary()].' · sukses produksi', $orders->where('status', 'success')->max('finalized_at'), 1440, 'Periksa riwayat penyelesaian pemasok.'),
+                ...(SupplierRegistry::primary() === SupplierRegistry::OMNISAKU ? [] : [$this->supplierBalance()]),
                 ...$this->catalog(),
                 $this->queue('transactions'), $this->queue('poller'),
                 $this->heartbeat('Jadwal pemeriksaan status', 'poll', 10, 'Periksa cron dan tugas h2h:poll.'),

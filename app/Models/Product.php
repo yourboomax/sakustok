@@ -17,9 +17,10 @@ class Product extends Model
     protected static function booted(): void
     {
         // Impor katalog dan formulir admin sama-sama lewat sini, jadi paket regional tidak pernah tersimpan tanpa wilayah.
-        // Wilayah yang diisi pemanggil, misalnya dari pemasok, tidak ditimpa tebakan dari nama.
+        // Wilayah dari katalog pemasok tidak ditimpa tebakan dari nama, juga saat admin merapikan namanya.
         static::saving(function (Product $product) {
-            if ($product->isDirty(['name', 'brand']) && ! $product->isDirty('region')) {
+            if ($product->isDirty(['name', 'brand']) && ! $product->isDirty('region')
+                && ! ($product->exists && $product->sellers()->whereNotNull('terms')->exists())) {
                 $product->region = GameRegion::detect($product->brand, (string) $product->name, (string) $product->sku);
             }
         });

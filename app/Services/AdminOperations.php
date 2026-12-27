@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\User;
 use App\Services\Suppliers\SupplierDriver;
+use App\Services\Suppliers\SupplierRegistry;
 use Illuminate\Support\Facades\DB;
 
 class AdminOperations
@@ -63,6 +64,7 @@ class AdminOperations
                 // Nama situs dan pesan pemeliharaan kosong berarti hapus (kembali ke bawaan / nonaktif).
                 if (in_array($key, ['site_name', 'maintenance_message'], true) && blank($values[$key] ?? null)) {
                     DB::table('settings')->where('key', $key)->delete();
+
                     continue;
                 }
                 DB::table('settings')->updateOrInsert(['key' => $key], ['value' => (string) $values[$key]]);
@@ -113,6 +115,9 @@ class AdminOperations
 
     public function refresh(User $actor, SupplierDriver $driver): void
     {
+        if (SupplierRegistry::primary() === SupplierRegistry::OMNISAKU) {
+            throw new H2hException('22', 'Omnisaku tidak memakai saldo deposit SakuStok.');
+        }
         if (! TradingMode::ordersEnabled()) {
             throw new H2hException('99', 'Saldo pemasok belum terhubung.', 503);
         }

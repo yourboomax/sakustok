@@ -14,8 +14,7 @@ class TripayDetail
 
     public function enabled(): bool
     {
-        if (config('h2h.tripay.reconcile') !== true || config('h2h.driver') !== 'digiflazz'
-            || TradingMode::current() !== 'live') {
+        if (config('h2h.tripay.reconcile') !== true || TradingMode::current() !== 'live') {
             return false;
         }
 

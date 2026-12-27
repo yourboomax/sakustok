@@ -28,6 +28,9 @@
                         Belum pernah disinkronkan.
                     @endif
                 </p>
+                @if ($supplier['refused'])
+                    <p class="rounded-xl bg-amber-50 p-3 text-sm text-amber-950">Pesanan semua produk belum dibuka di menu API Privat SakuStok pada panel Omnisaku.</p>
+                @endif
                 @if ($supplier['sync'] && $supplier['sync']['message'])
                     <p @class(['break-words rounded-xl p-3 text-sm', 'bg-rose-50 text-rose-900' => $supplier['sync']['status'] === 'failed', 'bg-amber-50 text-amber-950' => $supplier['sync']['status'] !== 'failed'])>{{ $supplier['sync']['message'] }}</p>
                 @endif

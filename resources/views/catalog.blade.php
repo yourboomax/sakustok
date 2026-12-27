@@ -59,7 +59,7 @@
                     <nav class="region-options" aria-label="Wilayah akun">
                         @foreach (array_keys($regions) as $code)
                             <a class="region-chip" href="{{ $brand['url'].'?region='.$code }}" rel="nofollow" @if ($region === $code) aria-current="page" @endif>
-                                <x-region-flag :$code /><span>{{ GameRegion::label($code) }}</span>
+                                <x-region-flag :$code /><span>{{ GameRegion::label($code, $brand['key']) }}</span>
                             </a>
                         @endforeach
                     </nav>
