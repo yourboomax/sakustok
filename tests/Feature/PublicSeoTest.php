@@ -31,6 +31,16 @@ class PublicSeoTest extends TestCase
         return array_values(array_filter(array_map('trim', $matches[1])));
     }
 
+    public function test_homepage_shows_the_store_example_without_api_payloads(): void
+    {
+        $this->get('/')->assertOk()->assertSee('reseller-720.webp')->assertSee('reseller-1240.webp')
+            ->assertSee('Daftar gratis')->assertSee('Struk atas nama toko Anda')->assertSee(route('docs'))
+            ->assertDontSee('<pre', false)->assertDontSee('X-API-Key')->assertDontSee('INV-240087');
+        foreach ([720, 1240] as $size) {
+            $this->assertSame([$size, $size], array_slice(getimagesize(public_path("images/beranda/reseller-$size.webp")), 0, 2));
+        }
+    }
+
     public function test_public_pages_do_not_name_suppliers_in_content_or_metadata(): void
     {
         $this->seed();

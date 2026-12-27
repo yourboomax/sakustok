@@ -9,34 +9,38 @@
         <section class="shop-banner" aria-labelledby="shop-title">
             <div class="site-width shop-intro">
                 <div class="shop-copy">
-                    <h1 id="shop-title">Server H2H pulsa,<br>PPOB, dan <em>top up game.</em></h1>
-                    <p>Satu saldo deposit untuk semua produk. Layani pelanggan langsung lewat web atau hubungkan aplikasi dan server pulsa Anda ke API SakuStok.</p>
+                    <span class="shop-eyebrow">Untuk konter pulsa, toko online, dan server H2H</span>
+                    <h1 id="shop-title">Jual pulsa sampai<br>top up game dari<br><em>satu saldo.</em></h1>
+                    <p>Ambil pulsa, paket data, token PLN, voucher, dan top up game dengan harga reseller. Tentukan harga jual sendiri dan cetak struk atas nama toko Anda.</p>
                     <div class="shop-actions">
                         @auth
                             <a href="{{ route('dashboard') }}" class="sks-primary">Dashboard <x-sks-icon name="arrow" size="18" /></a>
                         @else
-                            <a href="{{ route('register') }}" class="sks-primary">Daftar reseller <x-sks-icon name="arrow" size="18" /></a>
+                            <a href="{{ route('register') }}" class="sks-primary">Daftar gratis <x-sks-icon name="arrow" size="18" /></a>
                         @endauth
-                        <a href="{{ route('docs') }}" class="sks-secondary"><x-sks-icon name="api" size="18" /> Panduan API</a>
+                        <a href="#layanan" class="sks-secondary">Lihat produk</a>
                     </div>
                     <a href="{{ route('status') }}" class="shop-state"><x-sks-icon name="pulse" size="17" /> Cek status pembelian dan deposit</a>
                 </div>
-                <x-h2h-preview :logos="collect($directory)->pluck('logo')->filter()->unique()->take(6)" />
+                <img class="shop-phone" src="{{ asset('images/beranda/reseller-720.webp') }}"
+                     srcset="{{ asset('images/beranda/reseller-720.webp') }} 720w, {{ asset('images/beranda/reseller-1240.webp') }} 1240w"
+                     sizes="(max-width: 860px) 360px, (max-width: 1280px) 45vw, 560px" width="1240" height="1240" fetchpriority="high"
+                     alt="Ilustrasi SakuStok di ponsel dengan pilihan produk, notifikasi transaksi berhasil, dan struk toko">
             </div>
         </section>
         <x-public-products :$categories :$totals :$directory />
         <div class="site-width shop-lower">
             <section id="keunggulan">
                 <p class="site-label">Keunggulan SakuStok</p>
-                <h2>Dari cek harga sampai pencocokan saldo</h2>
+                <h2>Harga jual Anda tentukan. Nama toko Anda yang tampil.</h2>
                 <div class="benefit-grid">
                     @foreach ([
-                        ['wallet', 'Satu saldo deposit', 'Gunakan saldo yang sama untuk mengisi pulsa, menjual token PLN, atau mengirim diamond ke akun pemain.'],
-                        ['prices', 'Harga per SKU', 'Ambil daftar harga dan status produk lewat API atau unduh CSV. Tetapkan batas harga beli saat mengirim pesanan.'],
-                        ['globe', 'Produk per wilayah akun', 'Pilih wilayah akun Mobile Legends sebelum memilih nominal. ID pemain dan nomor server diisi terpisah.'],
-                        ['api', 'Satu referensi per pesanan', 'Koneksi terputus? Periksa status dengan ref_id yang sama. Anda tidak perlu membuat pesanan baru.'],
-                        ['bell', 'Callback bertanda tangan', 'Server Anda menerima status akhir dan nomor seri saat tersedia. Verifikasi setiap callback dengan HMAC-SHA256.'],
-                        ['history', 'Pengembalian saldo otomatis', 'Begitu pesanan dinyatakan gagal, dana kembali ke saldo. Cocokkan debit dan pengembalian lewat riwayat mutasi.'],
+                        ['wallet', 'Satu deposit untuk semua produk', 'Pakai saldo yang sama untuk melayani pembeli pulsa, paket internet, token listrik, dan voucher game. Tidak perlu membagi modal per layanan.'],
+                        ['calculator', 'Hitung laba sebelum jual', 'Masukkan margin dan biaya per pesanan di kalkulator harga jual. Lihat harga yang perlu Anda tawarkan dan perkiraan laba per transaksi.'],
+                        ['pages', 'Struk atas nama toko Anda', 'Cantumkan nama toko pada bukti transaksi pelanggan. Harga beli dan level reseller Anda tidak ikut tercetak.'],
+                        ['globe', 'Top up sesuai wilayah akun', 'Pilih wilayah akun pemain sebelum membeli diamond Mobile Legends. Paket Indonesia dan negara lain tampil terpisah.'],
+                        ['history', 'Saldo kembali jika pesanan gagal', 'Setelah pesanan dipastikan gagal, dana otomatis kembali ke saldo. Riwayat mutasi mencatat setiap potongan dan pengembalian.'],
+                        ['bell', 'Pengingat saldo menipis', 'Tentukan batas saldo sesuai kebutuhan toko. Pengingat muncul di beranda akun saat saldo mencapai batas tersebut.'],
                     ] as [$icon, $title, $text])
                         <article>
                             <x-sks-icon :name="$icon" size="24" />
@@ -48,37 +52,45 @@
             </section>
             <section class="shop-integration" id="integrasi">
                 <div>
-                    <p class="site-label">API H2H · REST JSON</p>
-                    <h2>Terima pesanan di toko Anda sendiri</h2>
-                    <p>Kirim SKU, tujuan, dan referensi dari sistem Anda. SakuStok mengembalikan ID transaksi dan mengirim status akhir ke URL callback Anda.</p>
-                    <a class="sks-primary" href="{{ route('docs') }}#autentikasi">Baca dokumentasi API <x-sks-icon name="arrow" size="18" /></a>
+                    <p class="site-label">Integrasi API H2H</p>
+                    <h2>Sudah punya aplikasi atau server pulsa?</h2>
+                    <p>Hubungkan toko Anda ke SakuStok agar pesanan pelanggan bisa diproses tanpa perlu mengetik ulang detailnya. Untuk penjualan di konter, cukup buka SakuStok lewat browser.</p>
+                    <a class="sks-primary" href="{{ route('docs') }}">Baca dokumentasi API <x-sks-icon name="arrow" size="18" /></a>
                 </div>
-                <x-api-sample />
+                <ul class="shop-api-features">
+                    @foreach ([
+                        ['layers', 'Sinkronkan katalog', 'Perbarui harga dan ketersediaan produk di toko Anda lewat API atau unduh CSV.'],
+                        ['prices', 'Batasi harga beli', 'Tetapkan harga maksimum per pesanan agar kenaikan harga tidak memotong margin Anda.'],
+                        ['check', 'Terima hasil otomatis', 'Status akhir dan nomor seri yang tersedia dikirim langsung ke sistem Anda.'],
+                    ] as [$icon, $heading, $detail])
+                        <li><x-sks-icon :name="$icon" size="21" /><div><strong>{{ $heading }}</strong><p>{{ $detail }}</p></div></li>
+                    @endforeach
+                </ul>
             </section>
             <section class="shop-levels" id="harga" aria-labelledby="level-heading">
                 <p class="site-label">Harga reseller</p>
-                <h2 id="level-heading">Harga untuk pesanan web dan API</h2>
+                <h2 id="level-heading">Bandingkan harga Basic dan Spesial</h2>
                 <div>
                     <article>
                         <h3><x-sks-icon name="devices" /> Basic</h3>
-                        <p>Harga awal untuk akun baru. Semua pembelian lewat web menggunakan harga Basic, begitu pula pesanan API sebelum Anda memperoleh level Spesial.</p>
+                        <p>Mulai dari web tanpa perlu integrasi. Harga Basic berlaku untuk semua pesanan web dan pesanan API sebelum Anda naik ke level Spesial.</p>
                         <a href="{{ route('prices.index') }}" class="site-text-link">@guest Masuk untuk melihat harga @else Lihat daftar harga @endguest <x-sks-icon name="arrow" size="16" /></a>
                     </article>
                     <article>
                         <h3><x-sks-icon name="award" /> Spesial</h3>
-                        <p>Setelah pesanan pertama melalui API Production berhasil, harga Spesial berlaku untuk pesanan API berikutnya. Pembelian lewat web yang memotong saldo mencabut level ini. Hanya admin yang dapat memulihkannya.</p>
+                        <p>Satu pesanan API Production yang berhasil membuka harga Spesial untuk pesanan API berikutnya. Jika saldo terpotong untuk pesanan web, level kembali ke Basic dan hanya admin yang bisa memulihkannya.</p>
                         <a href="{{ route('docs') }}#profile" class="site-text-link">Pelajari harga API <x-sks-icon name="arrow" size="16" /></a>
                     </article>
                 </div>
             </section>
             <section id="cara-kerja">
-                <p class="site-label">Cara bertransaksi</p>
-                <h2>Tiga langkah untuk mulai berjualan</h2>
+                <p class="site-label">Cara mulai</p>
+                <h2>Mulai jualan dalam tiga langkah</h2>
                 <ol class="shop-steps">
                     @foreach ([
-                        ['user', 'Daftar akun reseller', 'Verifikasi email, lalu bandingkan harga Basic dan Spesial untuk produk yang ingin Anda jual.', auth()->check() ? route('profile.edit') : route('register'), auth()->check() ? 'Buka profil' : 'Buat akun'],
+                        ['user', 'Daftar akun reseller', 'Daftar gratis dan verifikasi email. Cek harga beli, lalu pilih produk yang cocok untuk pelanggan Anda.', auth()->check() ? route('profile.edit') : route('register'), auth()->check() ? 'Buka profil' : 'Buat akun'],
                         ['wallet', 'Isi saldo deposit', 'Pilih metode pembayaran dan nominal mulai Rp'.number_format($minimum, 0, ',', '.').'. Periksa total tagihan dan saldo bersih sebelum membayar.', route('status'), 'Cek status deposit'],
-                        ['order', 'Kirim pesanan', 'Pilih layanan, nominal, dan tujuan di web atau kirim transaksi lewat API. Pantau status dengan nomor referensi pesanan.', route('catalog.index'), 'Jelajahi katalog'],
+                        ['order', 'Kirim pesanan', 'Pilih produk, masukkan tujuan, lalu periksa totalnya. Setelah pesanan berhasil, buka struk untuk pelanggan Anda.', route('catalog.index'), 'Jelajahi katalog'],
                     ] as [$icon, $title, $text, $url, $link])
                         <li>
                             <div class="step-heading"><x-sks-icon :name="$icon" size="24" /><span>0{{ $loop->iteration }}</span></div>
