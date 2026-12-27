@@ -1214,6 +1214,19 @@ ln -s "$auth_home/sakustok/deploy/validate-archive.sh" "$sym_home/sakustok/deplo
 expect_auth_reject "validator symlink (L-5)" "$valid_b64" "symlink" "$sym_home"
 fi
 
+# --- 2D. Pemasang: Composer wajib lewat PHP CLI, hitungan produk tidak bergantung pada skema baru ---
+printf 'Pemasang remote-release.sh\n'
+if grep -q '^"\$PHP_BIN" "\$COMPOSER_BIN" install ' deploy/remote-release.sh && ! grep -q '^"\$COMPOSER_BIN"' deploy/remote-release.sh; then
+    pass "Composer dijalankan dengan PHP_BIN, bukan lewat shebang"
+else
+    bad "Composer tidak dijalankan dengan PHP_BIN"
+fi
+if [ "$(grep -c '="\$(count_products)"$' deploy/remote-release.sh)" -eq 2 ] && ! grep -q 'Product::count' deploy/remote-release.sh; then
+    pass "produk dihitung lewat tabel sebelum dan sesudah rilis"
+else
+    bad "hitungan produk memakai model yang bergantung pada skema baru"
+fi
+
 # --- 3. Integrasi release-command.sh (forced command end-to-end) ---------------
 printf 'Integrasi release-command.sh\n'
 if [ "$(uname -o 2>/dev/null || true)" = Msys ]; then
