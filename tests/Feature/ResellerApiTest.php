@@ -112,6 +112,8 @@ class ResellerApiTest extends TestCase
         $count = function (): int {
             // SN beraksen memerlukan jenis produk, jadi baris seperti ini yang dulu menambah kueri.
             DB::table('transactions')->update(['status' => 'success', 'sn' => 'Kodé-1']);
+            // Di MySQL, permintaan kedua dalam detik yang sama memeriksa kunci sekali lagi dan menambah satu kueri.
+            $this->travel(1)->seconds();
             DB::enableQueryLog();
             DB::flushQueryLog();
             $this->assertSame(['Kodé-1'], array_unique($this->api('transactions/search', [])->assertOk()->json('data.*.sn')));
