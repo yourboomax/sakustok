@@ -24,7 +24,6 @@
         <section class="shop-banner" aria-labelledby="shop-title">
             <div class="site-width shop-intro">
                 <div class="shop-copy">
-                    <a class="shop-kicker" href="{{ route('company.page', 'tentang') }}"><span></span> Platform H2H dari Omnisaku</a>
                     <h1 id="shop-title">Jual produk digital<br><em>dari satu saldo.</em></h1>
                     <p>Isi saldo SakuStok, lalu jual pulsa, paket data, dan top up game lewat panel reseller atau API toko Anda.</p>
                     <form class="hero-search" role="search" action="{{ route('catalog.index') }}" x-data="{ keyword: '' }"

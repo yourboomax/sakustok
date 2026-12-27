@@ -17,7 +17,7 @@ class Faq
         $deposits = $states['Deposit'] ?? 'Belum tersedia';
 
         return [
-            'Apa itu SakuStok?' => 'SakuStok adalah layanan H2H dari Omnisaku untuk reseller produk digital. Pesanan dari panel dan toko yang terhubung ke API menggunakan satu saldo deposit SakuStok.',
+            'Apa itu SakuStok?' => 'SakuStok adalah server H2H pulsa, paket data, PPOB, voucher, dan top up game. Reseller dapat bertransaksi lewat web atau menyambungkan server dan aplikasinya ke API. Keduanya memakai satu saldo deposit.',
             'Apa beda harga Basic dan Spesial?' => 'Akun baru mulai di level Basic. Satu pesanan API produksi yang sukses membuka harga Spesial untuk pesanan API berikutnya. Transaksi sandbox tidak dihitung. Harga tiap produk bisa dibandingkan di Daftar Harga setelah masuk.',
             'Apa yang terjadi jika saya memesan manual?' => 'Pesanan panel memakai harga Basic. Jika level Anda Spesial, pesanan manual mencabutnya saat saldo terpotong, termasuk bila pesanan kemudian gagal. Hanya admin yang dapat memulihkannya. Membuka panel, mengisi saldo, dan melihat riwayat tidak mengubah level.',
             'Di mana saya mendapat API key?' => 'Masuk dan verifikasi email. Klik avatar, pilih Edit Profile, lalu Pengaturan API. Pilih Development untuk uji coba atau Production untuk toko aktif. Simpan API key dan secret di server saat pertama kali ditampilkan.',
