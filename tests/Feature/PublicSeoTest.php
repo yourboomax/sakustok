@@ -31,6 +31,15 @@ class PublicSeoTest extends TestCase
         return array_values(array_filter(array_map('trim', $matches[1])));
     }
 
+    public function test_public_pages_do_not_name_suppliers_in_content_or_metadata(): void
+    {
+        $this->seed();
+        foreach ([...$this->publicPaths(), '/status', '/login', '/register', '/katalog', '/katalog/game', '/katalog/game/mobile-legends'] as $path) {
+            $this->assertDoesNotMatchRegularExpression('/omni[\s_-]*saku|digi[\s_-]*flazz|vip[\s_-]*(?:p?ayment|reseller)/iu', $this->html($path), $path);
+        }
+        $this->assertStringNotContainsString('shop-kicker', $this->html('/'));
+    }
+
     public function test_every_public_page_has_one_h1_and_unique_title_and_description(): void
     {
         $titles = [];
