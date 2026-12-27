@@ -40,9 +40,8 @@ final class MemberServices
         }
 
         return match ($type) {
-            'game', 'pulsa', 'data', 'streaming', 'voucher', 'social' => $type,
+            'game', 'pulsa', 'data', 'streaming', 'voucher', 'social', 'digital' => $type,
             'ppob' => $section === 'emoney' ? 'dompet' : 'listrik',
-            'digital' => 'catalog',
             default => 'api',
         };
     }

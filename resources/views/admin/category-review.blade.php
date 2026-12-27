@@ -1,9 +1,9 @@
 <x-admin.layout title="Kurasi kategori PPOB lama">
     <x-admin.card title="Pratinjau pemetaan">
         <p class="text-sm leading-6">Daftar ini membandingkan produk PPOB dengan penawaran tersimpan. Pola impor lama belum membuktikan kesalahan. Cocokkan kode, nominal, tujuan dan bukti pemasok sebelum menahan satu SKU.</p>
-        <form method="GET" class="mt-4 flex flex-wrap items-end gap-3">
+        <form method="GET" data-live-filter class="mt-4 flex flex-wrap items-end gap-3">
             <x-admin.field name="sku" label="SKU lengkap" :required="false" maxlength="64" :value="request('sku')" />
-            <x-admin.button>Cari</x-admin.button>
+            <x-live-submit />
         </form>
     </x-admin.card>
     @forelse ($rows as $row)

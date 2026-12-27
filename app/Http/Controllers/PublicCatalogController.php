@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\PublicCatalogRequest;
 use App\Services\CompanyService;
 use App\Support\Seo;
+use App\Support\ServiceBrand;
 use Illuminate\View\View;
 
 /**
@@ -37,34 +39,38 @@ class PublicCatalogController extends Controller
                 ['name' => 'Katalog', 'url' => Seo::url('katalog')],
                 ['name' => $found['name'], 'url' => Seo::url('katalog/'.$found['slug'])],
             ],
-            'brands' => $found['brands']->map(fn ($row) => [
-                'name' => $row->brand, 'slug' => Seo::slug($row->brand), 'total' => (int) $row->total,
+            'brands' => $found['brands']->sortBy(fn ($row) => ServiceBrand::order($row->brand))->map(fn ($row) => [
+                'name' => ServiceBrand::label($row->brand), 'brand' => $row->brand, 'slug' => Seo::slug($row->brand), 'total' => (int) $row->total,
                 'url' => Seo::url('katalog/'.$found['slug'].'/'.Seo::slug($row->brand)),
             ])->values(),
             'category' => $found,
         ]);
     }
 
-    public function brand(string $category, string $brand, CompanyService $company): View
+    public function brand(PublicCatalogRequest $request, string $category, string $brand, CompanyService $company): View
     {
         $found = $company->brand($category, $brand);
         abort_if($found === null, 404);
+        $regions = $company->brandRegions($found['slug'], $found['brand']);
+        $region = isset($regions[$request->validated('region') ?? '']) ? $request->validated('region') : array_key_first($regions);
+        $label = ServiceBrand::label($found['brand']);
 
         $categoryUrl = Seo::url('katalog/'.$found['slug']);
         $brandUrl = $categoryUrl.'/'.Seo::slug($found['brand']);
 
         return view('catalog', [
-            'heading' => $found['brand'],
-            'seo' => Seo::catalogBrand($found['brand'], $found['name']),
+            'heading' => $label,
+            'seo' => Seo::catalogBrand($label, $found['name']),
             'canonical' => $brandUrl,
             'trail' => [
                 ['name' => 'Beranda', 'url' => Seo::url('/')],
                 ['name' => 'Katalog', 'url' => Seo::url('katalog')],
                 ['name' => $found['name'], 'url' => $categoryUrl],
-                ['name' => $found['brand'], 'url' => $brandUrl],
+                ['name' => $label, 'url' => $brandUrl],
             ],
-            'products' => $company->brandProducts($found['slug'], $found['brand']),
-            'brand' => ['name' => $found['brand'], 'total' => $found['total'], 'category' => $found['name'], 'url' => $brandUrl],
+            'products' => $company->brandProducts($found['slug'], $found['brand'], $region),
+            'regions' => $regions, 'region' => $region,
+            'brand' => ['name' => $label, 'key' => $found['brand'], 'total' => $found['total'], 'category' => $found['name'], 'type' => $found['type'], 'url' => $brandUrl],
         ]);
     }
 }

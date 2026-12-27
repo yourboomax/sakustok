@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\GameRegion;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
@@ -12,6 +13,17 @@ class Product extends Model
     use SoftDeletes;
 
     protected $guarded = ['id'];
+
+    protected static function booted(): void
+    {
+        // Impor katalog dan formulir admin sama-sama lewat sini, jadi paket regional tidak pernah tersimpan tanpa wilayah.
+        // Wilayah yang diisi pemanggil, misalnya dari pemasok, tidak ditimpa tebakan dari nama.
+        static::saving(function (Product $product) {
+            if ($product->isDirty(['name', 'brand']) && ! $product->isDirty('region')) {
+                $product->region = GameRegion::detect($product->brand, (string) $product->name, (string) $product->sku);
+            }
+        });
+    }
 
     protected function casts(): array
     {

@@ -6,10 +6,13 @@
         <section class="member-card divide-y divide-slate-100">
             @forelse ($items as $row)
                 <article class="grid items-center gap-3 py-4 text-sm first:pt-0 last:pb-0 md:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
-                    <div class="min-w-0">
+                    <div class="order-service">
+                        <x-brand-logo :brand="$row->brand" size="44" />
+                        <div class="min-w-0">
                         <p class="text-xs text-slate-600">{{ \Illuminate\Support\Carbon::parse($row->created_at)->timezone('Asia/Jakarta')->format('d/m/Y H:i') }} WIB</p>
-                        <h2 class="my-1 break-words font-bold">{{ $row->name }}</h2>
+                        <h2 class="my-1 break-words font-bold">{{ \App\Support\ServiceBrand::product($row->name, $row->brand) }}</h2>
                         <a class="break-all text-xs font-semibold text-indigo-800 hover:underline" href="{{ route('prices.index', ['q' => $row->sku]) }}">{{ $row->sku }} · Lihat harga</a>
+                        </div>
                     </div>
                     <dl class="grid gap-2 tabular-nums">
                         @if ($row->previous_status !== $row->status)

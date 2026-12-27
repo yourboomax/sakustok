@@ -133,6 +133,8 @@ Gunakan kelas di `tests/Feature` berikut saat mengubah alur terkait. Jalankan pe
 - FR-30 Produk memakai SKU internal yang dipetakan ke satu atau beberapa kode produk pemasok.
 - FR-31 Harga jual disimpan per tier, dihitung dari harga modal plus margin.
 - FR-32 Daftar harga Digiflazz disinkronkan terjadwal. Produk tanpa seller aktif otomatis nonaktif.
+- FR-33 Paket Mobile Legends dan Magic Chess disimpan bersama wilayah akunnya. Panel, katalog, API dan CSV tidak mencampur wilayah. Paket yang wilayahnya belum pasti tidak digabung dengan paket Indonesia.
+- FR-34 Memilih layanan langsung menampilkan nominalnya. Filter berjalan saat pilihan berubah, tanpa tombol. Nominal yang sama hanya tampil sekali di halaman beli, yaitu SKU termurah yang dapat dipesan.
 - FR-40 Router memilih seller berdasarkan urutan pemasok, prioritas, harga modal, dan status aktif.
 - FR-41 Failover hanya pada gagal yang pasti. Timeout tetap pending.
 - FR-42 Poller memeriksa transaksi pending berkala dan menandai yang terlalu lama (lebih dari 15 menit) untuk ditinjau. Produk digital yang sudah diterima Omnisaku ikut ditandai, tetapi tidak mengubah status layanan publik menjadi terganggu.
@@ -276,7 +278,7 @@ Verifikasi ulang detail berikut dengan dokumentasi resmi: https://developer.my.d
 | deposits             | Tagihan deposit                  | user_id, amount (saldo bersih), fee, admin_fee, unique_code, deduction, merchant_fee, quote_id, terms_accepted_at, method, gateway_ref, invoice_mac, payment_data, manual_submitted_at, manual_approval_id, status, paid_at, expired_at |
 | member_transfers     | Pengiriman saldo dan voucher     | sender_id, recipient_id, request_id, amount, kind, status, code_hash, source_mac, expires_at, completed_at |
 | categories           | Kategori produk                  | name, slug, type (game, pulsa, data, voucher, ppob)                                                                                                                                                      |
-| products             | SKU internal                     | sku (unique), name, brand, category_id, status (active, inactive, disturbed), locked, needs_zone                                                                                                         |
+| products             | SKU internal                     | sku (unique), name, brand, region, category_id, status (active, inactive, disturbed), locked, needs_zone                                                                                                         |
 | product_prices       | Harga jual per tier              | product_id, tier (default `public`), price, min_margin, markup_bps, special_bps, special_price                                                                                                                                                   |
 | h2h_brand_markups    | Tarif H2H per merek              | environment, brand, basic_bps, special_bps |
 | catalog_changes      | Perubahan harga dan layanan      | product_id, previous_price, price, previous_special_price, special_price, previous_status, status, created_at |

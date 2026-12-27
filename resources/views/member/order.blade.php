@@ -11,7 +11,13 @@
         <section class="member-card receipt space-y-4" @if ($order->status === 'pending') x-data="orderStatus" data-url="{{ route('orders.status') }}" @endif>
             <div class="space-y-4" @if ($order->status === 'pending') data-order="{{ $order->id }}" @endif>
                 <div class="flex flex-wrap items-center justify-between gap-3">
-                    <h2 class="text-lg font-bold">{{ $order->product?->name ?? $order->sku }}</h2>
+                    <div class="order-service">
+                        <x-brand-logo :brand="$order->product?->brand" size="56" />
+                        <div class="min-w-0">
+                            <h2 class="break-words text-lg font-bold">{{ $order->product ? \App\Support\ServiceBrand::product($order->product->name, $order->product->brand) : $order->sku }}</h2>
+                            @if ($order->product?->region)<span class="region-badge mt-1"><x-region-flag :code="$order->product->region" size="16" />{{ \App\Support\GameRegion::label($order->product->region) }}</span>@endif
+                        </div>
+                    </div>
                     <span data-status aria-live="polite"><x-member-status :value="$order->status" /></span>
                 </div>
                 <x-product-info :product="$order->product" />

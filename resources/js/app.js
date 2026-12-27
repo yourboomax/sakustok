@@ -1,4 +1,5 @@
 import './bootstrap';
+import './live';
 import depositForm, { depositTracker, depositPopup, paymentCode } from './deposit';
 
 import Alpine from 'alpinejs';
@@ -303,21 +304,24 @@ Alpine.data('apiEnvironments', (initial) => ({
     },
 }));
 
-Alpine.data('catalogSearch', (brands) => ({
+Alpine.data('catalogSearch', (brands, icons) => ({
+    icons,
     category: '',
     keyword: '',
-    limit: 8,
+    limit: 12,
     select(category) {
         this.category = category;
         this.keyword = '';
-        this.limit = 8;
+        this.limit = 12;
     },
     get matches() {
         const keyword = this.keyword.toLowerCase().trim();
+        const seen = new Set();
         return brands.filter(
             (item) =>
+                (this.category || keyword || (!seen.has(item.label) && seen.add(item.label))) &&
                 (!this.category || this.category === item.type) &&
-                (item.name.toLowerCase().includes(keyword) || item.category.toLowerCase().includes(keyword))
+                [item.name, item.label, item.category].some((text) => text.toLowerCase().includes(keyword))
         );
     },
 }));

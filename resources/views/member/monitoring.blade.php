@@ -20,10 +20,13 @@
             <ul class="mt-3 divide-y divide-slate-100">
                 @forelse ($items as $order)
                     <li data-order="{{ $order->id }}" class="flex flex-wrap items-center justify-between gap-3 py-4 text-sm">
-                        <div class="min-w-0">
-                            <a class="break-words font-bold text-indigo-800 hover:underline" href="{{ route('orders.show', $order) }}">{{ $order->product?->name ?? $order->sku }}</a>
+                        <div class="order-service">
+                            <x-brand-logo :brand="$order->product?->brand" size="44" />
+                            <div class="min-w-0">
+                            <a class="break-words font-bold text-indigo-800 hover:underline" href="{{ route('orders.show', $order) }}">{{ $order->product ? \App\Support\ServiceBrand::product($order->product->name, $order->product->brand) : $order->sku }}</a>
                             <p class="my-1 break-all font-mono text-xs">{{ $order->ref_id }}</p>
                             <p class="text-xs text-slate-600">{{ $order->created_at->timezone('Asia/Jakarta')->format('d/m/Y H:i') }} WIB · {{ $order->channel === 'api' ? 'API' : 'Panel' }}</p>
+                            </div>
                         </div>
                         <span data-status aria-live="polite"><x-member-status :value="$order->status" /></span>
                     </li>

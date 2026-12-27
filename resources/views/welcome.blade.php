@@ -20,12 +20,20 @@
     @endif
     <x-site-header :site-name="$siteName" />
     <main>
+        @php($featured = collect($directory)->whereNotNull('logo')->unique('logo')->take(8)->values())
         <section class="shop-banner" aria-labelledby="shop-title">
             <div class="site-width shop-intro">
                 <div class="shop-copy">
                     <a class="shop-kicker" href="{{ route('company.page', 'tentang') }}"><span></span> Platform H2H dari Omnisaku</a>
                     <h1 id="shop-title">Jual produk digital<br><em>dari satu saldo.</em></h1>
                     <p>Isi saldo SakuStok, lalu jual pulsa, paket data, dan top up game lewat panel reseller atau API toko Anda.</p>
+                    <form class="hero-search" role="search" action="{{ route('catalog.index') }}" x-data="{ keyword: '' }"
+                          @submit.prevent="$dispatch('cari-layanan', { keyword, open: true })">
+                        <x-sks-icon name="search" size="20" />
+                        <input type="search" x-model="keyword" maxlength="80" autocomplete="off" aria-label="Cari layanan" placeholder="Cari Mobile Legends, Telkomsel, DANA…"
+                               @input="$dispatch('cari-layanan', { keyword })">
+                        <button type="submit">Cari</button>
+                    </form>
                     <div class="shop-actions">
                         @auth
                             <a href="{{ route('dashboard') }}" class="sks-primary">Buka panel <x-sks-icon name="arrow" size="19" /></a>
@@ -46,7 +54,10 @@
                     <img width="960" height="960" fetchpriority="high" alt=""
                          src="{{ asset('images/sakustok/dompet-digital-960.webp') }}"
                          srcset="{{ asset('images/sakustok/dompet-digital-512.webp') }} 512w, {{ asset('images/sakustok/dompet-digital-960.webp') }} 960w"
-                         sizes="(max-width: 720px) 246px, (max-width: 1120px) 42vw, 478px">
+                         sizes="(max-width: 720px) 246px, (max-width: 1120px) 38vw, 430px">
+                    @foreach ($featured->take(6) as $item)
+                        <span class="brand-logo float-logo"><img src="{{ $item['logo'] }}" alt="" width="76" height="76"></span>
+                    @endforeach
                 </div>
             </div>
         </section>

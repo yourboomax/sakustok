@@ -1,9 +1,9 @@
 @props(['heading', 'description' => null])
-<div class="mx-auto max-w-6xl space-y-5 px-4 pt-5 sm:px-6">
+<div class="member-page mx-auto max-w-6xl space-y-5 px-4 pt-5 sm:px-6" data-live>
     <div class="flex flex-wrap items-end justify-between gap-3">
         <div class="min-w-0">
-            <h1 class="text-2xl font-bold tracking-tight break-words">{{ $heading }}</h1>
-            @if ($description)<p class="mt-1 text-sm text-slate-600 break-words">{{ $description }}</p>@endif
+            <h1 class="break-words text-2xl font-bold tracking-tight">{{ $heading }}</h1>
+            @if ($description)<p class="mt-1 break-words text-sm text-slate-600">{{ $description }}</p>@endif
         </div>
         @isset($actions)<div class="member-actions flex flex-wrap gap-2">{{ $actions }}</div>@endisset
     </div>

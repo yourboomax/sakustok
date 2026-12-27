@@ -2,12 +2,12 @@
     <x-admin.card>
         <div class="flex flex-wrap items-end justify-between gap-4">
             <x-admin.filter label="SKU, merek, atau nama" :statuses="['active' => 'Aktif', 'inactive' => 'Nonaktif', 'disturbed' => 'Gangguan', 'archived' => 'Diarsipkan']" :categories="$categories" />
-            <div class="flex flex-wrap gap-3">
-                <x-portal-action :href="route('admin.products.bulk', request()->only('q', 'status', 'category'))" icon="panel" tone="putih">Aksi massal</x-portal-action>
-                <x-portal-action :href="route('admin.sellers')" icon="panel" tone="putih">Bandingkan pemasok</x-portal-action>
-                <x-portal-action :href="route('admin.simulation')" icon="panel" tone="putih">Simulasi harga</x-portal-action>
-                <x-portal-action :href="route('admin.catalog.index')" icon="panduan" tone="putih">Katalog pemasok</x-portal-action>
-                <x-portal-action :href="route('admin.products.create')" icon="panel">Tambah produk</x-portal-action>
+            <div class="admin-product-actions">
+                <a class="sks-secondary" href="{{ route('admin.products.bulk', request()->only('q', 'status', 'category')) }}"><x-sks-icon name="layers" size="17" />Aksi massal</a>
+                <a class="sks-secondary" href="{{ route('admin.sellers') }}"><x-sks-icon name="transfer" size="17" />Bandingkan pemasok</a>
+                <a class="sks-secondary" href="{{ route('admin.simulation') }}"><x-sks-icon name="calculator" size="17" />Simulasi harga</a>
+                <a class="sks-secondary" href="{{ route('admin.catalog.index') }}"><x-sks-icon name="pages" size="17" />Katalog pemasok</a>
+                <a class="sks-primary" href="{{ route('admin.products.create') }}"><x-sks-icon name="plus" size="17" />Tambah produk</a>
             </div>
         </div>
         <div class="divide-y">
@@ -23,9 +23,17 @@
                     </form>
                     @continue
                 @endif
-                <a class="grid items-center gap-2 rounded-xl p-3 text-sm hover:bg-indigo-50 sm:grid-cols-[1.5fr_1fr_auto]" href="{{ route('admin.products.show', $product) }}">
-                    <div><strong class="break-words text-indigo-800">{{ $product->sku }} · {{ $product->name }}</strong><p>{{ $product->brand }} · {{ $product->category?->name ?? 'Kategori perlu kurasi' }}</p></div>
-                    <div>Rp{{ number_format($product->price?->price ?? 0, 0, ',', '.') }}<p class="text-slate-600">{{ $product->sellers->count() }} seller · {{ $product->locked ? 'Dikunci' : 'Otomatis' }}</p></div>
+                <a class="admin-product-row" href="{{ route('admin.products.show', $product) }}">
+                    <x-brand-logo :brand="$product->brand" :type="$product->category?->type" size="48" />
+                    <div class="min-w-0">
+                        <code>{{ $product->sku }}</code>
+                        <strong>{{ \App\Support\ServiceBrand::product($product->name, $product->brand) }}</strong>
+                        <p>{{ \App\Support\ServiceBrand::label($product->brand) }} · {{ $product->category?->name ?? 'Kategori perlu kurasi' }}@if ($product->region) · {{ \App\Support\GameRegion::label($product->region) }}@endif</p>
+                    </div>
+                    <div class="min-w-0">
+                        <strong class="tabular-nums">Rp{{ number_format($product->price?->price ?? 0, 0, ',', '.') }}</strong>
+                        <p>{{ $product->sellers->count() }} seller · {{ $product->locked ? 'Dikunci' : 'Otomatis' }}</p>
+                    </div>
                     <div><x-admin.status :value="$product->status" /></div>
                 </a>
             @empty<p>Belum ada produk yang sesuai.</p>@endforelse

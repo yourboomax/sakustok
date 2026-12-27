@@ -58,10 +58,13 @@
         <div class="divide-y divide-slate-200">
             @forelse ($offers as $offer)
                 <article class="grid min-w-0 items-center gap-3 break-words py-5 text-sm md:grid-cols-[1.5fr_1fr_1fr]">
-                    <div class="min-w-0">
+                    <div class="order-service">
+                        <x-brand-logo :brand="$offer->brand" size="44" />
+                        <div class="min-w-0">
                         <h3 class="font-bold text-slate-900">{{ $offer->product_name }}</h3>
                         <p class="mt-1 text-slate-600">{{ $offer->brand }} · {{ $offer->category }}</p>
                         <p class="mt-1 text-slate-600"><code class="text-xs text-indigo-800">{{ $offer->buyer_sku_code }}</code> · {{ $offer->seller_name }}</p>
+                        </div>
                     </div>
                     <div class="tabular-nums">
                         <p>Modal <strong>Rp{{ number_format($offer->cost, 0, ',', '.') }}</strong></p>

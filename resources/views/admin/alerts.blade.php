@@ -10,13 +10,13 @@
                 @endforeach
             </dl>
         </details>
-        <form class="grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-3" method="GET">
+        <form class="grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-3" method="GET" data-live-filter>
             <x-admin.field name="state" label="Status" :required="false" :value="request('state')" :options="['' => 'Semua'] + $states" />
             <x-admin.field name="level" label="Prioritas" :required="false" :value="request('level')" :options="['' => 'Semua', 'critical' => 'Tinggi', 'warning' => 'Waspada']" />
             <x-admin.field name="rule" label="Aturan" :required="false" :value="request('rule')" :options="['' => 'Semua'] + array_map(fn ($rule) => $rule[1], $rules)" />
             <x-admin.field name="ip" label="Alamat IP" :required="false" :value="request('ip')" />
             <x-admin.field name="user_id" label="ID akun" type="number" min="1" :required="false" :value="request('user_id')" />
-            <div class="flex items-center gap-3"><x-admin.button>Terapkan</x-admin.button><a class="py-3 text-sm font-bold text-indigo-800" href="{{ route('admin.monitor.alerts') }}">Atur ulang</a></div>
+            <div class="flex items-center gap-3"><x-live-submit /><a class="py-3 text-sm font-bold text-indigo-800" href="{{ route('admin.monitor.alerts') }}">Atur ulang</a></div>
         </form>
     </x-admin.card>
     @forelse ($cases as $case)

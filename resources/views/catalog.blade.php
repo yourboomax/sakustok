@@ -1,5 +1,7 @@
 @php
+    use App\Support\GameRegion;
     use App\Support\Seo;
+    use App\Support\ServiceBrand;
 
     $jsonLd = [Seo::breadcrumb($trail)];
     if (isset($brands)) {
@@ -28,7 +30,10 @@
                     @endif
                 @endforeach
             </nav>
-            <h1 class="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">{{ $heading }}</h1>
+            <div class="mt-3 flex items-center gap-4">
+                @isset($brand)<x-brand-logo :brand="$brand['key']" :type="$brand['type']" size="72" />@endisset
+                <h1 class="min-w-0 text-3xl font-bold tracking-tight sm:text-4xl">{{ $heading }}</h1>
+            </div>
         </div>
     </header>
     <main class="mx-auto min-h-[40vh] max-w-6xl space-y-8 px-5 py-12 sm:px-8">
@@ -37,8 +42,8 @@
                 <h2 class="text-xl font-bold">Kategori</h2>
                 <div class="grid auto-rows-fr gap-3 sm:grid-cols-2 lg:grid-cols-3">
                     @forelse ($categories as $slug => $category)
-                        <a class="flex min-h-24 items-center gap-4 rounded-2xl border border-slate-200 bg-white p-5 hover:border-indigo-500" href="{{ route('catalog.category', $slug) }}">
-                            <x-category-icon :type="\App\Services\MemberServices::icon($category['type'], $slug)" :size="42" />
+                        <a class="category-card" data-kind="{{ $category['type'] }}" href="{{ route('catalog.category', $slug) }}">
+                            <span class="kind-icon"><x-category-icon :type="\App\Services\MemberServices::icon($category['type'], $slug)" :size="38" /></span>
                             <span class="min-w-0 flex-1 break-words">
                                 <strong>{{ $category['name'] }}</strong>
                                 <small class="mt-1 block text-sm text-slate-600">{{ number_format($category['total'], 0, ',', '.') }} produk di katalog</small>
@@ -55,11 +60,12 @@
         @isset($brands)
             <section class="space-y-4">
                 <h2 class="text-xl font-bold">Layanan {{ $category['name'] }}</h2>
-                <div class="public-brand-grid grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+                <div class="public-brand-grid grid grid-cols-3 gap-2 sm:grid-cols-4 sm:gap-3 lg:grid-cols-6">
                     @foreach ($brands as $entry)
-                        <a class="flex min-h-16 flex-col justify-center rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm hover:border-indigo-500 hover:text-indigo-700" href="{{ $entry['url'] }}">
-                            <strong class="break-words">{{ $entry['name'] }}</strong>
-                            <span class="text-xs text-slate-600">{{ $entry['total'] }} produk</span>
+                        <a class="brand-card" href="{{ $entry['url'] }}">
+                            <x-brand-logo :brand="$entry['brand']" :type="$category['type']" size="60" />
+                            <strong>{{ $entry['name'] }}</strong>
+                            <small>{{ number_format($entry['total'], 0, ',', '.') }} produk</small>
                         </a>
                     @endforeach
                 </div>
@@ -70,10 +76,19 @@
             <section class="space-y-4">
                 <h2 class="text-xl font-bold">Ringkasan {{ $brand['name'] }}</h2>
                 <p class="text-slate-700">{{ $brand['name'] }} termasuk kategori {{ $brand['category'] }} dengan {{ number_format($brand['total'], 0, ',', '.') }} produk di katalog SakuStok H2H.</p>
+                @if (count($regions) > 1)
+                    <nav class="region-options" aria-label="Wilayah akun">
+                        @foreach (array_keys($regions) as $code)
+                            <a class="region-chip" href="{{ $brand['url'].'?region='.$code }}" rel="nofollow" @if ($region === $code) aria-current="page" @endif>
+                                <x-region-flag :code="$code" /><span>{{ GameRegion::label($code) }}</span>
+                            </a>
+                        @endforeach
+                    </nav>
+                @endif
                 <ul class="public-product-grid grid gap-4 sm:grid-cols-2">
                     @foreach ($products as $product)
                         <li class="min-w-0 break-words rounded-xl border border-indigo-100 bg-white p-4">
-                            <h3 class="font-semibold">{{ $product->name }}</h3>
+                            <h3 class="font-semibold">{{ ServiceBrand::package($product->name, $product->brand) }}</h3>
                             <x-product-detail-button :product="$product" />
                         </li>
                     @endforeach

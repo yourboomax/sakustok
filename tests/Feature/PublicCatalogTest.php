@@ -60,7 +60,7 @@ class PublicCatalogTest extends TestCase
         $this->assertNotSame($directory['Mobile Legends']['url'], $directory[$name]['url']);
         foreach ([$name, $long, 'Mobile Legends'] as $brand) {
             $item = $directory[$brand];
-            $this->assertSame(['type', 'slug', 'category', 'name', 'total', 'url'], array_keys($item));
+            $this->assertSame(['type', 'slug', 'category', 'name', 'total', 'url', 'label', 'logo'], array_keys($item));
             $this->assertSame('game', $item['slug']);
             $this->assertNotEmpty($item['category']);
             $this->assertLessThanOrEqual(40, strlen(Seo::slug($brand)));

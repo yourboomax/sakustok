@@ -13,7 +13,7 @@
                 <a href="{{ route('admin.monitor.logs', ['source' => $key]) }}" @class(['rounded-xl border px-3 py-3 text-sm font-semibold', 'border-indigo-700 bg-indigo-50 text-indigo-900' => $source === $key, 'border-slate-200 hover:border-indigo-400' => $source !== $key])>{{ $label }}</a>
             @endforeach
         </nav>
-        <form class="grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-3 [&_input[readonly]]:bg-slate-100" method="GET">
+        <form class="grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-3 [&_input[readonly]]:bg-slate-100" method="GET" data-live-filter>
             <input type="hidden" name="source" value="{{ $source }}">
             @if ($scope)
                 <input type="hidden" name="case" value="{{ $scope->alert->id }}">
@@ -29,7 +29,7 @@
             @if ($ip)<x-admin.field name="ip" label="Alamat IP" :value="$filters['ip'] ?? null" :readonly="isset($fixed['ip'])" :required="false" />@endif
             @if ($user)<x-admin.field type="number" name="user_id" label="ID akun" :value="$filters['user_id'] ?? null" :readonly="isset($fixed['user_id'])" min="1" :required="false" />@endif
             @if ($http)<x-admin.field type="number" name="http" label="Kode HTTP" :value="$filters['http'] ?? null" :readonly="isset($fixed['http'])" min="100" max="599" :required="false" />@endif
-            <div class="flex items-center gap-3"><x-admin.button>Terapkan</x-admin.button><a class="py-3 text-sm font-bold text-indigo-800" href="{{ route('admin.monitor.logs', ['source' => $source]) }}">Atur ulang</a></div>
+            <div class="flex items-center gap-3"><x-live-submit /><a class="py-3 text-sm font-bold text-indigo-800" href="{{ route('admin.monitor.logs', ['source' => $source]) }}">Atur ulang</a></div>
         </form>
     </x-admin.card>
     <x-admin.card :title="$sources[$source].' · '.$logs->total().' catatan'">

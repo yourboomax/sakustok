@@ -48,15 +48,16 @@ Sembilan simbol di `public/images/sakustok/services/tombol/` memakai Phosphor Ic
 | Simpan kata sandi | `ikon-sandi.svg`   | [lock-key](https://raw.githubusercontent.com/phosphor-icons/core/d42782b2abe747d904b971ccab48b182a1455f86/assets/bold/lock-key-bold.svg)             |
 | Buat API key      | `ikon-kunci.svg`   | [key](https://raw.githubusercontent.com/phosphor-icons/core/d42782b2abe747d904b971ccab48b182a1455f86/assets/bold/key-bold.svg)                       |
 
-Latar tombol dibuat langsung dari bentuk persegi panjang dan gradasi SVG. Di beranda, `toska.svg` digunakan untuk aksi utama dan `putih.svg` untuk aksi kedua. Akhiran `-hover` dan `-pressed` menunjukkan kondisi disorot dan ditekan. Tersedia latar cadangan `nila.svg` untuk label putih dan `nonaktif.svg` untuk kondisi nonaktif. Warna, teks dan simbol terpisah agar label dapat mengikuti lebar layar.
+Tombol memakai kelas `.sks-primary` dan `.sks-secondary`. Ikon di atas dipasang sebagai gambar di dalam tombol, jadi label tetap berupa teks HTML yang mengikuti lebar layar.
 
 ## Ikon tambahan panel reseller
 
-Pintasan panel menggunakan SVG lokal berukuran 48 × 48 dengan bidang gambar 256 × 256. Lima ikon berikut memakai bentuk dan gradasi khusus SakuStok.
+Pintasan panel menggunakan SVG lokal berukuran 48 × 48 dengan bidang gambar 256 × 256. Enam ikon berikut memakai bentuk dan gradasi khusus SakuStok.
 
 | Fungsi | Berkas |
 | --- | --- |
 | Semua produk | [catalog.svg](../../public/images/sakustok/services/catalog.svg) |
+| Produk digital | [digital.svg](../../public/images/sakustok/services/digital.svg) |
 | Pulsa Internasional | [internasional.svg](../../public/images/sakustok/services/internasional.svg) |
 | Paket SMS dan telepon | [sms.svg](../../public/images/sakustok/services/sms.svg) |
 | Sosial Media | [social.svg](../../public/images/sakustok/services/social.svg) |
@@ -68,7 +69,7 @@ Pintasan panel menggunakan SVG lokal berukuran 48 × 48 dengan bidang gambar 256
 
 Gunakan `asset('images/sakustok/services/game.svg')` di Laravel dan ganti nama berkas sesuai tabel. Pertahankan rasio 1:1 pada 40–56 px atau 32 px untuk ruang terbatas. Gunakan latar terang. Jika label layanan sudah tampil di samping ikon, gunakan `alt=""`. Jika ikon berdiri sendiri, isi `alt` dengan nama layanan.
 
-Komponen `<x-portal-action :href="route('login')" icon="masuk" tone="putih">Masuk</x-portal-action>` menampilkan tautan dengan ikon dekoratif dan label HTML. Gunakan `tone="toska"` atau `tone="putih"` untuk pasangan simbol dan label gelap ini.
+Logo game, operator, dan layanan lain ada di `public/images/layanan`. Peta nama merek ke berkasnya ada di `resources/data/service-logos.json`. Tampilkan dengan `<x-brand-logo :brand="$product->brand" :type="$kategori" size="48" />`. Merek yang tidak ada di peta memakai ikon kategori. Berkas ini berasal dari aset katalog Omnisaku dan hanya dipakai untuk mengenali layanan. Merek tetap milik pemegang haknya.
 
 Sertakan pemberitahuan hak cipta dan teks lisensi berikut saat mendistribusikan ikon.
 

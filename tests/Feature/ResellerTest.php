@@ -11,6 +11,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class ResellerTest extends TestCase
@@ -40,6 +41,7 @@ class ResellerTest extends TestCase
         foreach (range(101, 151) as $i) {
             $copy = $base->replicate();
             $copy->sku = 'SAMPLE'.$i;
+            $copy->name = $i.' Diamonds';
             $copy->save();
             DB::table('product_favorites')->insert(['user_id' => $owner->id, 'product_id' => $copy->id]);
         }
@@ -47,7 +49,8 @@ class ResellerTest extends TestCase
         $this->get('/daftar-harga'.$query)->assertViewHas('products', fn ($items) => $items->count() === 50)->assertSee('51 produk ditemukan')->assertDontSee('SAMPLE151')
             ->assertSee('favorit=1')->assertSee('q=sample')->assertSee('page=2');
         $this->get('/daftar-harga'.$query.'&page=2')->assertSee('SAMPLE151')->assertDontSee('SAMPLE101');
-        $this->get('/beli?brand=Mobile%20Legends&layanan=game')->assertViewHas('products', fn ($items) => count($items) === 24);
+        $this->get('/beli?brand=Mobile%20Legends&layanan=game')->assertViewHas('products', fn ($items) => count($items) === 48)
+            ->assertViewHas('pages', fn ($pages) => $pages->total() === 53);
         $this->post('/favorit', ['sku' => 'ML86', 'save' => 0]);
         $this->get('/daftar-harga?favorit=1&q=ML86')->assertSee('Tidak ada favorit')->assertDontSee('86 Diamonds');
     }
@@ -100,7 +103,7 @@ class ResellerTest extends TestCase
         Queue::assertPushed(ProcessTransaction::class, 1);
         $this->get('/riwayat/'.Transaction::latest('id')->first()->id.'/beli-lagi')->assertNotFound();
         $sandbox = $order->replicate();
-        $sandbox->fill(['mode' => 'sandbox', 'ref_id' => 'DEMO-REVIEW', 'trx_id' => 'SKS'.\Illuminate\Support\Str::ulid()])->save();
+        $sandbox->fill(['mode' => 'sandbox', 'ref_id' => 'DEMO-REVIEW', 'trx_id' => 'SKS'.Str::ulid()])->save();
         $this->get('/riwayat/'.$sandbox->id.'/beli-lagi')->assertNotFound()->assertDontSee('001234');
 
         $order->product->update(['status' => 'inactive']);

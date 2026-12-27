@@ -1,22 +1,25 @@
 <x-admin.layout title="Ringkasan operasional">
-    <section class="portal-hero flex flex-wrap items-center justify-between gap-5 rounded-3xl p-6 sm:p-8">
+    <div class="admin-overview">
+    <section class="portal-hero admin-wallet">
         <div><h2 class="text-sm font-semibold text-indigo-100">Saldo Digiflazz</h2>
             <p class="my-2 text-3xl font-bold tabular-nums">{{ $balance ? 'Rp'.number_format($balance['amount'], 0, ',', '.') : 'Belum diperiksa' }}</p>
             <p class="text-sm text-teal-100">{{ $balance ? 'Terakhir diperiksa '.$balance['as_of'].' WIB' : 'Perbarui untuk melihat saldo pemasok.' }}</p>
         </div>
         @if (\App\Services\TradingMode::ordersEnabled())
-            <form method="POST" action="{{ route('admin.balance') }}">@csrf<x-portal-action icon="saldo">Perbarui saldo</x-portal-action></form>
+            <form method="POST" action="{{ route('admin.balance') }}">@csrf<button type="submit" class="sks-secondary"><x-sks-icon name="wallet" size="18" />Perbarui saldo</button></form>
         @else
             <p class="max-w-md text-sm leading-6 text-teal-100">Saldo pemasok belum terhubung. Periksa kredensial resmi sebelum mengaktifkan transaksi.</p>
         @endif
     </section>
-    <section class="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-indigo-100 bg-white p-5">
+    <section class="admin-health member-card">
+        <x-sks-icon name="pulse" size="30" />
         <div>
             <h2 class="font-bold">Keamanan dan operasional</h2>
             <p class="mt-1 text-sm text-slate-600">{{ $openAlerts }} kasus belum selesai · {{ $lastScan ? 'Terakhir dipindai '.\Illuminate\Support\Carbon::parse($lastScan)->timezone('Asia/Jakarta')->format('d/m H:i').' WIB' : 'Belum pernah dipindai' }}</p>
         </div>
-        <a class="rounded-xl bg-indigo-700 px-4 py-3 text-sm font-bold text-white hover:bg-indigo-800" href="{{ route('admin.monitor.index') }}">Buka monitoring</a>
+        <a class="sks-secondary" href="{{ route('admin.monitor.index') }}">Buka monitoring <x-sks-icon name="arrow" size="16" /></a>
     </section>
+    </div>
     <x-admin.card title="Keuangan transaksi sukses">
         <x-admin.financial-period :report="$report" />
         @if ($finance['unfinalizedSuccessCount'] > 0)
@@ -34,10 +37,10 @@
             $rupiah = static fn (int $value) => ($value < 0 ? '−' : '').'Rp'.number_format(abs($value), 0, ',', '.');
             $countsByCost = $finance['counts'];
         @endphp
-        <div class="rounded-2xl bg-slate-900 p-5 text-white">
+        <div class="admin-turnover rounded-2xl p-5">
             <h3 class="text-sm font-medium">Total omzet penjualan sukses</h3>
             <p class="my-1 break-all text-2xl font-bold tabular-nums sm:text-3xl">{{ $rupiah($finance['revenue']) }}</p>
-            <p class="text-sm text-slate-200">Berdasarkan waktu selesai (WIB). Termasuk penjualan dengan biaya belum pasti. Deposit dan transaksi pending dikecualikan.</p>
+            <p class="text-sm text-slate-600">Berdasarkan waktu selesai (WIB). Termasuk penjualan dengan biaya belum pasti. Deposit dan transaksi pending dikecualikan.</p>
         </div>
         <div class="grid gap-4 lg:grid-cols-2">
             @foreach ([

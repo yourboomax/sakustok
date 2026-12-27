@@ -83,7 +83,10 @@ class RegionAndAuthenticatorTest extends TestCase
         $response = $this->post(self::PATH.'/pilih', ['zone' => '9999', 'selection' => $selection])->assertRedirect();
         $url = $response->headers->get('Location');
         $this->assertStringNotContainsString('00123459', $url);
-        $this->get($url)->assertOk()->assertSee('value="00123459"', false)->assertSee('value="0123"', false);
+        // Akun Malaysia tidak boleh diam-diam diarahkan ke paket Indonesia.
+        $this->assertStringContainsString('region=my', $url);
+        $this->get($url)->assertOk()->assertSee('value="00123459"', false)->assertSee('value="0123"', false)
+            ->assertSee('terdaftar di Malaysia, sedangkan paket di bawah untuk Indonesia');
         $this->get($url)->assertDontSee('value="00123459"', false);
         $this->post(self::PATH, self::CHECK);
         $this->post(self::PATH.'/pilih', ['selection' => session('mlbb.result.selection')])->assertRedirect();

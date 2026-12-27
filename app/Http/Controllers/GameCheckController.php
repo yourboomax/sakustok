@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Services\Games\MlbbRegion;
+use App\Support\GameRegion;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -54,10 +55,14 @@ final class GameCheckController extends Controller
 
         $request->session()->forget('mlbb.result');
 
-        return to_route('orders.create', ['layanan' => 'game', 'brand' => $brand, 'pilihan' => $result['selection']])
+        $region = mb_strtolower((string) $result['data']['country_code']);
+        $region = isset(GameRegion::LABELS[$region]) ? $region : GameRegion::UNKNOWN;
+
+        // Nominal yang terbuka mengikuti wilayah akun yang baru diperiksa, bukan selalu Indonesia.
+        return to_route('orders.create', ['layanan' => 'game', 'brand' => $brand, 'region' => $region, 'pilihan' => $result['selection']])
             ->with('mlbb_target', [
                 'selection' => $result['selection'], 'owner' => $result['owner'], 'until' => $result['until'],
-                'brand' => $brand, 'destination' => $result['data']['player'], 'zone' => $result['data']['zone'],
+                'brand' => $brand, 'region' => $region, 'destination' => $result['data']['player'], 'zone' => $result['data']['zone'],
             ]);
     }
 

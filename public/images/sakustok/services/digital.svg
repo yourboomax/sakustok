@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 256 256">
+  <title>Produk digital</title>
+  <defs>
+    <linearGradient id="box" x1="0%" y1="0%" x2="30%" y2="100%">
+      <stop stop-color="#7A74DC"/>
+      <stop offset=".45" stop-color="#5145EB"/>
+      <stop offset="1" stop-color="#4039A9"/>
+    </linearGradient>
+  </defs>
+  <g transform="rotate(-7 128 128)">
+    <rect x="30" y="54" width="196" height="150" rx="30" fill="#2C2A71" transform="translate(0 13)"/>
+    <rect x="30" y="54" width="196" height="150" rx="30" fill="url(#box)"/>
+    <rect x="30" y="54" width="196" height="40" rx="20" fill="#fff" opacity=".18"/>
+    <g fill="#FFFFFF"><circle cx="56" cy="75" r="7"/><circle cx="78" cy="75" r="7" opacity=".7"/><circle cx="100" cy="75" r="7" opacity=".45"/></g>
+    <path d="M150 112a27 27 0 0 0-26 34l-44 44v14h20l4-13h13l3-13h13l7-8a27 27 0 1 0 10-58Z" fill="#14766D" transform="translate(4 -12)"/>
+    <path d="M150 112a27 27 0 0 0-26 34l-44 44v14h20l4-13h13l3-13h13l7-8a27 27 0 1 0 10-58Z" fill="#63D2C3" transform="translate(4 -19)"/>
+    <circle cx="160" cy="114" r="8.5" fill="#2C2A71"/>
+  </g>
+</svg>

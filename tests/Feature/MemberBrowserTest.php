@@ -497,6 +497,54 @@ JS, 320);
         $this->assertSame([true, '287082', true, true], array_values($report));
     }
 
+    public function test_price_filters_run_by_themselves_and_keep_the_letters_typed_meanwhile(): void
+    {
+        $answer = json_encode($this->get('/daftar-harga?q=172')->assertOk()->getContent(), JSON_THROW_ON_ERROR | JSON_HEX_TAG);
+        $report = $this->inspectPage('/daftar-harga', str_replace('ANSWER', $answer, <<<'JS'
+const asked = [];
+let open;
+window.fetch = async url => {
+    asked.push(new URL(url).search);
+    await new Promise(resolve => { open = resolve; });
+    return Object.defineProperty(new Response(ANSWER), 'redirected', {value: false});
+};
+history.replaceState = () => {};
+const field = () => document.querySelector('[data-live-filter] [name="q"]');
+const type = value => { field().value = value; field().dispatchEvent(new Event('input', {bubbles: true})); };
+const before = document.querySelectorAll('.price-row').length;
+const button = [...document.querySelectorAll('button')].some(el => el.offsetWidth && /Tampilkan|Terapkan/.test(el.innerText));
+const pause = () => new Promise(resolve => setTimeout(resolve, 400));
+type('17');
+type('172');
+await pause();
+const busy = document.documentElement.classList.contains('is-live');
+type('1723');
+open();
+await tick();
+await tick();
+const kept = field().value;
+await pause();
+open();
+await tick();
+await tick();
+document.querySelector('.price-row .detail-button').click();
+await tick();
+const rows = document.querySelectorAll('.price-row').length;
+const alive = document.querySelector('.price-row dialog').open;
+document.querySelector('.price-row dialog').close();
+const category = document.querySelector('[name="kategori"]');
+category.value = 'pulsa';
+category.dispatchEvent(new Event('change', {bubbles: true}));
+await tick();
+result({button, busy, before, kept, rows, alive,
+    said: document.getElementById('live-status').textContent, asked});
+JS));
+        $this->assertSame([
+            'button' => false, 'busy' => true, 'before' => 4, 'kept' => '1723', 'rows' => 1, 'alive' => true,
+            'said' => '1 produk ditemukan.', 'asked' => ['?q=172', '?q=1723', '?kategori=pulsa&q=1723'],
+        ], $report);
+    }
+
     public function test_guest_can_filter_public_brands_and_reset_without_reloading(): void
     {
         auth()->logout();
