@@ -115,7 +115,7 @@ class TwoFactorController extends Controller
         }
         $request->session()->forget(RequireAdminTwoFactor::SESSION_KEY);
 
-        return back()->with('notice', $admin
+        return back()->with('notice', $admin && RequireAdminTwoFactor::required()
             ? 'Verifikasi dua langkah dinonaktifkan. Panel admin terkunci sampai Anda memasang autentikator baru.'
             : 'Verifikasi dua langkah dinonaktifkan.');
     }

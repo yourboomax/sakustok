@@ -11,7 +11,7 @@
             </div>
         @endif
 
-        @if (auth()->user()->role === 'admin' && ! $enabled)
+        @if (auth()->user()->role === 'admin' && ! $enabled && \App\Http\Middleware\RequireAdminTwoFactor::required())
             <p class="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm font-semibold text-amber-950" role="status">Akun admin wajib memasang 2FA. Panel admin terbuka setelah kode pertama dikonfirmasi.</p>
         @endif
         @if ($enabled)

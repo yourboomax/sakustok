@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Services\IntegrityKey;
+use App\Services\TradingMode;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -24,7 +25,7 @@ class RequireAdminTwoFactor
             return $next($request);
         }
         if (! $user->hasTwoFactor()) {
-            if ($request->routeIs('two-factor.show', 'two-factor.confirm')) {
+            if (! self::required() || $request->routeIs('two-factor.show', 'two-factor.confirm')) {
                 return $next($request);
             }
 
@@ -39,6 +40,16 @@ class RequireAdminTwoFactor
         }
 
         return $next($request);
+    }
+
+    /**
+     * Pemilik dapat menunda kewajiban ini selama penyiapan. Penundaan berakhir sendiri begitu uang dapat
+     * bergerak, walaupun sakelarnya lupa dimatikan. Hanya nilai false yang menunda, supaya konfigurasi
+     * yang kosong atau salah ketik tetap mengunci panel.
+     */
+    public static function required(): bool
+    {
+        return config('h2h.admin_2fa_required') !== false || TradingMode::transportReady() || TradingMode::depositActivated();
     }
 
     /** Perubahan sandi atau aktivasi ulang 2FA juga membatalkan bukti sesi yang ditulis ulang permintaan paralel. */

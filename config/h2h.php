@@ -10,6 +10,8 @@ return [
         'secret' => env('MLBB_REGION_SECRET'),
     ],
     'member_transfers' => env('MEMBER_TRANSFERS_ENABLED', false),
+    // false hanya berlaku selama pesanan dan deposit masih tertutup. Lihat docs/akses-admin.md.
+    'admin_2fa_required' => env('ADMIN_2FA_REQUIRED', true),
     'driver' => env('DIGIFLAZZ_DRIVER', 'mock'),
     'catalog_driver' => env('DIGIFLAZZ_CATALOG_DRIVER', 'digiflazz'),
     'testing' => env('DIGIFLAZZ_TESTING', true),
