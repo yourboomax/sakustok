@@ -132,7 +132,7 @@
                             @if ($pages && ($pages->total() > 24 || $search !== ''))
                                 <label class="buy-search nominal-search"><span class="sr-only">Cari nominal</span>
                                     <x-sks-icon name="search" size="18" />
-                                    <input type="search" name="q" form="cari-nominal" value="{{ $search }}" maxlength="64" placeholder="Cari nominal, misalnya 86" autocomplete="off">
+                                    <input type="search" name="q" form="cari-nominal" value="{{ $search }}" maxlength="64" placeholder="{{ $initialCategory === 'game' ? 'Cari nominal, misalnya 86' : 'Cari nama atau nominal' }}" autocomplete="off">
                                 </label>
                             @endif
                             <div @class(['nominal-grid', 'is-short' => collect($products)->max(fn ($product) => mb_strlen($product['package'])) <= 30])>

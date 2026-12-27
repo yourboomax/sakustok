@@ -22,7 +22,7 @@
                 </div>
                 @forelse ($byBrand as $row)
                     <section class="report-service">
-                        <h3>{{ $row->brand ?: 'Lainnya' }}</h3>
+                        <h3 class="order-service"><x-brand-logo :brand="$row->brand" size="40" /><span>{{ \App\Support\ServiceBrand::label($row->brand) ?: 'Lainnya' }}</span></h3>
                         <dl class="tabular-nums">
                             <div><dt>Transaksi</dt><dd>{{ number_format($row->total, 0, ',', '.') }}</dd></div>
                             <div><dt>Berhasil</dt><dd>{{ number_format($row->success, 0, ',', '.') }}</dd></div>

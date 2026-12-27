@@ -13,7 +13,7 @@ class PublicCatalogRequest extends FormRequest
         return ['region' => ['nullable', 'string', Rule::in(array_keys(GameRegion::LABELS))]];
     }
 
-    /** Tautan publik yang salah ketik tetap membuka seluruh wilayah, bukan kembali ke halaman sebelumnya. */
+    /** Tautan publik yang salah ketik tetap membuka wilayah pertama, bukan ditolak lalu kembali ke halaman sebelumnya. */
     protected function prepareForValidation(): void
     {
         $region = $this->query('region');
