@@ -72,7 +72,7 @@ final class MemberServices
         foreach (self::SECTIONS as $key => [$title, $type, $slugs]) {
             $rows = $counts->where('type', $type);
             $count = (int) ($slugs ? $rows->whereIn('slug', $slugs) : $rows)->sum('total');
-            if ($count > 0 || in_array($key, ['pulsa', 'internet', 'game', 'streaming', 'voucher', 'social'], true)) {
+            if ($count > 0 || in_array($key, ['pulsa', 'internet', 'game', 'streaming', 'voucher'], true)) {
                 $add($type, $title, $count, $slugs ? $key : null);
                 $covered[$type] = ($covered[$type] ?? 0) + $count;
             }
