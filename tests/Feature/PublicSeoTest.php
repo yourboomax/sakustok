@@ -16,7 +16,7 @@ class PublicSeoTest extends TestCase
     /** @return list<string> Path publik yang wajib terindeks. */
     private function publicPaths(): array
     {
-        return ['/', '/tentang', '/produk', '/faq', '/kontak', '/testimoni', '/ketentuan', '/privasi', '/docs'];
+        return ['/', '/tentang', '/produk', '/keunggulan', '/cara-kerja', '/harga', '/faq', '/kontak', '/testimoni', '/ketentuan', '/privasi', '/docs'];
     }
 
     private function html(string $path): string
@@ -29,6 +29,28 @@ class PublicSeoTest extends TestCase
         preg_match_all($pattern, $html, $matches);
 
         return array_values(array_filter(array_map('trim', $matches[1])));
+    }
+
+    public function test_public_navigation_uses_real_pages_for_buyers_and_resellers(): void
+    {
+        $this->seed();
+        foreach ([...$this->publicPaths(), '/produk/game', '/katalog/game/mobile-legends', '/register'] as $path) {
+            $html = $this->html($path);
+            $this->assertDoesNotMatchRegularExpression('/href="[^"\s]*#/i', $html, $path);
+            $this->assertStringNotContainsString('Daftar reseller', $html);
+        }
+        $this->get('/')->assertSee(['Untuk kebutuhan pribadi dan usaha', 'Beli untuk sendiri', route('prices.public'), route('company.page', 'keunggulan')]);
+        $this->get('/keunggulan')->assertOk()->assertSee(['Favorit saya', 'Nama toko pada contoh struk', 'Saldo kembali jika pesanan gagal']);
+        $this->get('/produk/game')->assertSee('Mobile Legends')->assertDontSee('Telkomsel');
+        $this->get('/produk/asing')->assertNotFound();
+        $this->get('/docs/asing')->assertNotFound();
+        foreach (Seo::DOC_TOPICS as $key => $label) {
+            $html = $this->html('/docs/'.$key);
+            $this->assertStringContainsString('id="'.$key.'"', $html);
+            $this->assertStringContainsString('href="'.Seo::url('docs/'.$key).'"', $html);
+            $this->assertSame(1, substr_count($html, '<section id="') - substr_count($html, '<section id="newsletter"'));
+            $this->assertDoesNotMatchRegularExpression('/href="[^"\s]*#/i', $html);
+        }
     }
 
     public function test_homepage_shows_the_store_example_without_api_payloads(): void

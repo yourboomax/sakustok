@@ -1,6 +1,6 @@
 @props(['testimonials'])
 <section id="testimoni" class="reviews">
-    <h2>Ulasan dari reseller</h2>
+    <h2>Pengalaman pengguna SakuStok</h2>
     @if ($testimonials->isNotEmpty())
         <div class="review-grid">
             @foreach ($testimonials as $testimonial)
@@ -11,7 +11,7 @@
             @endforeach
         </div>
     @else
-        <p>Jadilah reseller pertama yang membagikan pengalaman bertransaksi di SakuStok. Ulasan tampil setelah ditinjau.</p>
+        <p>Bagikan pengalaman Anda bertransaksi di SakuStok. Ulasan tampil setelah ditinjau.</p>
     @endif
     @if (session('testimonial_sent'))<p class="contact-sent" role="status">{{ session('testimonial_sent') }}</p>@endif
     @guest

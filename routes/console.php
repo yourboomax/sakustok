@@ -16,6 +16,7 @@ use App\Services\LogRetention;
 use App\Services\SellerScoring;
 use App\Services\SupplierArchive;
 use App\Services\Suppliers\OmnisakuCheck;
+use App\Services\Suppliers\PartnerNotifications;
 use App\Services\Suppliers\SharedCatalog;
 use App\Services\Suppliers\SupplierRegistry;
 use App\Services\TransactionProcessor;
@@ -32,7 +33,7 @@ Artisan::command('h2h:sync {--source= : digiflazz, vip atau omnisaku. Kosong mem
     try {
         $source = $this->option('source') ?: CatalogSyncService::source();
         $this->info('Sumber katalog prabayar: '.$source);
-        $stats = $sync->run(source: $source);
+        $stats = app(PartnerNotifications::class)->sync($sync, $source);
         $this->info("Diterima: {$stats['received']}; terpetakan: {$stats['mapped']}; harga berubah: {$stats['repriced']}; SKU tidak tersedia: {$stats['unavailable']}; produk baru: {$stats['created']}.");
 
         return 0;
@@ -168,8 +169,13 @@ Schedule::command('h2h:sync')->cron(SharedCatalog::enabled() ? '* * * * *' : '*/
 // Menit kelipatan 30 dan 15 tetap terpanggil oleh cron hosting tiap 5 atau 6 menit.
 Schedule::command('h2h:sync --source=vip')->cron('*/30 * * * *')->withoutOverlapping(10)
     ->when(fn () => SupplierRegistry::enabled(SupplierRegistry::VIP) && in_array(SupplierRegistry::VIP, CatalogSyncService::sources(), true));
+Schedule::call(fn () => app(PartnerNotifications::class)->process(app(TransactionProcessor::class)))
+    ->name('h2h:partner-updates')->everyMinute()->withoutOverlapping(5);
+Schedule::call(fn () => app(PartnerNotifications::class)->prune())
+    ->name('h2h:prune-partner-updates')->dailyAt('03:00')->withoutOverlapping(10);
 Schedule::command('h2h:sync --source=omnisaku')->everyMinute()->withoutOverlapping(10)
-    ->when(fn () => SupplierRegistry::enabled(SupplierRegistry::OMNISAKU) && CatalogSyncService::due(SupplierRegistry::OMNISAKU, 10));
+    ->when(fn () => SupplierRegistry::enabled(SupplierRegistry::OMNISAKU)
+        && (CatalogSyncService::due(SupplierRegistry::OMNISAKU, 10) || app(PartnerNotifications::class)->catalogDue()));
 Schedule::command('h2h:score-sellers')->hourly()->withoutOverlapping(10);
 Schedule::command('tripay:reconcile')->everyMinute()->when(fn () => config('h2h.tripay.reconcile') === true)
     ->withoutOverlapping(5)->runInBackground();

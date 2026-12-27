@@ -1,12 +1,11 @@
 @props(['siteName' => null, 'plain' => false])
 @php
-    $home = request()->routeIs('home') ? '' : route('home');
     $page = request()->route('page');
     $links = [
-        [route('company.page', 'produk'), 'Produk', request()->routeIs('catalog.*') || $page === 'produk'],
-        [$home.'#keunggulan', 'Keunggulan', false],
-        [$home.'#harga', 'Harga', false],
-        [route('docs'), 'Dokumentasi API', request()->routeIs('docs')],
+        [route('company.page', 'produk'), 'Produk', request()->routeIs('catalog.*', 'products.type') || $page === 'produk'],
+        [route('company.page', 'keunggulan'), 'Keunggulan', $page === 'keunggulan'],
+        [route('prices.public'), 'Daftar harga', request()->routeIs('prices.public')],
+        [route('docs'), 'Dokumentasi API', request()->routeIs('docs', 'docs.topic')],
         [route('company.page', 'faq'), 'Bantuan', $page === 'faq'],
         [route('company.page', 'kontak'), 'Kontak', $page === 'kontak'],
     ];
@@ -30,7 +29,7 @@
                 <a href="{{ $url }}" @if ($active) aria-current="page" @endif>{{ $label }}</a>
             @endforeach
             @unless ($member)
-                <a class="site-register-mobile" href="{{ route('register') }}">Daftar reseller</a>
+                <a class="site-register-mobile" href="{{ route('register') }}">Daftar gratis</a>
             @endunless
         </div>
         <div class="site-auth">
@@ -38,7 +37,7 @@
                 <a class="sks-primary" href="{{ route('dashboard') }}">Dashboard <x-sks-icon name="arrow" size="16" /></a>
             @else
                 <a href="{{ route('login') }}" class="site-login">Masuk</a>
-                <a href="{{ route('register') }}" class="sks-primary">Daftar reseller</a>
+                <a href="{{ route('register') }}" class="sks-primary">Daftar gratis</a>
             @endif
         </div>
     </nav>

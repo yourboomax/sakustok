@@ -12,6 +12,7 @@ use App\Services\CredentialService;
 use App\Services\FinancialReport;
 use App\Services\H2hException;
 use App\Services\ServiceReadiness;
+use App\Services\Suppliers\PartnerNotifications;
 use App\Services\Suppliers\SupplierRegistry;
 use App\Services\TradingMode;
 use App\Services\TransactionProcessor;
@@ -21,6 +22,8 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Concerns\FakesOmnisaku;
 use Tests\TestCase;
@@ -121,6 +124,101 @@ class OmnisakuCatalogTest extends TestCase
         }
 
         return $order->refresh();
+    }
+
+    private function notify(string $event, array $data, array $overrides = [], ?string $signature = null): TestResponse
+    {
+        $body = json_encode(['id' => (string) Str::uuid(), 'event' => $event, 'environment' => 'live',
+            'channel' => 'h2h', 'sent_at' => now()->timestamp, 'data' => $data, ...$overrides], JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT);
+
+        return $this->call('POST', '/api/webhooks/omnisaku', [], [], [], [
+            'CONTENT_TYPE' => 'application/json', 'HTTP_X_OMNISAKU_SIGNATURE' => $signature ?? 'sha256='.hash_hmac('sha256', $body, $this->secret),
+        ], $body);
+    }
+
+    public function test_notifications_require_the_signed_live_envelope_and_persist_only_once_before_acknowledging(): void
+    {
+        config(['partners.omnisaku.orders' => false]);
+        Http::fake();
+        $id = (string) Str::uuid();
+        $this->notify('webhook.test', ['test' => true], ['id' => $id], 'sha256='.hash_hmac('sha256', '{}', $this->secret))->assertUnauthorized();
+        $this->notify('webhook.test', ['test' => true], ['sent_at' => now()->timestamp - 301])->assertUnauthorized();
+        $this->notify('webhook.test', ['test' => true], ['sent_at' => now()->timestamp + 301])->assertUnauthorized();
+        foreach ([['id' => 'x'], ['environment' => 'sandbox'], ['event' => 'payment.received'], ['data' => ['test' => 'true']], ['data' => ['test' => false]]] as $change) {
+            $this->notify('webhook.test', ['test' => true], $change)->assertUnprocessable();
+        }
+        $this->notify('order.updated', ['reference' => 'SKS-1'])->assertUnprocessable();
+        $this->notify('catalog.updated', ['version' => 'first', 'total' => '12'])->assertUnprocessable();
+        $this->notify('catalog.updated', ['version' => 'first', 'total' => 12], ['channel' => 'digital'])->assertOk();
+        $this->assertDatabaseCount('partner_notifications', 0);
+        $this->notify('webhook.test', ['test' => true], ['id' => $id])->assertOk()->assertExactJson(['success' => true]);
+        $this->travel(10)->minutes();
+        $this->notify('webhook.test', ['test' => true], ['id' => $id])->assertOk();
+        $this->assertDatabaseCount('partner_notifications', 1);
+        $this->assertNotNull(DB::table('partner_notifications')->value('processed_at'));
+        config(['partners.omnisaku.mode' => 'sandbox']);
+        $this->notify('webhook.test', ['test' => true])->assertStatus(503);
+        Http::assertNothingSent();
+        $this->assertDatabaseCount('transactions', 0);
+    }
+
+    public function test_catalog_notifications_share_one_sync_and_a_failed_sync_leaves_work_pending(): void
+    {
+        $items = [];
+        $this->serve($items);
+        $inbox = app(PartnerNotifications::class);
+        foreach (['one', 'two'] as $version) {
+            $this->notify('catalog.updated', ['version' => $version, 'total' => 123])->assertOk();
+        }
+        $this->assertTrue($inbox->catalogDue());
+        $this->assertSame(2, (int) $inbox->summary()->pending);
+        $this->assertSame([], $this->calls);
+        $this->artisan('h2h:sync --source=omnisaku')->assertFailed();
+        $this->assertSame(2, (int) $inbox->summary()->pending);
+        $this->travel(2)->minutes();
+        $items = $this->items();
+        $this->sync();
+        $this->assertFalse($inbox->catalogDue());
+        $this->assertSame(0, (int) $inbox->summary()->pending);
+        $this->assertDatabaseCount('catalog_syncs', 2);
+        $this->assertDatabaseCount('transactions', 0);
+    }
+
+    public function test_order_notification_only_reads_status_and_never_resends_or_credits_a_claimed_refund(): void
+    {
+        $items = $this->items();
+        $known = false;
+        $this->serve($items, function ($endpoint, $body) use (&$known) {
+            if ($endpoint === 'status' && ! $known) {
+                return [404, ['code' => 'not_found']];
+            }
+
+            return [200, $this->answer($body, $endpoint === 'orders' ? 'processing' : 'success', 20100,
+                ['variant_id' => 22, 'sku' => 'PPOB-22', 'region' => 'id', 'target' => '12345678901', 'sn' => $known ? '240087518834' : null])];
+        });
+        $this->sync();
+        $order = $this->process($this->order('PPOB-22', '12345678901'));
+        $this->assertSame('pending', $order->status);
+        $inbox = app(PartnerNotifications::class);
+        $message = ['reference' => $order->attempts()->sole()->supplier_ref_id, 'ref_id' => 'OS-1', 'status' => 'failed', 'refunded' => true, 'refunded_amount_idr' => 20100];
+        $this->notify('order.updated', $message)->assertOk();
+        $this->notify('order.updated', $message)->assertOk();
+        $this->notify('order.updated', ['reference' => 'unknown'] + $message)->assertOk();
+        $this->assertSame(0, $this->endpoints()['status'] ?? 0);
+        $inbox->process(app(TransactionProcessor::class));
+        $this->assertSame(1, $this->endpoints()['status']);
+        $this->assertSame(2, (int) $inbox->summary()->pending);
+        $this->assertSame('pending', $order->refresh()->status);
+        $known = true;
+        $this->travel(2)->minutes();
+        $inbox->process(app(TransactionProcessor::class));
+        $this->assertSame('success', $order->refresh()->status);
+        $this->assertSame('240087518834', $order->memberSn());
+        $this->assertSame(0, (int) $inbox->summary()->pending);
+        $this->assertSame(1, $this->endpoints()['orders']);
+        $this->assertSame(2, $this->endpoints()['status']);
+        $this->assertSame(0, BalanceMutation::where('type', 'refund')->count());
+        $this->assertSame(1, BalanceMutation::where('type', 'purchase')->count());
     }
 
     public function test_every_package_gets_one_sku_at_the_exact_omnisaku_cost(): void

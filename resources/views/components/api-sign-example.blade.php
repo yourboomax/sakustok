@@ -8,5 +8,5 @@
         </button>
     </div>
     <code class="block select-all break-words rounded-xl bg-[#131f3d] px-4 py-3 text-xs leading-6 text-teal-100" x-ref="value">$sign = hash_hmac('sha256', $time.'.'.$body, $secret);</code>
-    <p class="mt-2 text-xs leading-5 text-slate-600">Buat Sign baru untuk setiap request di server toko. Gunakan isi JSON yang dikirim, atau teks kosong untuk GET. <a href="{{ route('docs') }}#autentikasi" class="font-semibold text-indigo-800 underline">Lihat contoh lengkap</a></p>
+    <p class="mt-2 text-xs leading-5 text-slate-600">Buat Sign baru untuk setiap request di server toko. Gunakan isi JSON yang dikirim, atau teks kosong untuk GET. <a href="{{ route('docs.topic', 'autentikasi') }}" class="font-semibold text-indigo-800 underline">Lihat contoh lengkap</a></p>
 </div>

@@ -31,7 +31,7 @@ final class MlbbRegion
     {
         MemberNetwork::ensureActive($user);
         if (! preg_match('/\A[0-9]{5,12}\z/', $player) || ! preg_match('/\A[0-9]{3,5}\z/', $zone)) {
-            throw new H2hException('23', 'Periksa User ID dan Server ID.');
+            throw new H2hException('23', 'Periksa User ID dan Zone ID.');
         }
         if (! $this->available()) {
             throw new H2hException('22', 'Pemeriksaan region belum aktif. Anda bisa mencoba contoh tanpa memakai ID pelanggan.', 503);

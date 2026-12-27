@@ -1,5 +1,9 @@
-@php($seo = \App\Support\Seo::docs())
-<x-public-layout :title="\App\Support\Seo::pageTitle($seo['title'])" :description="$seo['description']" :canonical="\App\Support\Seo::url('docs')"
+@use('App\Support\Seo')
+@php
+    $topic = request()->route('topic');
+    $seo = Seo::docs($topic);
+@endphp
+<x-public-layout :title="Seo::pageTitle($seo['title'])" :description="$seo['description']" :canonical="Seo::url($topic ? 'docs/'.$topic : 'docs')"
     :heading="$seo['title']" lead="REST JSON versi 1. Satu format transaksi untuk pulsa, paket data, PPOB, voucher, dan top up game.">
     <x-slot:actions>
         <a href="{{ route('credentials.index') }}" class="sks-primary"><x-sks-icon name="key" size="17" /> Kelola API key</a>
@@ -7,11 +11,13 @@
     </x-slot:actions>
     <main class="site-width page-body api-docs">
         <nav aria-label="Bagian dokumentasi API">
-            @foreach (['autentikasi' => 'Autentikasi', 'prepaid' => 'Endpoint', 'profile' => 'Saldo dan harga', 'game' => 'Top up game', 'social' => 'Sosial media', 'digital' => 'Produk digital', 'contoh' => 'Contoh JSON', 'riwayat' => 'Rekonsiliasi', 'callback' => 'Status dan callback', 'kode' => 'Kode respons', 'sinkron-katalog' => 'Sinkron katalog'] as $anchor => $label)
-                <a href="#{{ $anchor }}">{{ $label }}</a>
+            <a href="{{ route('docs') }}" @unless ($topic) aria-current="page" @endunless>Semua topik</a>
+            @foreach (Seo::DOC_TOPICS as $key => $label)
+                <a href="{{ route('docs.topic', $key) }}" @if ($topic === $key) aria-current="page" @endif>{{ $label }}</a>
             @endforeach
         </nav>
         <div class="docs-body">
+            @if (!$topic || $topic === 'autentikasi')
             <section id="autentikasi">
                 <h2>Autentikasi</h2>
                 <p class="docs-base"><span>Base URL</span><code>{{ url('/api/v1') }}</code></p>
@@ -60,6 +66,8 @@ echo curl_exec($curl);</code></pre>
                 </details>
                 @include('api.languages')
             </section>
+            @endif
+            @if (!$topic || $topic === 'prepaid')
             <section id="prepaid">
                 <h2>Endpoint</h2>
                 <dl class="docs-list">
@@ -70,31 +78,46 @@ echo curl_exec($curl);</code></pre>
                 <p>Gunakan <code>ref_id</code> berisi 1–100 huruf Latin, angka, garis bawah, atau tanda hubung. Kirim tujuan dan zona sebagai string agar nol di depan tetap ada. Isi <code>zone</code> hanya jika <code>needs_zone=true</code>. Kolom opsional <code>max_price</code> menolak pesanan bila harga beli melebihi batas Anda.</p>
                 <p>Pesanan dengan <code>ref_id</code>, mode, SKU, tujuan, dan zona yang sama mengembalikan transaksi awal tanpa memotong saldo lagi. Referensi unik per akun, termasuk lintas mode.</p>
             </section>
+            @endif
+            @if (!$topic || $topic === 'profile')
             <section id="profile">
                 <h2>Saldo dan harga</h2>
                 <p><code>GET /balance</code> mengembalikan saldo deposit yang juga dipakai untuk pesanan lewat web. <code>GET /products</code> mengembalikan harga sesuai level akun saat itu.</p>
                 <p>Akun baru memakai harga Basic. Satu transaksi API Production yang berhasil membuka harga Spesial untuk pesanan API berikutnya. Ambil ulang <code>GET /products</code> setelah level berubah. Pesanan lewat web memakai harga Basic dan mencabut level Spesial saat saldo terpotong. Hanya admin yang dapat memulihkannya.</p>
                 <p>Produk dapat memuat <code>description</code> (maksimal 1.000 karakter), <code>notes</code> (maksimal 500 karakter), dan <code>process_estimate</code> (menit, 1 sampai 65.535). Nilainya <code>null</code> jika belum diisi. Tampilkan deskripsi dan catatan sebagai teks polos.</p>
             </section>
+            @endif
+            @if (!$topic || $topic === 'game')
             <section id="game">
                 <h2>Top up game</h2>
-                <p>Kirim ID pemain di <code>destination</code> dan nomor server di <code>zone</code>. Untuk Mobile Legends dan Magic Chess, cocokkan <code>region</code> produk dengan wilayah akun pemain. Nilai <code>id</code> berarti Indonesia, <code>my</code> Malaysia, dan <code>global</code> Global. Nilai <code>null</code> berarti wilayah tidak berlaku atau belum diketahui, bukan Indonesia.</p>
+                <p>Format tujuan Mobile Legends: <strong>User ID + Zone ID</strong>. Untuk profil <code>12345678 (1001)</code>, kirim <code>destination</code> berisi <code>12345678</code> dan <code>zone</code> berisi <code>1001</code>. Gunakan dua kolom terpisah, tanpa tanda kurung. Untuk game lain, ikuti format dan label tujuan pada detail SKU.</p>
+                <p>Untuk Mobile Legends dan Magic Chess, cocokkan <code>region</code> produk dengan wilayah akun pemain. Nilai <code>id</code> berarti Indonesia, <code>my</code> Malaysia, dan <code>global</code> Global. Nilai <code>null</code> berarti wilayah tidak berlaku atau belum diketahui, bukan Indonesia.</p>
                 <p><code>POST /check-id</code> mengembalikan nama pemain untuk game yang mendukungnya. Kode 22 berarti pengecekan game tersebut belum tersedia.</p>
             </section>
+            @endif
+            @if (!$topic || $topic === 'social')
             <section id="social">
                 <h2>Sosial media</h2>
                 <p>Pilih produk aktif dengan <code>category</code> bernilai <code>social</code>. Satu SKU mewakili satu paket dengan jumlah tetap. Ikuti format ID tujuan di <code>notes</code>. Jangan meminta kata sandi atau OTP pelanggan.</p>
             </section>
+            @endif
+            @if (!$topic || $topic === 'digital')
             <section id="digital">
                 <h2>Produk digital</h2>
                 <p>Produk dengan <code>category</code> bernilai <code>digital</code> berupa akun, undangan, atau kode. Isi <code>destination</code> dengan email atau nama pembeli. Pengirimannya disiapkan manual, jadi status <code>pending</code> dapat berlangsung lebih lama daripada pulsa atau game.</p>
                 <p>Setelah <code>success</code>, kirim <code>ref_id</code> ke <code>POST /transactions/delivery</code> untuk membaca <code>accounts</code>. Data itu tidak disimpan di SakuStok dan tidak muncul di <code>sn</code>, callback, atau CSV. Teruskan langsung ke pembeli dan jangan mencatatnya di log.</p>
             </section>
+            @endif
+            @if (!$topic || $topic === 'contoh')
             @include('api.examples')
+            @endif
+            @if (!$topic || $topic === 'riwayat')
             <section id="riwayat">
                 <h2>Rekonsiliasi</h2>
                 <p>Cocokkan pesanan dan mutasi harian lewat <code>POST /transactions/search</code> dan <code>POST /mutations/search</code> dengan filter tanggal WIB. Filter berada di body supaya ikut ditandatangani. Bila <code>next_cursor</code> berisi nilai, kirim kembali sebagai <code>cursor</code> dengan filter yang sama untuk halaman berikutnya.</p>
             </section>
+            @endif
+            @if (!$topic || $topic === 'callback')
             <section id="callback">
                 <h2>Status dan callback</h2>
                 <dl class="docs-list">
@@ -109,7 +132,11 @@ echo curl_exec($curl);</code></pre>
                 <p>Satu transaksi dapat mengirim lebih dari satu event, misalnya saat nomor seri menyusul sesudah status akhir. Deduplikasi dengan ID event per akun dan mode. Catat efek keuangan satu kali per <code>data.trx_id</code>, dan jangan mengganti nomor seri yang sudah terisi dengan nilai kosong. Balas 2xx untuk event yang sudah pernah diproses.</p>
                 <a class="sks-secondary" href="{{ route('integration.callback') }}">Lihat contoh callback</a>
             </section>
+            @endif
+            @if (!$topic || $topic === 'kode')
             @include('api.codes')
+            @endif
+            @if (!$topic || $topic === 'sinkron-katalog')
             <section id="sinkron-katalog">
                 <h2>Sinkron katalog</h2>
                 <p>Untuk server PHP 8.2 dengan ekstensi cURL, <a href="{{ route('client.download') }}">unduh skrip sinkronisasi</a> dan letakkan di luar direktori publik toko. Skrip ini hanya membaca <code>GET /products</code>. Untuk impor manual, gunakan <a href="{{ route('client.csv') }}">CSV produk</a>.</p>
@@ -125,6 +152,7 @@ SAKUSTOK_MARGIN=1000</code></pre>
                 <p>Hasilnya tersimpan di <code>sakustok-production.json</code>. Untuk kunci Development, isi <code>SAKUSTOK_MODE=sandbox</code> dan baca <code>sakustok-sandbox.json</code>. Gunakan <code>sku</code> sebagai identitas tetap dan tampilkan hanya <code>status=active</code>. <code>retail_price</code> adalah <code>price</code> ditambah margin Anda. Kirim <code>price</code> sebagai <code>max_price</code> saat membuat pesanan.</p>
                 <p>Untuk bahasa lain, simpan header <code>ETag</code> dan kirim kembali melalui <code>If-None-Match</code>. HTTP 304 berarti katalog tidak berubah. HTTP 200 dengan <code>meta.full=true</code> memuat seluruh katalog, termasuk SKU nonaktif. Nonaktifkan SKU yang hilang hanya setelah respons lengkap tervalidasi. Jika permintaan gagal, pertahankan data terakhir.</p>
             </section>
+            @endif
         </div>
     </main>
 </x-public-layout>

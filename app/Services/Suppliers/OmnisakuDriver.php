@@ -62,6 +62,16 @@ final class OmnisakuDriver implements GuardedDriver, TracksOrders
         return self::secret() !== null;
     }
 
+    /** Terpisah dari izin membuat pesanan: notifikasi tetap diterima saat penjualan dihentikan. */
+    public static function verifyNotification(string $body, string $signature): bool
+    {
+        if (config('partners.omnisaku.mode') !== 'live' || TradingMode::current() !== 'live' || ($secret = self::secret()) === null) {
+            throw new H2hException('99', 'Penerima belum tersedia.', 503);
+        }
+
+        return hash_equals('sha256='.hash_hmac('sha256', $body, $secret), $signature);
+    }
+
     private static function secret(): ?string
     {
         $mode = config('partners.omnisaku.mode');

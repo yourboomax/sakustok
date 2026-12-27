@@ -43,7 +43,7 @@ final class MimihRegionLookup implements RegionLookup
             throw $unavailable;
         }
         if (($data['rc'] ?? null) === '54') {
-            throw new H2hException('23', 'Akun tidak ditemukan. Periksa User ID dan Server ID.');
+            throw new H2hException('23', 'Akun tidak ditemukan. Periksa User ID dan Zone ID.');
         }
         if (($data['rc'] ?? null) !== '00' || ($data['status'] ?? null) !== 'Sukses'
             || ! is_string($data['country_code'] ?? null) || ! preg_match('/\A[A-Z]{2}\z/', $data['country_code'])) {

@@ -27,7 +27,7 @@
                 </label>
                 <p class="leading-6 text-slate-600">Setiap transaksi membuat referensi baru. Lima referensi terakhir tersedia selama sesi ini.</p>
                 <button class="sks-primary w-full">Tampilkan request dan response</button>
-                <a class="block text-center font-semibold text-indigo-700" href="{{ route('docs') }}#autentikasi">Cara membuat tanda tangan</a>
+                <a class="block text-center font-semibold text-indigo-700" href="{{ route('docs.topic', 'autentikasi') }}">Cara membuat tanda tangan</a>
             </form>
             <section class="min-w-0 space-y-4 lg:col-span-2">
                 @if (isset($result['error']))
@@ -62,7 +62,7 @@
                         @if ($callback)
                             <h2 class="text-lg font-bold">Callback untuk transaksi selesai</h2>
                             <p>Pilih transaksi sukses atau gagal untuk melihat isi callback. Ganti tanda tangan pada contoh dengan HMAC-SHA256 dari secret Anda sebelum memakainya di server.</p>
-                            <a class="inline-block font-semibold text-indigo-800 underline" href="{{ route('docs') }}#callback">Cara memeriksa tanda tangan</a>
+                            <a class="inline-block font-semibold text-indigo-800 underline" href="{{ route('docs.topic', 'callback') }}">Cara memeriksa tanda tangan</a>
                         @else
                             <h2 class="text-lg font-bold">Mulai dari cek saldo</h2>
                             <p>Bandingkan request dan response di sini dengan keluaran server Anda. Lanjutkan ke daftar produk, lalu transaksi sukses, gagal, dan pending.</p>

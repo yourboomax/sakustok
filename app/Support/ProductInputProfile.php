@@ -265,16 +265,21 @@ final class ProductInputProfile
 
         // Hindari lazy-loading tersembunyi bila caller belum memuat relasi category.
         $categoryType = $product->relationLoaded('category') ? $product->getRelation('category')?->type : null;
-        $brandRule = $categoryType === 'game' ? self::matchBrand((string) $product->brand) : null;
-        $destinationKey = self::validDestinationKey($product->input_profile)
+
+        return self::resolve($categoryType, $product->brand, $product->input_profile, $product->zone_profile, $product->zone_label);
+    }
+
+    /** Katalog memakai baris datar, tetapi petunjuknya harus mengikuti validasi pesanan yang sama. */
+    public static function resolve(?string $categoryType, ?string $brand, ?string $input, ?string $zone, ?string $label): array
+    {
+        $brandRule = $categoryType === 'game' ? self::matchBrand((string) $brand) : null;
+        $destinationKey = self::validDestinationKey($input)
             ?? self::validDestinationKey($brandRule['input_profile'] ?? null)
             ?? ($categoryType === 'game' || $categoryType === null ? 'alphanumeric' : 'numeric');
-        $zoneKey = self::validZoneKey($product->zone_profile)
+        $zoneKey = self::validZoneKey($zone)
             ?? self::validZoneKey($brandRule['zone_profile'] ?? null)
             ?? 'server';
-        $zoneLabel = filled($product->zone_label)
-            ? (string) $product->zone_label
-            : (string) ($brandRule['zone_label'] ?? 'Zone ID');
+        $zoneLabel = filled($label) ? $label : (string) ($brandRule['zone_label'] ?? 'Zone ID');
 
         return self::build($destinationKey, $zoneKey, $zoneLabel);
     }

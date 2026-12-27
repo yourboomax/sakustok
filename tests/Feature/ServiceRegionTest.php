@@ -90,6 +90,32 @@ class ServiceRegionTest extends TestCase
         $this->assertEquals($before, DB::table('products')->orderBy('id')->get(['sku', 'brand', 'name', 'status', 'updated_at'])->all());
     }
 
+    public function test_every_variant_discloses_its_own_package_region_and_required_target_fields(): void
+    {
+        $this->offer('MY86', 'Mobile Legends 78 + 8 Diamonds (Malaysia)');
+        $this->offer('MY86ALT', 'Mobile Legends 86 Diamonds (Malaysia)');
+        $this->offer('FIRST', 'First Top Up 50 + 5 Diamonds (Malaysia)');
+        $this->offer('PASS', 'Weekly Diamond Pass (Malaysia)');
+        $this->offer('MY386', '386 Diamonds (Malaysia)');
+        $filters = 'brand=Mobile%20Legends&region=my&jenis_paket=bonus&q=86';
+        $public = $this->get('/harga?kategori=game&'.$filters)->assertOk()
+            ->assertSee(['1 produk ditemukan', '78 + 8 bonus', 'User ID + Zone ID', 'Format tujuan', 'MY86'])
+            ->assertDontSee(['FIRST', 'MY86ALT', 'ML172', 'DEMO-MY86', 'Rp19.500', '19.000', 'Angka saja', 'Isian tambahan']);
+        $this->assertSame(['MY86'], $public->viewData('products')->pluck('sku')->all());
+        $this->get('/harga?q=MLBB')->assertSee('Mobile Legends');
+        $this->get('/harga?brand[]=x&region[]=my&q[]=86&jenis_paket[]=bonus')->assertOk();
+        $this->get('/harga?q=%25')->assertSee('0 produk ditemukan');
+        $this->get('/katalog/game/mobile-legends?region=my&q=86')->assertOk()->assertSee(['MY86', 'MY86ALT', 'Hanya total diamond yang tercantum.', '78 + 8 bonus'])
+            ->assertDontSee(['MY386', 'ML172', 'Rp19.500']);
+        $this->get('/katalog/game/mobile-legends?region=my&jenis_paket=first')->assertSee(['Khusus top up pertama', 'FIRST'])->assertDontSee('MY86');
+        $this->get('/katalog/game/mobile-legends?region=my&jenis_paket=pass')->assertSee('Weekly Diamond Pass')->assertDontSee('MY86');
+        $this->actingAs(User::factory()->create());
+        $this->get('/harga?'.$filters)->assertRedirect(route('prices.index', ['region' => 'my', 'jenis_paket' => 'bonus', 'brand' => 'Mobile Legends', 'q' => '86']));
+        $this->get('/daftar-harga?kategori=game&'.$filters)->assertOk()->assertSee(['MY86', '78 + 8 bonus', 'User ID + Zone ID', 'Rp19.500', 'Spesial · API'])->assertDontSee('MY86ALT');
+        $this->get('/beli?layanan=game&'.$filters)->assertOk()->assertSee(['Format tujuan: User ID + Zone ID', '78 + 8 bonus'])->assertDontSee('MY86ALT');
+        $this->get('/daftar-harga?urut=termahal')->assertViewHas('products', fn ($rows) => $rows->first()['price'] === $rows->max('price'));
+    }
+
     public function test_choosing_a_service_opens_its_packages_and_never_mixes_regions(): void
     {
         $this->offer('ML14MY', 'Mobile Legends 14 Diamonds (Malaysia)', 5000);

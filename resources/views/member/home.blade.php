@@ -173,7 +173,7 @@
                             </div>
                         </a>
                     @empty
-                        <a class="board-news-item" href="{{ route('docs') }}#autentikasi">
+                        <a class="board-news-item" href="{{ route('docs.topic', 'autentikasi') }}">
                             <x-sks-icon name="api" />
                             <div><h3>Panduan API H2H</h3><p>Pelajari autentikasi, format transaksi, dan callback.</p></div>
                         </a>
