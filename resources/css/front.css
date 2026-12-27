@@ -1,7 +1,6 @@
 /* Halaman publik, masuk, dan pendaftaran. */
 :root {
     --front-night: #0f1833;
-    --front-code: #0a1127;
     --front-mint: #9af3e3;
     --front-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
@@ -273,10 +272,10 @@ body.portal-account {
 }
 .shop-intro {
     display: grid;
-    grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.88fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: center;
     gap: clamp(1.5rem, 4vw, 3.6rem);
-    padding-block: clamp(2.6rem, 5vw, 4.4rem) clamp(6.4rem, 10vw, 8.6rem);
+    padding-block: clamp(1.8rem, 3vw, 2.6rem) clamp(6.4rem, 8vw, 7.2rem);
 }
 .shop-copy h1 {
     font-size: clamp(2.1rem, 4.5vw, 3.65rem);
@@ -285,7 +284,6 @@ body.portal-account {
     letter-spacing: -0.048em;
 }
 .shop-copy em {
-    white-space: nowrap;
     font-style: normal;
     color: var(--front-mint);
 }
@@ -328,8 +326,8 @@ body.portal-account {
     display: inline-flex;
     align-items: center;
     gap: 0.5rem;
-    min-height: 40px;
-    color: #bcc6e6;
+    min-height: 44px;
+    color: #d3daf1;
     font-size: 0.86rem;
     font-weight: 600;
 }
@@ -339,112 +337,18 @@ body.portal-account {
     text-underline-offset: 0.23em;
 }
 
-/* Contoh satu transaksi di beranda */
-.h2h-preview {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    justify-self: end;
-    width: min(100%, 440px);
+.shop-phone {
+    width: 100%;
+    max-width: 560px;
+    justify-self: center;
+    height: auto;
 }
-.h2h-request {
-    width: 84%;
-    padding: 1.05rem 1.2rem 2.9rem;
-    border: 1px solid #ffffff24;
-    border-radius: 20px;
-    background: var(--front-code);
-    color: #d3daf1;
-    font-size: 0.8rem;
-}
-.h2h-request p {
-    padding-bottom: 0.75rem;
-    margin-bottom: 0.75rem;
-    border-bottom: 1px solid #ffffff1c;
-    font-family: var(--front-mono);
-    color: #a9b5da;
-}
-.h2h-request b {
-    color: var(--front-mint);
-}
-.h2h-request pre {
-    line-height: 1.75;
-}
-.h2h-request i {
-    font-style: normal;
-    color: #b9b2ff;
-}
-.h2h-result {
-    justify-self: end;
-    display: grid;
-    gap: 0.9rem;
-    width: 86%;
-    margin-top: -2rem;
-    padding: 1.1rem 1.2rem;
-    border-radius: 20px;
-    background: #fff;
-    color: var(--sks-ink);
-    box-shadow: 0 28px 48px -22px #03071c;
-}
-.h2h-item {
-    display: flex;
-    align-items: center;
-    gap: 0.8rem;
-}
-.h2h-item > span:nth-child(2) {
-    min-width: 0;
-}
-.h2h-item :is(strong, small) {
+.shop-eyebrow {
     display: block;
-}
-.h2h-item strong {
-    font-size: 1rem;
-    font-weight: 740;
-}
-.h2h-item small {
-    font-size: 0.77rem;
-    color: var(--sks-muted);
-}
-.h2h-item em {
-    margin-left: auto;
-    padding: 0.3rem 0.7rem;
-    border-radius: 99px;
-    background: #dff7ee;
-    color: #00614a;
-    font-size: 0.75rem;
-    font-style: normal;
-    font-weight: 740;
-}
-.h2h-result dl {
-    display: grid;
-    gap: 0.45rem;
-    padding-block: 0.8rem;
-    border-block: 1px solid var(--sks-line);
-    font-size: 0.8rem;
-}
-.h2h-result dl div {
-    display: flex;
-    justify-content: space-between;
-    gap: 1rem;
-}
-.h2h-result dt {
-    color: var(--sks-muted);
-}
-.h2h-result dd {
-    font-family: var(--front-mono);
-    font-weight: 600;
-}
-.h2h-result > p {
-    display: flex;
-    align-items: center;
-    gap: 0.45rem;
-    font-size: 0.8rem;
-    font-weight: 660;
-    color: #00614a;
-}
-.h2h-logos {
-    display: flex;
-    justify-content: flex-end;
-    gap: 0.6rem;
-    margin-top: 1.1rem;
+    margin-bottom: 1rem;
+    font-size: 0.91rem;
+    font-weight: 650;
+    color: var(--front-mint);
 }
 
 /* Pencarian produk di beranda */
@@ -632,41 +536,24 @@ body.portal-account {
 .shop-integration .sks-primary:hover {
     background: #c6fbf1;
 }
-.api-sample {
-    overflow: hidden;
-    min-width: 0;
-    border: 1px solid #ffffff24;
-    border-radius: 18px;
-    background: var(--front-code);
-}
-.api-sample > div {
+.shop-api-features li {
     display: flex;
-    gap: 0.25rem;
-    padding: 0.5rem 0.6rem 0;
-    border-bottom: 1px solid #ffffff1c;
+    align-items: flex-start;
+    gap: 1rem;
+    padding-block: 1.1rem;
 }
-.api-sample button {
-    min-height: 44px;
-    padding: 0.5rem 0.95rem;
-    border-bottom: 2px solid transparent;
-    font-size: 0.84rem;
-    font-weight: 660;
-    color: #a9b5da;
+.shop-api-features li + li {
+    border-top: 1px solid #ffffff29;
 }
-.api-sample button:hover {
-    color: #fff;
+.shop-api-features svg {
+    flex: none;
+    color: var(--front-mint);
+    margin-top: 0.16rem;
 }
-.api-sample button[aria-pressed='true'] {
-    border-color: var(--front-mint);
-    color: #fff;
-}
-.api-sample pre {
-    overflow: auto;
-    /* Tinggi tetap supaya halaman tidak bergeser saat Request, Response, dan Callback bergantian. */
-    height: 23rem;
-    padding: 1.1rem 1.2rem;
-    font-size: 0.79rem;
-    line-height: 1.75;
+.shop-api-features p {
+    margin-top: 0.28rem;
+    font-size: 0.94rem;
+    line-height: 1.65;
     color: #d3daf1;
 }
 .shop-levels > div,
@@ -1276,11 +1163,6 @@ body.portal-account {
         padding-inline: 0.25rem;
         font-size: 0.83rem;
     }
-    .api-sample button {
-        flex: 1;
-        padding-inline: 0.2rem;
-        font-size: 0.76rem;
-    }
 }
 
 /* Footer */
@@ -1475,9 +1357,22 @@ body.portal-account {
     .shop-intro {
         padding-block: 2.2rem 5.6rem;
     }
-    .h2h-preview {
-        justify-self: start;
-        width: min(100%, 34rem);
+    .shop-phone {
+        width: min(100%, 360px);
+    }
+    .shop-copy {
+        text-align: center;
+    }
+    .shop-copy > p {
+        margin-inline: auto;
+        margin-top: 1rem;
+    }
+    .shop-actions {
+        justify-content: center;
+        margin: 1.2rem 0 0.5rem;
+    }
+    .shop-intro {
+        gap: 0.4rem;
     }
     .benefit-grid,
     .category-grid {
@@ -1487,9 +1382,6 @@ body.portal-account {
     .shop-levels > div {
         grid-auto-rows: auto;
         grid-template-columns: minmax(0, 1fr);
-    }
-    .api-sample pre {
-        height: 21rem;
     }
 }
 @media (max-width: 560px) {
@@ -1520,19 +1412,17 @@ body.portal-account {
         flex: 1 1 auto;
         padding-inline: 1rem;
     }
-    /* Kode permintaan tetap ada di bagian API. Di layar kecil pembuka cukup menampilkan hasilnya. */
-    .h2h-request {
-        display: none;
+    .shop-eyebrow {
+        font-size: 0.8rem;
     }
-    .h2h-result {
-        width: 100%;
-        margin-top: 0;
+    .shop-copy h1 {
+        font-size: clamp(1.7rem, 8.8vw, 2.5rem);
     }
-    .h2h-logos {
-        justify-content: space-between;
+    .shop-copy > p {
+        font-size: 0.96rem;
     }
-    .h2h-logos .brand-logo {
-        --logo: 42px !important;
+    .shop-phone {
+        width: min(100%, 320px);
     }
     .shop-browser {
         width: calc(100% - 1.4rem);
@@ -1589,10 +1479,6 @@ body.portal-account {
     }
     .benefit-grid {
         gap: 1.6rem;
-    }
-    .api-sample pre {
-        padding: 1rem;
-        font-size: 0.72rem;
     }
     .page-title .brand-logo {
         --logo: 60px !important;
