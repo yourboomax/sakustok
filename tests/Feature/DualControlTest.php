@@ -158,7 +158,8 @@ class DualControlTest extends TestCase
         $content = $this->evidenceInput($attempt, 'Gagal')['artifact'];
         $this->assertSame([hash('sha256', $content), $maker->id, $attempt->id, 'provider_dashboard', 'TRX-DASHBOARD-1'],
             [$artifact->sha256, (int) $artifact->uploaded_by, (int) $artifact->transaction_attempt_id, $artifact->kind, $artifact->reference]);
-        $this->assertStringNotContainsString('PNG', $artifact->content);
+        // Cari isi utuh. Potongan pendek seperti "PNG" dapat muncul kebetulan di ciphertext base64 yang acak.
+        $this->assertStringNotContainsString($content, $artifact->content);
         $this->assertSame($content, Crypt::decryptString($artifact->content));
     }
 
