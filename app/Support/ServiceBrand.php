@@ -75,8 +75,8 @@ final class ServiceBrand
         if ($rest !== null && self::key($brand) === 'magic chess') {
             $rest = (string) preg_replace('/^go go\s+/iu', '', $rest);
         }
-        if (GameRegion::applies($brand) && ($amount = self::diamonds($rest ?? $short)) !== null) {
-            return $amount;
+        if (GameRegion::applies($brand) && ($amount = ProductVariant::diamonds($rest ?? $short)) !== null) {
+            return ProductVariant::format($amount['total']).' Diamonds';
         }
 
         // Sisa berupa angka saja (misalnya "10.000") tidak menjelaskan apa yang dibeli.
@@ -103,18 +103,6 @@ final class ServiceBrand
         }
 
         return array_values($packages);
-    }
-
-    /** "86 (78+8) Diamonds", "78 + 8 Diamonds", dan "86 Diamond" adalah nominal yang sama. */
-    private static function diamonds(string $package): ?string
-    {
-        $bonus = '(?:\(\s*[\d.]+\s*\+\s*[\d.]+\s*\)\s*)?';
-        if (preg_match('/\A(\d[\d.]*)\s*(?:\+\s*(\d[\d.]*)\s*)?'.$bonus.'diamonds?\s*'.$bonus.'\z/iu', trim($package), $match) !== 1) {
-            return null;
-        }
-        $total = (int) str_replace('.', '', $match[1]) + (int) str_replace('.', '', $match[2] ?? '');
-
-        return number_format($total, 0, ',', '.').' Diamonds';
     }
 
     private static function withoutBrand(string $name, ?string $brand): ?string

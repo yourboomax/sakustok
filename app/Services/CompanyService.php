@@ -58,7 +58,7 @@ class CompanyService
         foreach ($rows as $row) {
             $url = preg_match('/^[a-z0-9-]{1,40}$/D', $row->slug)
                 ? route('catalog.brand', [$row->slug, Seo::slug($row->brand)])
-                : route('company.page', 'produk').'#'.$row->type;
+                : route('products.type', $row->type);
             $totals[$row->type] += (int) $row->total;
             $directory[] = [
                 'type' => $row->type, 'slug' => $row->slug, 'category' => CategoryLabel::for($row->slug, $row->category),
@@ -106,11 +106,50 @@ class CompanyService
         return $match === null ? null : [...$category, 'brand' => $match->brand, 'total' => (int) $match->total];
     }
 
-    public function brandProducts(string $category, string $brand, ?string $region = null): LengthAwarePaginator
+    private const PUBLIC_FIELDS = [
+        'p.name', 'p.brand', 'p.region', 'p.description', 'p.process_estimate', 'p.notes', 'c.type as category',
+        'p.needs_zone', 'p.input_profile', 'p.zone_profile', 'p.zone_label',
+    ];
+
+    /** Satu baris per SKU. Harga akun tidak diambil dari basis data untuk halaman publik. */
+    public function priceDirectory(array $filters): array
     {
-        $products = ServiceBrand::distinct($this->sellable()->where('c.slug', $category)->where('p.brand', $brand)
-            ->when($region, fn ($query) => $region === GameRegion::UNKNOWN ? $query->whereNull('p.region') : $query->where('p.region', $region))
-            ->orderBy('p.id')->get(['p.name', 'p.brand', 'p.region', 'p.description', 'p.process_estimate', 'p.notes']));
+        $catalog = $this->catalog();
+        $categories = array_intersect_key(CategoryLabel::TYPES, $catalog);
+        $counts = array_map(fn ($rows) => $rows->sum('total'), $catalog);
+        $category = $filters['kategori'] ?? null;
+        $brands = collect($category ? ($catalog[$category] ?? []) : collect($catalog)->flatten(1))
+            ->pluck('brand')->uniqueStrict()->sortBy(ServiceBrand::order(...))->values()->all();
+        $brand = in_array($filters['brand'] ?? null, $brands, true) ? $filters['brand'] : null;
+        $search = $filters['q'] ?? '';
+        $kind = GameRegion::applies($brand) ? ($filters['jenis_paket'] ?? null) : null;
+        $regions = [];
+        $region = null;
+        if ($brands === []) {
+            $products = new Paginated([], 0, 24);
+        } else {
+            $query = $this->sellable()->whereIn('c.type', array_keys($categories))
+                ->when($category, fn ($query) => $query->where('c.type', $category))
+                ->when($brand, fn ($query) => $query->where('p.brand', $brand));
+            $regions = $brand ? GameRegion::totals(clone $query, $brand) : [];
+            $region = isset($regions[$filters['region'] ?? '']) ? $filters['region'] : array_key_first($regions);
+            if ($region !== null) {
+                $query->where('p.region', $region === GameRegion::UNKNOWN ? null : $region);
+            }
+            VariantFilter::apply($query, $brand, $kind, $search);
+            $products = $query->orderBy('p.brand')->orderBy('p.id')->paginate(24, [...self::PUBLIC_FIELDS, 'p.sku'])
+                ->appends(array_diff_key($filters, ['page' => true]));
+        }
+
+        return compact('products', 'categories', 'counts', 'category', 'brands', 'brand', 'regions', 'region', 'kind', 'search');
+    }
+
+    public function brandProducts(string $category, string $brand, ?string $region = null, ?string $kind = null, string $search = ''): LengthAwarePaginator
+    {
+        $query = $this->sellable()->where('c.slug', $category)->where('p.brand', $brand)
+            ->when($region, fn ($query) => $region === GameRegion::UNKNOWN ? $query->whereNull('p.region') : $query->where('p.region', $region));
+        VariantFilter::apply($query, $brand, $kind, $search);
+        $products = $query->orderBy('p.id')->get([...self::PUBLIC_FIELDS, 'p.sku'])->all();
         // Urutan alami membuat 5, 12, lalu 1.050 Diamonds. Urutan basis data menaruh 1.050 lebih dahulu.
         usort($products, fn (object $a, object $b) => strnatcasecmp(
             str_replace('.', '', ServiceBrand::package($a->name, $a->brand)), str_replace('.', '', ServiceBrand::package($b->name, $b->brand))));

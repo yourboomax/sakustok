@@ -28,6 +28,16 @@
                         Belum pernah disinkronkan.
                     @endif
                 </p>
+                @if ($supplier['source'] === 'omnisaku' && $notifications)
+                    <p class="rounded-xl bg-slate-50 p-3 text-sm leading-6 text-slate-700">
+                        <strong>Webhook masuk</strong><br>
+                        @if ($notifications->latest)
+                            Terakhir diterima {{ \Illuminate\Support\Carbon::parse($notifications->latest)->timezone('Asia/Jakarta')->format('d/m/Y H:i') }} WIB · {{ $number($notifications->pending) }} menunggu pemrosesan.
+                        @else
+                            Belum ada notifikasi yang diterima.
+                        @endif
+                    </p>
+                @endif
                 @if ($supplier['refused'])
                     <p class="rounded-xl bg-amber-50 p-3 text-sm text-amber-950">Pesanan semua produk belum dibuka di menu API Privat SakuStok pada panel Omnisaku.</p>
                 @endif

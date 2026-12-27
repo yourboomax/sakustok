@@ -326,6 +326,21 @@ Alpine.data('catalogSearch', (brands, icons) => ({
     },
 }));
 
+if (document.body.dataset.legacyLinks) {
+    const links = JSON.parse(document.body.dataset.legacyLinks);
+    const openLegacyLink = () => {
+        const key = location.hash.slice(1);
+        if (!Object.hasOwn(links, key)) return;
+        const target = new URL(links[key], location.origin);
+        if (target.origin === location.origin) {
+            target.search = location.search;
+            location.replace(target.href);
+        }
+    };
+    openLegacyLink();
+    window.addEventListener('hashchange', openLegacyLink);
+}
+
 window.Alpine = Alpine;
 
 Alpine.start();

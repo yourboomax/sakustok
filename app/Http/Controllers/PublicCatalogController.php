@@ -4,8 +4,10 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\PublicCatalogRequest;
 use App\Services\CompanyService;
+use App\Support\GameRegion;
 use App\Support\Seo;
 use App\Support\ServiceBrand;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\View\View;
 
 /**
@@ -14,6 +16,15 @@ use Illuminate\View\View;
  */
 class PublicCatalogController extends Controller
 {
+    public function prices(PublicCatalogRequest $request, CompanyService $company): View|RedirectResponse
+    {
+        if ($request->user()) {
+            return redirect()->route('prices.index', $request->safe()->except('page'));
+        }
+
+        return view('prices', [...$company->publicData(), ...$company->priceDirectory($request->validated())]);
+    }
+
     public function index(CompanyService $company): View
     {
         $categories = $company->categoryIndex();
@@ -21,7 +32,7 @@ class PublicCatalogController extends Controller
         return view('catalog', [
             'heading' => 'Katalog produk',
             'lead' => $categories
-                ? number_format(array_sum(array_column($categories, 'total')), 0, ',', '.').' produk aktif untuk dijual lewat web atau API H2H.'
+                ? number_format(array_sum(array_column($categories, 'total')), 0, ',', '.').' produk aktif untuk kebutuhan pribadi atau dijual kembali.'
                 : null,
             'seo' => Seo::catalogIndex(),
             'canonical' => Seo::url('katalog'),
@@ -60,6 +71,8 @@ class PublicCatalogController extends Controller
         $regions = $company->brandRegions($found['slug'], $found['brand']);
         $region = isset($regions[$request->validated('region') ?? '']) ? $request->validated('region') : array_key_first($regions);
         $label = ServiceBrand::label($found['brand']);
+        $kind = GameRegion::applies($found['brand']) ? $request->validated('jenis_paket') : null;
+        $search = $request->validated('q', '');
 
         $categoryUrl = Seo::url('katalog/'.$found['slug']);
         $brandUrl = $categoryUrl.'/'.Seo::slug($found['brand']);
@@ -75,7 +88,8 @@ class PublicCatalogController extends Controller
                 ['name' => $found['name'], 'url' => $categoryUrl],
                 ['name' => $label, 'url' => $brandUrl],
             ],
-            'products' => $company->brandProducts($found['slug'], $found['brand'], $region),
+            'products' => $company->brandProducts($found['slug'], $found['brand'], $region, $kind, $search),
+            'kind' => $kind, 'search' => $search,
             'regions' => $regions, 'region' => $region,
             'brand' => ['key' => $found['brand'], 'type' => $found['type'], 'url' => $brandUrl],
         ]);

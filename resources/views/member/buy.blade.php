@@ -120,6 +120,9 @@
                             </p>
                         @endisset
                         <input type="hidden" name="max_price" :value="chosen?.price">
+                        @if ($isMlbb)
+                            <p class="mlbb-guide"><strong>Format tujuan: User ID + Zone ID</strong>Jika ID di profil tertulis <b>12345678 (1001)</b>, isi User ID <b>12345678</b> dan Zone ID <b>1001</b> tanpa tanda kurung.</p>
+                        @endif
                         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
                             <label class="block text-sm font-semibold"><span x-text="inputMeta.destination_label || 'ID tujuan atau nomor HP'">{{ $products[0]['destination_label'] ?? 'ID tujuan atau nomor HP' }}</span>
                                 <x-text-input name="destination" x-ref="destination" :data-live-keep="$initialBrand" class="mt-2 min-h-11 w-full" inputmode="text" x-bind:inputmode="inputMeta.destination_inputmode || 'text'" x-bind:pattern="inputMeta.destination_pattern || '[A-Za-z0-9][A-Za-z0-9._-]{2,31}'" x-bind:placeholder="inputMeta.destination_placeholder || 'Contoh: 081234567890 atau player_123'" required :value="isset($previous) ? $previous->destination : ($verifiedTarget['destination'] ?? old('destination'))" placeholder="Contoh: 081234567890 atau player_123" />
@@ -130,7 +133,10 @@
                         </div>
                         <fieldset class="min-w-0">
                             <legend class="mb-3 text-sm font-semibold">Pilih nominal</legend>
-                            @if ($pages && ($pages->total() > 24 || $search !== ''))
+                            @if ($pages && GameRegion::applies($initialBrand))
+                                <div class="variant-tools"><x-variant-kind :$kind form="cari-nominal" /></div>
+                            @endif
+                            @if ($pages && ($pages->total() > 24 || $search !== '' || GameRegion::applies($initialBrand)))
                                 <label class="buy-search nominal-search"><span class="sr-only">Cari nominal</span>
                                     <x-sks-icon name="search" size="18" />
                                     <input type="search" name="q" form="cari-nominal" value="{{ $search }}" maxlength="64" placeholder="{{ $initialCategory === 'game' ? 'Cari nominal, misalnya 86' : 'Cari nama atau nominal' }}" autocomplete="off">
@@ -141,12 +147,14 @@
                                     <div class="nominal-option">
                                         <label>
                                             <input type="radio" name="sku" x-model="sku" value="{{ $product['sku'] }}" @disabled($product['status'] !== 'active') required>
-                                            <span class="nominal-name" title="{{ $product['title'] }}">{{ $product['package'] }}</span>
+                                            <span class="nominal-name" title="{{ $product['title'] }}">{{ $product['package'] }}
+                                                @if ($product['variant']['summary'])<strong class="variant-summary">{{ $product['variant']['summary'] }}</strong>@endif
+                                            </span>
                                             <span class="nominal-amount">Rp{{ number_format($product['price'], 0, ',', '.') }}</span>
                                         </label>
                                         <div class="nominal-meta">
                                             <span @class(['stock-state', 'is-ready' => $product['status'] === 'active'])>{{ $product['status'] === 'active' ? 'Tersedia' : 'Tidak tersedia' }}</span>
-                                            <x-product-detail-button :product="$product" />
+                                            <x-product-detail-button :product="$product" :variant="$product['variant']" />
                                         </div>
                                     </div>
                                 @empty
@@ -162,13 +170,15 @@
                             <p id="konfirmasi-judul" class="font-bold text-indigo-950">Konfirmasi pesanan</p>
                             <dl class="mt-4 space-y-2 text-indigo-950">
                                 <div class="flex justify-between gap-3"><dt>Produk</dt><dd class="min-w-0 break-words text-right font-semibold" x-text="chosen?.title ?? '-'"></dd></div>
+                                <div class="flex justify-between gap-3" x-show="chosen?.variant.summary"><dt>Rincian</dt><dd class="min-w-0 break-words text-right font-semibold" x-text="chosen?.variant.summary"></dd></div>
                                 @if ($regionName)<div class="flex justify-between gap-3"><dt>Wilayah akun</dt><dd class="min-w-0 break-words text-right font-semibold">{{ $regionName }}</dd></div>@endif
-                                <div class="flex justify-between gap-3"><dt>Tujuan</dt><dd class="min-w-0 break-words text-right font-semibold" x-text="confirming ? $refs.destination.value : ''"></dd></div>
+                                <div class="flex justify-between gap-3"><dt x-text="chosen?.destination_label || 'Tujuan'">Tujuan</dt><dd class="min-w-0 break-words text-right font-semibold" x-text="confirming ? $refs.destination.value : ''"></dd></div>
                                 <div class="flex justify-between gap-3" x-show="chosen?.needs_zone"><dt x-text="chosen?.zone_label || 'Zona'"></dt><dd class="min-w-0 break-words text-right font-semibold" x-text="confirming ? $refs.zone.value : ''"></dd></div>
                                 <div class="flex justify-between gap-3"><dt>Saldo sebelum bayar</dt><dd class="min-w-0 break-words text-right font-semibold">Rp{{ number_format($balance, 0, ',', '.') }}</dd></div>
                                 <div class="flex justify-between gap-3"><dt>Harga</dt><dd class="min-w-0 break-words text-right font-semibold" x-text="chosen ? 'Rp' + chosen.price.toLocaleString('id-ID') : '-'"></dd></div>
                                 <div class="flex justify-between gap-3"><dt>Saldo setelah bayar</dt><dd class="min-w-0 break-words text-right font-semibold" x-text="chosen ? 'Rp' + ({{ $balance }} - chosen.price).toLocaleString('id-ID') : '-'"></dd></div>
                             </dl>
+                            <p class="variant-warning" x-show="chosen?.variant.condition" x-text="chosen?.variant.condition"></p>
                             @if (auth()->user()->isSpecial())<p class="mt-3 rounded-lg bg-amber-50 p-3 text-sm font-bold text-amber-950">Level berubah ke Basic saat dibayar. Hanya admin dapat memulihkannya.</p>@endif
                             <p class="mt-2 text-xs text-indigo-900">Saldo dipotong saat pesanan diterima. Refund otomatis bila pesanan dipastikan gagal.</p>
                             <div class="mt-3 flex flex-wrap gap-2">
@@ -205,6 +215,7 @@
                     </div>
                     <dl>
                         @if ($regionName)<div><dt>Wilayah</dt><dd>{{ $regionName }}</dd></div>@endif
+                        <div x-show="chosen?.variant.summary" x-cloak><dt>Rincian</dt><dd x-text="chosen?.variant.summary"></dd></div>
                         <div><dt>Harga</dt><dd class="tabular-nums" x-text="chosen ? 'Rp' + chosen.price.toLocaleString('id-ID') : '-'">-</dd></div>
                         <div><dt>Saldo</dt><dd class="tabular-nums">Rp{{ number_format($balance, 0, ',', '.') }}</dd></div>
                     </dl>

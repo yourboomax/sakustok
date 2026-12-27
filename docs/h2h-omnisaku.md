@@ -123,6 +123,15 @@ Kuncinya terpisah dari kunci Digiflazz, VIP Payment dan kunci API member. Berkas
 4. Jalankan `php artisan h2h:archive-supplier digiflazz` untuk menghitung SKU yang hanya dilayani pemasok lama, lalu ulangi dengan `--force`. SKU diarsipkan, bukan dihapus, dan riwayat pesanannya tetap ada. `--restore --force` mengembalikan arsip terakhir.
 5. Untuk menerima pesanan nyata, owner Omnisaku menekan **Aktifkan semua produk**, lalu atur `OMNISAKU_ORDERS_ENABLED=true`. Worker antrean harus berjalan. Bila salah satu saklar mati, pesanan baru ditolak sebelum saldo member dipotong.
 
+### Webhook privat
+
+`POST /api/webhooks/omnisaku` hanya menerima notifikasi bertanda tangan dari jalur live. Owner mengaktifkan pengirim dari menu **API Privat SakuStok** setelah penerima tersedia. Tidak perlu menyalin kunci. Aktivasi webhook tidak mengubah izin pembelian atau deposit.
+
+- `webhook.test` mencatat konektivitas. Respons 200 baru diberikan setelah notifikasi tersimpan atau ID yang sama sudah diterima. Waktu atau tanda tangan yang salah menghasilkan 401, format salah 422, dan penerima yang belum siap 503.
+- `order.updated` memicu pembacaan ulang status berdasarkan referensi upaya asli. Notifikasi tidak menjadi bukti pembayaran, pengiriman, atau refund. Jalur ini tidak mengirim ulang pesanan meskipun referensinya belum ditemukan.
+- `catalog.updated` memicu pemeriksaan versi untuk jenis produk yang didukung. Perubahan yang berdekatan memakai satu sinkronisasi. Pemeriksaan terjadwal tetap berjalan jika tidak ada notifikasi.
+- Jalankan scheduler Laravel agar kotak masuk diproses. Lihat notifikasi terakhir dan jumlah yang belum selesai di **Monitoring produk**. Catatan selesai dihapus setelah 30 hari, tanpa menyimpan isi pesan atau data akun.
+
 ### Penerjemahan katalog
 
 - Label wilayah dan awalan seperti **Paket Data** dibuang dari nama merek, jadi satu gim hanya punya satu halaman dengan pilihan wilayah. Wilayah yang hanya ditulis di nama paket, misalnya Latin America, juga dipisahkan.

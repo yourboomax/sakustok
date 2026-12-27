@@ -8,6 +8,7 @@ use App\Services\Suppliers\SupplierRegistry;
 use App\Services\Suppliers\VipDriver;
 use App\Support\GameRegion;
 use App\Support\ProductInputProfile;
+use App\Support\ProductVariant;
 use Closure;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Query\Builder;
@@ -129,16 +130,19 @@ class CatalogService
             ->when($filters['region'] ?? null, fn ($query, $region) => $region === GameRegion::UNKNOWN
                 ? $query->whereNull('p.region') : $query->where('p.region', $region))
             ->when(isset($filters['sku']), fn ($query) => $query->where('p.sku', $filters['sku']))
-            ->when(filled($filters['q'] ?? null), function ($query) use ($filters) {
-                $term = '%'.strtr(mb_strtolower($filters['q']), ['!' => '!!', '%' => '!%', '_' => '!_']).'%';
-                $query->whereRaw("(LOWER(p.sku) LIKE ? ESCAPE '!' OR LOWER(p.name) LIKE ? ESCAPE '!')", [$term, $term]);
+            ->when($filters['sort'] ?? null, function ($query, $sort) {
+                match ($sort) {
+                    'termurah' => $query->orderBy('pp.price'), 'termahal' => $query->orderByDesc('pp.price'),
+                    'nama' => $query->orderBy('p.name'),
+                };
             })
             // Pembeli membandingkan nominal, jadi yang siap dipesan dan termurah tampil lebih dahulu.
             ->when($filters['cheapest'] ?? false, fn ($query) => $query->orderByRaw("CASE WHEN p.status = 'active' THEN 0 ELSE 1 END")
                 ->orderByRaw('COALESCE(pp.price, 0)'))
             ->orderBy('p.brand')->orderBy('p.sku');
         if (isset($filters['member'])) {
-            $query->selectRaw(H2hPricing::priceSql('pp', true).' AS special_price');
+            $query->addSelect('p.input_profile', 'p.zone_profile', 'p.zone_label')
+                ->selectRaw(H2hPricing::priceSql('pp', true).' AS special_price');
             $query->leftJoin('product_favorites as f', fn ($join) => $join->on('f.product_id', '=', 'p.id')->where('f.user_id', $filters['member']))
                 ->addSelect('f.product_id as favorite_id')
                 ->when($filters['favorites'], fn ($query) => $query->whereNotNull('f.product_id'));
@@ -148,6 +152,8 @@ class CatalogService
                 ->when(! $this->sellable($mode), fn ($query) => $query->whereRaw('1 = 0'));
         }
 
+        VariantFilter::apply($query, $filters['brand'] ?? null, $filters['kind'] ?? null, $filters['q'] ?? null);
+
         return $query->when($filters['limit'] ?? null, fn ($query, $limit) => $query->limit($limit));
     }
 
@@ -156,7 +162,8 @@ class CatalogService
         $available = $sellable && $row->status === 'active' && (bool) $row->covered;
 
         return [
-            ...(property_exists($row, 'favorite_id') ? ['favorite' => $row->favorite_id !== null, 'special_price' => (int) $row->special_price] : []),
+            ...(property_exists($row, 'favorite_id') ? ['favorite' => $row->favorite_id !== null, 'special_price' => (int) $row->special_price,
+                'variant' => ProductVariant::describe($row)] : []),
             'sku' => $row->sku, 'name' => $row->name, 'brand' => $row->brand, 'region' => $row->region, 'needs_zone' => (bool) $row->needs_zone,
             'description' => $row->description, 'notes' => $row->notes,
             'process_estimate' => $row->process_estimate === null ? null : (int) $row->process_estimate,

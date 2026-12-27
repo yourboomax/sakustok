@@ -27,12 +27,13 @@ Setiap produk punya satu SKU, satu harga untuk level dan kanal yang dipilih, ser
 
 ## 2. Pengguna
 
-| Segmen              | Cara memakai                   | Kebutuhan utama                           |
-| ------------------- | ------------------------------ | ----------------------------------------- |
-| Reseller manual     | Beli satu per satu lewat panel | Proses cepat, cek nickname, riwayat jelas |
-| Pemilik toko online | API H2H dan webhook            | Ketersediaan tinggi, status akurat        |
-| Developer           | API, sandbox, dokumentasi      | Dokumentasi rapi, sandbox, log request    |
-| Admin internal      | Panel admin                    | Produk, seller, harga, member, refund     |
+| Segmen              | Cara memakai                   | Kebutuhan utama                            |
+| ------------------- | ------------------------------ | ------------------------------------------ |
+| Pembeli pribadi     | Beli lewat web dengan akun     | Rincian paket dan format tujuan yang jelas |
+| Reseller manual     | Beli satu per satu lewat panel | Proses cepat, cek nickname, riwayat jelas  |
+| Pemilik toko online | API H2H dan webhook            | Ketersediaan tinggi, status akurat         |
+| Developer           | API, sandbox, dokumentasi      | Dokumentasi rapi, sandbox, log request     |
+| Admin internal      | Panel admin                    | Produk, seller, harga, member, refund      |
 
 ## 3. Alur layanan
 
@@ -136,6 +137,7 @@ Gunakan kelas di `tests/Feature` berikut saat mengubah alur terkait. Jalankan pe
 - FR-32 Katalog sumber utama disinkronkan terjadwal. Paket baru dari Omnisaku langsung mendapat SKU dengan margin bawaan. Produk tanpa seller aktif otomatis nonaktif. Pesanan baru ditutup bila katalog tidak diperbarui selama 45 menit.
 - FR-33 Paket gim disimpan bersama wilayah akunnya. Panel, katalog, API dan CSV tidak mencampur wilayah. Paket Mobile Legends dan Magic Chess yang wilayahnya belum pasti tidak digabung dengan paket Indonesia. Pada gim lain, paket tanpa wilayah tampil sebagai Reguler.
 - FR-34 Memilih layanan langsung menampilkan nominalnya. Filter berjalan saat pilihan berubah, tanpa tombol. Nominal yang sama hanya tampil sekali di halaman beli, yaitu SKU termurah yang dapat dipesan.
+- FR-35 Setiap SKU memiliki rincian paket dan format tujuan, misalnya User ID + Zone ID untuk Mobile Legends. Rincian nominal dan bonus hanya dari varian yang sama dengan jumlah yang cocok. Jangan menebak bonus dari total atau paket di wilayah lain. Paket bersyarat, pass dan bundel tidak disatukan dengan diamond biasa. Katalog publik dan daftar harga menampilkan setiap SKU, sedangkan pilihan beli menyatukan nominal setara mengikuti FR-34.
 - FR-40 Router memilih seller berdasarkan urutan pemasok, prioritas, harga modal, dan status aktif.
 - FR-41 Failover hanya pada gagal yang pasti. Timeout tetap pending.
 - FR-42 Poller memeriksa transaksi pending berkala dan menandai yang terlalu lama (lebih dari 15 menit) untuk ditinjau. Produk digital yang sudah diterima Omnisaku ikut ditandai, tetapi tidak mengubah status layanan publik menjadi terganggu.
@@ -312,7 +314,7 @@ Semua nominal uang disimpan sebagai integer rupiah (bigint), bukan float.
 
 ### Publik (SEO, dirender di server)
 
-`/` beranda, `/api-h2h`, `/reseller`, `/produk/{kategori}`, `/produk/{brand}` (katalog tanpa harga), `/docs` dokumentasi API, `/login`, `/register`. Meta title, description, canonical, Open Graph, schema.org, sitemap otomatis.
+`/` beranda, `/keunggulan`, `/cara-kerja`, `/produk`, `/produk/{jenis}`, `/katalog/{kategori}/{merek}`, `/harga` (rincian produk tanpa harga sebelum masuk), `/docs` dan `/docs/{topik}` untuk dokumentasi API, `/login`, `/register`. Setiap menu membuka halaman tersendiri tanpa fragmen URL. Meta title, description, canonical, Open Graph, schema.org, sitemap otomatis.
 
 ### Panel member (wajib login)
 

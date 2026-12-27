@@ -4,6 +4,8 @@ use App\Http\Controllers\Api\H2hController;
 use App\Http\Controllers\DepositController;
 use App\Http\Middleware\AuthenticateH2h;
 use App\Http\Requests\DigiflazzCallbackRequest;
+use App\Http\Requests\OmnisakuWebhookRequest;
+use App\Services\Suppliers\PartnerNotifications;
 use App\Services\TransactionProcessor;
 use Illuminate\Support\Facades\Route;
 
@@ -19,6 +21,12 @@ Route::prefix('v1')->middleware(AuthenticateH2h::class)->controller(H2hControlle
     Route::get('transactions/{ref_id}', 'show');
     Route::post('mutations/search', 'searchMutations');
 });
+
+Route::post('webhooks/omnisaku', function (OmnisakuWebhookRequest $request, PartnerNotifications $notifications) {
+    $notifications->receive($request->validated());
+
+    return ['success' => true];
+})->name('webhooks.omnisaku');
 
 Route::post('callbacks/tripay', [DepositController::class, 'callback'])->name('callbacks.tripay');
 

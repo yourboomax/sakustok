@@ -19,6 +19,8 @@ use App\Http\Controllers\TicketController;
 use App\Http\Controllers\TransferController;
 use App\Http\Controllers\TwoFactorController;
 use App\Services\MemberInsights;
+use App\Support\CategoryLabel;
+use App\Support\Seo;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', HomeController::class)->name('home');
@@ -26,6 +28,7 @@ Route::get('/status', PublicStatusController::class)->name('status');
 Route::get('/sitemap.xml', SitemapController::class)->name('sitemap');
 
 Route::view('/docs', 'api.docs')->name('docs');
+Route::view('/docs/{topic}', 'api.docs')->whereIn('topic', array_keys(Seo::DOC_TOPICS))->name('docs.topic');
 Route::get('/docs/openapi.yaml', fn () => response()->download(
     base_path('docs/openapi.yaml'), 'openapi.yaml', ['Content-Type' => 'application/yaml']
 ))->name('docs.openapi');
@@ -34,7 +37,9 @@ Route::get('/katalog/{category}', [PublicCatalogController::class, 'category'])
     ->where('category', '[a-z0-9-]{1,40}')->name('catalog.category');
 Route::get('/katalog/{category}/{brand}', [PublicCatalogController::class, 'brand'])
     ->where('category', '[a-z0-9-]{1,40}')->where('brand', '[a-z0-9-]{1,40}')->name('catalog.brand');
-Route::get('/{page}', [HomeController::class, 'page'])->whereIn('page', ['tentang', 'produk', 'faq', 'kontak', 'ketentuan', 'privasi', 'testimoni'])->name('company.page');
+Route::get('/produk/{type}', [HomeController::class, 'products'])->whereIn('type', array_keys(CategoryLabel::TYPES))->name('products.type');
+Route::get('/harga', [PublicCatalogController::class, 'prices'])->name('prices.public');
+Route::get('/{page}', [HomeController::class, 'page'])->whereIn('page', array_diff(array_keys(Seo::companyPages()), ['harga']))->name('company.page');
 Route::post('/kontak', [HomeController::class, 'contact'])->middleware(['throttle:5,1,contact-store', 'bot:contact'])->name('company.contact');
 Route::post('/newsletter', [HomeController::class, 'subscribe'])->middleware(['throttle:5,1,newsletter-store', 'bot:newsletter'])->name('company.subscribe');
 Route::post('/testimoni', [HomeController::class, 'testimonial'])->middleware(['auth', 'verified', 'throttle:3,1,testimonials-store', 'bot:testimonial'])->name('company.testimonial');

@@ -124,9 +124,41 @@ class TransactionProcessor
 
             return true;
         }
-        $rows = SupplierEvidence::rows($id);
-        if (isset($raw['error']) || $rows === null) {
+        $this->acceptStatus($attempt, $raw);
+
+        return true;
+    }
+
+    /** Notifikasi hanya membangunkan pembacaan status. Bahkan not_found tidak boleh memicu POST pesanan. */
+    public function refreshPartnerOrder(string $reference): bool
+    {
+        $attempt = TransactionAttempt::query()->useWritePdo()->where('supplier_ref_id', $reference)->first();
+        if (! $attempt || $attempt->supplier_ref_id !== $reference || ($attempt->request['supplier'] ?? null) !== SupplierRegistry::OMNISAKU
+            || $attempt->send_state === AttemptEvidence::UNSENT) {
             return true;
+        }
+        $order = Transaction::query()->useWritePdo()->findOrFail($attempt->transaction_id);
+        if ($order->mode !== 'production' || $order->environment !== 'live' || $order->created_at->lte(now()->subDays(89))) {
+            return true;
+        }
+        if (TradingMode::guard() !== 'live' || ! $this->sameBuyer($order) || $order->send_token !== null
+            || $attempt->send_state !== AttemptEvidence::STARTED || ! AttemptEvidence::validRequest($order, $attempt)) {
+            return false;
+        }
+        $driver = SupplierRegistry::driver(SupplierRegistry::OMNISAKU);
+        $raw = $driver->status($attempt->request, $attempt->raw_response ?? []);
+        $known = $attempt->raw_response['provider_ref'] ?? null;
+        if ($known !== null && $known !== ($raw['provider_ref'] ?? null)) {
+            return false;
+        }
+
+        return $this->acceptStatus($attempt, $raw);
+    }
+
+    private function acceptStatus(TransactionAttempt $attempt, array $raw): bool
+    {
+        if (isset($raw['error']) || ($rows = SupplierEvidence::rows($attempt->transaction_id)) === null) {
+            return false;
         }
         $last = null;
         foreach ($rows as $row) {

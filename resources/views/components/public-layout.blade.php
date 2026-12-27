@@ -24,7 +24,21 @@
     <x-site-icons />
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
-<body class="portal-home font-sans antialiased">
+@php
+    // Fragmen pada tautan lama tidak pernah sampai ke server. Tujuan pengganti dibatasi pada rute yang dikenal.
+    $legacy = match (true) {
+        request()->routeIs('home') => [
+            'layanan' => route('company.page', 'produk'), 'produk' => route('company.page', 'produk'),
+            'keunggulan' => route('company.page', 'keunggulan'), 'harga' => route('prices.public'),
+            'cara-kerja' => route('company.page', 'cara-kerja'), 'integrasi' => route('docs'),
+            'faq' => route('company.page', 'faq'), 'kontak' => route('company.page', 'kontak'), 'testimoni' => route('company.page', 'testimoni'),
+        ],
+        request()->route('page') === 'produk' => collect(\App\Support\CategoryLabel::TYPES)->map(fn ($label, $type) => route('products.type', $type)),
+        request()->routeIs('docs') => collect(\App\Support\Seo::DOC_TOPICS)->map(fn ($label, $key) => route('docs.topic', $key)),
+        default => [],
+    };
+@endphp
+<body class="portal-home font-sans antialiased" @if ($legacy) data-legacy-links="{{ json_encode($legacy, JSON_UNESCAPED_SLASHES) }}" @endif>
     {{ $notice ?? '' }}
     <x-site-header :$siteName :$plain />
     @if ($heading)

@@ -17,9 +17,11 @@ use App\Services\MemberInsights;
 use App\Services\MemberServices;
 use App\Services\ResellerTools;
 use App\Services\TradingMode;
+use App\Services\VariantFilter;
 use App\Services\WalletService;
 use App\Support\GameRegion;
 use App\Support\ProductInputProfile;
+use App\Support\ProductVariant;
 use App\Support\ServiceBrand;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
@@ -128,9 +130,10 @@ class MemberPanel
         $region = $selected ? ($selected['region'] ?? GameRegion::UNKNOWN) : ($filters['region'] ?? null);
         $region = isset($regions[$region]) ? $region : array_key_first($regions);
         $search = trim($filters['q'] ?? '');
+        $kind = GameRegion::applies($brand) && ! $selected ? ($filters['jenis_paket'] ?? null) : null;
         // Beli lagi hanya menampilkan SKU asal. Tautan katalog tetap memberi pilihan nominal lain.
         $pages = $brand !== '' && ! isset($filters['repeat'])
-            ? $this->packages(['category' => $category, 'brand' => $brand, 'slugs' => $slugs, 'region' => $region], $selected['sku'] ?? null, $search)
+            ? $this->packages(['category' => $category, 'brand' => $brand, 'slugs' => $slugs, 'region' => $region], $selected['sku'] ?? null, $search, $kind)
             : null;
         $products = $pages?->items() ?? [];
         if ($selected && ! in_array($selected['sku'], array_column($products, 'sku'), true)) {
@@ -149,6 +152,7 @@ class MemberPanel
                     ...$item,
                     'title' => ServiceBrand::product($item['name'], $item['brand']),
                     'package' => ServiceBrand::package($item['name'], $item['brand']),
+                    'variant' => ProductVariant::describe($item, $profile),
                     'destination_label' => $profile['destination']['field'] ?? ($isGame ? 'User ID' : 'ID tujuan atau nomor HP'),
                     'destination_pattern' => $profile['destination']['pattern'],
                     'destination_inputmode' => $profile['destination']['inputmode'],
@@ -172,25 +176,24 @@ class MemberPanel
             'initialBrand' => $brand,
             'regions' => isset($filters['repeat']) ? array_intersect_key($regions, [$region => 0]) : $regions,
             'region' => $region,
-            'pages' => $pages, 'search' => $search,
+            'pages' => $pages, 'search' => $search, 'kind' => $kind,
             'unavailable' => isset($filters['sku']) && ! $selected,
             'initialSku' => $selected['sku'] ?? '',
         ];
     }
 
     /** Satu baris per nominal. Layanan terbesar berisi sekitar seribu SKU, jadi penyaringan kembar cukup di memori. */
-    private function packages(array $filters, ?string $selected, string $search): LengthAwarePaginator
+    private function packages(array $filters, ?string $selected, string $search, ?string $kind): LengthAwarePaginator
     {
         // Kembaran yang sedang tidak bisa dipesan tidak boleh menutupi SKU lain yang siap, walaupun lebih murah.
         [$ready, $closed] = collect($this->catalog->products('production', $filters + ['cheapest' => true]))
             ->partition(fn (array $item) => $item['status'] === 'active');
-        $packages = ServiceBrand::distinct([...$ready, ...$closed], $selected);
-        if ($search !== '') {
-            // Pemasok menulis "1.128" maupun "1128", jadi titik ribuan diabaikan di kedua sisi.
-            $plain = fn (string $text) => str_replace('.', '', mb_strtolower($text));
-            $packages = array_values(array_filter($packages, fn (array $item) => str_contains(
-                $plain(ServiceBrand::package($item['name'], $item['brand']).' '.$item['name'].' '.$item['sku']), $plain($search))));
+        $items = [...$ready, ...$closed];
+        // Filter dahulu agar SKU yang merinci bonus tidak tertutup oleh paket bertotal sama.
+        if ($search !== '' || $kind !== null) {
+            $items = array_filter($items, fn (array $item) => VariantFilter::matches($item['name'], $item['brand'], $item['sku'], $kind, $search));
         }
+        $packages = ServiceBrand::distinct($items, $selected);
         $page = Paginator::resolveCurrentPage();
 
         return (new Paginated(array_slice($packages, ($page - 1) * self::PACKAGES, self::PACKAGES), count($packages), self::PACKAGES, $page, [
@@ -314,13 +317,17 @@ class MemberPanel
         $brand = in_array($filters['brand'] ?? null, $brands, true) ? $filters['brand'] : null;
         $regions = $brand === null ? [] : $this->catalog->regions('production', $category, $brand);
         $region = isset($regions[$filters['region'] ?? '']) ? $filters['region'] : null;
+        $kind = GameRegion::applies($brand) ? ($filters['jenis_paket'] ?? null) : null;
 
         return [
+            'kind' => $kind, 'search' => $filters['q'] ?? '',
             'ordersEnabled' => TradingMode::ordersEnabled(),
             'brands' => $brands, 'brand' => $brand, 'regions' => $regions, 'region' => $region,
             'products' => $this->catalog->paginate('production', [
                 'member' => $user->id, 'favorites' => $filters['favorit'] ?? false,
-                'category' => $category, 'categories' => $types, 'brand' => $brand, 'region' => $region, 'q' => $filters['q'] ?? null, 'cheapest' => $brand !== null,
+                'category' => $category, 'categories' => $types, 'brand' => $brand, 'region' => $region, 'q' => $filters['q'] ?? null,
+                'cheapest' => $brand !== null && ! isset($filters['urut']), 'kind' => $kind, 'sort' => $filters['urut'] ?? null,
+                'available' => $filters['tersedia'] ?? false,
             ]),
             'counts' => $this->categoryCounts($catalog),
         ];
