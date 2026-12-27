@@ -36,13 +36,13 @@ final class OmnisakuDriver implements GuardedDriver, TracksOrders
      */
     private const REJECTED = [
         400 => ['invalid_request', 'https_required'], 401 => ['invalid_signature'], 403 => ['ip_not_allowed', 'https_required'],
-        422 => ['out_of_stock', 'price_changed', 'invalid_request', 'sku_mismatch', 'not_available', 'insufficient_balance', 'daily_limit'],
+        422 => ['out_of_stock', 'price_changed', 'invalid_request', 'sku_mismatch', 'not_available'],
     ];
 
     /** Penyebab yang dapat diperbaiki operator, ditampilkan di riwayat sinkronisasi admin. */
     private const CLOSED = [
         'disabled' => 'Omnisaku belum mengaktifkan jalur produk digital. Owner mengaturnya di menu API Privat SakuStok.',
-        'ip_not_allowed' => 'IP server SakuStok belum terdaftar di menu API Privat SakuStok pada panel Omnisaku.',
+        'ip_not_allowed' => 'IP server SakuStok belum tercatat di Omnisaku. Owner mengisinya di menu API Reseller, lalu mengaktifkan ulang API Privat SakuStok.',
         'invalid_signature' => 'Omnisaku menolak kunci atau jam server. Periksa berkas kunci dan sinkronisasi waktu.',
     ];
 

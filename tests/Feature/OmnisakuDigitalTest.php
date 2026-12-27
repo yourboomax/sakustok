@@ -262,7 +262,7 @@ class OmnisakuDigitalTest extends TestCase
     public static function rejections(): array
     {
         $rows = ['400 invalid_request' => [400, 'invalid_request'], '401 invalid_signature' => [401, 'invalid_signature'], '403 ip_not_allowed' => [403, 'ip_not_allowed']];
-        foreach (['out_of_stock', 'price_changed', 'invalid_request', 'sku_mismatch', 'not_available', 'insufficient_balance', 'daily_limit'] as $code) {
+        foreach (['out_of_stock', 'price_changed', 'invalid_request', 'sku_mismatch', 'not_available'] as $code) {
             $rows['422 '.$code] = [422, $code];
         }
 

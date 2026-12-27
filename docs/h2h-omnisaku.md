@@ -108,13 +108,12 @@ SakuStok menjual produk digital milik Omnisaku. Omnisaku tetap menyiapkan dan me
 
 Kuncinya terpisah dari kunci Digiflazz, VIP Payment dan kunci API member. Berkas kunci dibuat panel owner Omnisaku di folder privat server. SakuStok hanya menyimpan lokasinya dan membaca ulang berkas itu pada setiap permintaan. Jangan menyalin isinya ke `.env`, obrolan atau repositori.
 
-1. Owner Omnisaku membuka **API Privat SakuStok**, membuat kunci uji, mendaftarkan IP server SakuStok, lalu memilih **Uji sintetis**.
-2. Di server SakuStok, atur `OMNISAKU_DIGITAL_MODE=sandbox` dan `OMNISAKU_DIGITAL_KEYS` ke folder kunci tersebut. Folder harus berizin 0700, berkas 0600, dan keduanya milik akun sistem yang sama.
+1. Owner Omnisaku membuka **API Privat SakuStok** dan memilih **Generate API** satu kali. Kunci uji dan kunci nyata dibuat sekaligus, IP server diisi dari menu API Reseller, dan jalurnya langsung aktif. Tidak ada saldo atau batas belanja yang perlu disiapkan.
+2. Di server SakuStok, atur `OMNISAKU_DIGITAL_MODE=sandbox` dan `OMNISAKU_DIGITAL_KEYS` ke folder kunci tersebut. Mode menentukan kunci yang dipakai: `sandbox` hanya menyentuh data buatan, sedangkan `live` memesan barang sungguhan. Folder harus berizin 0700, berkas 0600, dan keduanya milik akun sistem yang sama.
 3. Jalankan `php artisan config:cache` lalu `php artisan h2h:omnisaku-check`. Perintah ini memakai paket dan target uji resmi Omnisaku. Tidak ada transaksi, saldo atau katalog SakuStok yang berubah. Semua baris harus **Lolos**.
-4. Owner Omnisaku menyiapkan akun penagihan, saldo, batas belanja harian dan kunci nyata, lalu memilih **Transaksi nyata** dengan kata sandinya sendiri.
-5. Ubah `OMNISAKU_DIGITAL_MODE=live`, jalankan `php artisan config:cache` dan `php artisan h2h:sync --source=omnisaku`. Impor penawaran dari **Admin → Katalog pemasok → Omnisaku**. Produk baru nonaktif sampai Anda memeriksa nama, format tujuan dan harganya.
+4. Ubah `OMNISAKU_DIGITAL_MODE=live`, jalankan `php artisan config:cache` dan `php artisan h2h:sync --source=omnisaku`. Impor penawaran dari **Admin → Katalog pemasok → Omnisaku**. Produk baru nonaktif sampai Anda memeriksa nama, format tujuan dan harganya.
 
-Untuk menghentikan pesanan baru, nonaktifkan dulu SKU digitalnya di panel SakuStok dan tunggu pesanan yang diproses selesai. Setelah itu baru atur mode ke `off` atau pilih **Nonaktif** di panel Omnisaku. Keduanya juga menutup pembacaan status, jadi pesanan yang belum selesai akan tertahan sampai jalurnya dibuka lagi. VIP Payment berbeda: `VIPRESELLER_ENABLED=false` hanya menutup pesanan baru.
+Untuk menghentikan pesanan baru, nonaktifkan dulu SKU digitalnya di panel SakuStok dan tunggu pesanan yang diproses selesai. Setelah itu baru atur mode ke `off` atau pilih **Matikan** di panel Omnisaku. Keduanya juga menutup pembacaan status, jadi pesanan yang belum selesai akan tertahan sampai jalurnya dibuka lagi. VIP Payment berbeda: `VIPRESELLER_ENABLED=false` hanya menutup pesanan baru.
 
 | Kejadian                                                                 | Yang dilakukan SakuStok                                                                   |
 | ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
