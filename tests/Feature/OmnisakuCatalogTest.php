@@ -184,6 +184,45 @@ class OmnisakuCatalogTest extends TestCase
         $this->assertSame(14, Product::count());
     }
 
+    public function test_tidied_names_reach_existing_skus_unless_an_admin_wrote_their_own(): void
+    {
+        $items = $this->items();
+        $items[0]['name'] = '56 Diamondss (51+5 Bonus)';
+        $items[12]['name'] = 'Telkomsel Data 1GB / 3Hari';
+        $this->serve($items);
+        $this->sync();
+        $name = fn (string $sku) => Product::firstWhere('sku', $sku)->only('name', 'brand');
+        $this->assertSame(['56 Diamonds (51 + 5 Bonus)', 'Telkomsel Data 1 GB / 3 Hari'], [$name('GAME-1')['name'], $name('PPOB-21')['name']]);
+        Product::firstWhere('sku', 'GAME-3')->update(['name' => 'Free Fire Hemat 70']);
+        Product::firstWhere('sku', 'GAME-4')->update(['locked' => true]);
+
+        $items[0]['name'] = '56 Diamond';
+        $items[2]['name'] = '70 Diamonds';
+        $items[3]['name'] = '70 Diamonds';
+        $items[5]['product'] = 'Voucher Steam Wallet Code';
+        $this->sync();
+        $this->assertSame(['name' => '56 Diamond', 'brand' => 'Mobile Legends'], $name('GAME-1'));
+        $this->assertSame(['name' => 'Free Fire Hemat 70', 'brand' => 'Free Fire'], $name('GAME-3'));
+        $this->assertSame(['name' => '70 Diamond', 'brand' => 'Free Fire'], $name('GAME-4'));
+        $this->assertSame(['name' => 'PSN 100.000', 'brand' => 'Steam Wallet'], $name('GAME-6'));
+        // Wilayah tetap mengikuti katalog, bukan ditebak ulang dari nama baru.
+        $this->assertSame('id', Product::firstWhere('sku', 'GAME-1')->region);
+    }
+
+    public function test_development_orders_still_finish_without_reaching_omnisaku(): void
+    {
+        $items = $this->items();
+        $this->serve($items);
+        $this->sync();
+        $product = Product::create(['sku' => 'DEV-SUCCESS', 'name' => 'Development', 'brand' => 'Development', 'environment' => 'sandbox', 'status' => 'active']);
+        $product->price()->create(['tier' => 'public', 'price' => 1000, 'min_margin' => 0]);
+        $product->sellers()->create(['supplier' => 'sandbox', 'buyer_sku_code' => 'DEV-SUCCESS', 'cost' => 1000, 'priority' => 1]);
+        $calls = count($this->calls);
+        $order = app(TransactionService::class)->create($this->member, ['ref_id' => 'DEV-1', 'sku' => 'DEV-SUCCESS', 'destination' => '081234567890'], 'sandbox');
+        $this->process($order);
+        $this->assertSame(['success', 100000, $calls], [$order->status, app(WalletService::class)->amount($this->member->id), count($this->calls)]);
+    }
+
     public function test_regions_never_mix_and_the_supplier_is_never_named(): void
     {
         $items = $this->items();
