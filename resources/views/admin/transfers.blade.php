@@ -20,13 +20,13 @@
     </div>
     <p class="reseller-note">Ringkasan mencakup semua member. Voucher yang belum ditukar menahan saldo pengirim. Jika saldo belum kembali setelah jadwal pengembalian berikutnya, periksa mutasi dan log.</p>
     <x-admin.card title="Riwayat pengiriman">
-        <form method="GET" class="grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <form method="GET" data-live-filter class="grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <x-admin.field name="reference" label="Nomor pengiriman" :value="request('reference')" :required="false" maxlength="22" placeholder="VCR-0000123" />
             <x-admin.field name="member" label="ID pengirim atau penerima" :value="request('member')" :required="false" inputmode="numeric" placeholder="Semua member" />
             <x-admin.field name="kind" label="Jenis" :value="request('kind')" :options="['' => 'Semua', 'transfer' => 'Transfer', 'voucher' => 'Voucher']" :required="false" />
             <x-admin.field name="status" label="Status" :value="request('status')" :options="['' => 'Semua', 'overdue' => 'Lewat waktu'] + \App\Models\MemberTransfer::STATUSES" :required="false" />
             <div class="reseller-inline sm:col-span-2">
-                <x-admin.button>Terapkan</x-admin.button>
+                <x-live-submit />
                 <a class="reseller-link min-h-11" href="{{ route('admin.transfers.index') }}">Hapus filter</a>
             </div>
         </form>

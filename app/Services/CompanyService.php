@@ -4,9 +4,13 @@ namespace App\Services;
 
 use App\Models\User;
 use App\Services\Suppliers\SupplierRegistry;
+use App\Support\GameRegion;
 use App\Support\Seo;
+use App\Support\ServiceBrand;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Query\Builder;
+use Illuminate\Pagination\LengthAwarePaginator as Paginated;
+use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 
@@ -62,8 +66,12 @@ class CompanyService
             $directory[] = [
                 'type' => $row->type, 'slug' => $row->slug, 'category' => $row->category,
                 'name' => $row->brand, 'total' => (int) $row->total, 'url' => $url,
+                'label' => ServiceBrand::label($row->brand),
+                'logo' => ($logo = ServiceBrand::logo($row->brand)) === null ? null : asset($logo),
             ];
         }
+        // Satu merek dapat ada di beberapa kategori. Yang produknya paling banyak mewakili merek itu di daftar awal.
+        usort($directory, fn (array $a, array $b) => [ServiceBrand::order($a['name']), $b['total']] <=> [ServiceBrand::order($b['name']), $a['total']]);
 
         return compact('categories', 'directory', 'totals');
     }
@@ -101,11 +109,24 @@ class CompanyService
         return $match === null ? null : [...$category, 'brand' => $match->brand, 'total' => (int) $match->total];
     }
 
-    public function brandProducts(string $category, string $brand): LengthAwarePaginator
+    public function brandProducts(string $category, string $brand, ?string $region = null): LengthAwarePaginator
     {
-        return $this->sellable()->where('c.slug', $category)->where('p.brand', $brand)
-            ->orderBy('p.name')->orderBy('p.id')
-            ->paginate(24, ['p.name', 'p.description', 'p.process_estimate', 'p.notes']);
+        $products = ServiceBrand::distinct($this->sellable()->where('c.slug', $category)->where('p.brand', $brand)
+            ->when($region, fn ($query) => $region === GameRegion::UNKNOWN ? $query->whereNull('p.region') : $query->where('p.region', $region))
+            ->orderBy('p.id')->get(['p.name', 'p.brand', 'p.region', 'p.description', 'p.process_estimate', 'p.notes']));
+        // Urutan alami membuat 5, 12, lalu 1.050 Diamonds. Urutan basis data menaruh 1.050 lebih dahulu.
+        usort($products, fn (object $a, object $b) => strnatcasecmp(
+            str_replace('.', '', ServiceBrand::package($a->name, $a->brand)), str_replace('.', '', ServiceBrand::package($b->name, $b->brand))));
+        $page = Paginator::resolveCurrentPage();
+
+        return (new Paginated(array_slice($products, ($page - 1) * 24, 24), count($products), 24, $page, ['path' => Paginator::resolveCurrentPath()]))
+            ->withQueryString();
+    }
+
+    /** @return array<string, int> Jumlah produk per wilayah. Kosong untuk layanan yang tidak dipisah per wilayah. */
+    public function brandRegions(string $category, string $brand): array
+    {
+        return GameRegion::applies($brand) ? GameRegion::totals($this->sellable()->where('c.slug', $category)->where('p.brand', $brand)) : [];
     }
 
     /** @return array<string, array{name: string, type: string, total: int}> */

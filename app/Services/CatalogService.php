@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Product;
 use App\Services\Suppliers\SupplierRegistry;
 use App\Services\Suppliers\VipDriver;
+use App\Support\GameRegion;
 use App\Support\ProductInputProfile;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Query\Builder;
@@ -42,6 +43,23 @@ class CatalogService
             ->get(['c.type', 'p.brand', DB::raw('COUNT(*) AS total')])
             ->groupBy('type')->map(fn ($rows) => $rows->map(fn ($row) => ['brand' => $row->brand, 'total' => (int) $row->total])->values()->all())
             ->all();
+    }
+
+    /**
+     * Wilayah yang ada pada satu layanan, Indonesia lebih dahulu. Kosong untuk layanan yang tidak dipisah per wilayah.
+     *
+     * @return array<string, int>
+     */
+    public function regions(string $mode, ?string $category, string $brand, array $slugs = []): array
+    {
+        if (! GameRegion::applies($brand)) {
+            return [];
+        }
+
+        return GameRegion::totals(DB::table('products as p')->whereNull('p.deleted_at')->join('categories as c', 'c.id', '=', 'p.category_id')
+            ->where('p.environment', $this->environment($mode))->where('p.brand', $brand)
+            ->when($category, fn ($query) => $query->where('c.type', $category))
+            ->when($slugs, fn ($query) => $query->whereIn('c.slug', $slugs)));
     }
 
     /** Satu produk beserta format tujuannya, untuk diperiksa reseller sebelum memesan. */
@@ -99,18 +117,23 @@ class CatalogService
             ->leftJoin('categories as c', 'c.id', '=', 'p.category_id')
             ->leftJoin('product_prices as pp', fn ($join) => $join->on('pp.product_id', '=', 'p.id')->where('pp.tier', 'public'))
             ->where('p.environment', $this->environment($mode))
-            ->select('p.sku', 'p.name', 'p.description', 'p.process_estimate', 'p.notes', 'p.brand', 'p.needs_zone', 'p.status', 'c.type as category')
+            ->select('p.sku', 'p.name', 'p.description', 'p.process_estimate', 'p.notes', 'p.brand', 'p.region', 'p.needs_zone', 'p.status', 'c.type as category')
             ->selectRaw(H2hPricing::priceSql('pp', $special).' AS price')
             ->selectRaw($covered.' AS covered', [true, false])
             ->when($filters['slugs'] ?? null, fn ($query, $slugs) => $query->whereIn('c.slug', $slugs))
             ->when($filters['categories'] ?? null, fn ($query, $types) => $query->whereIn('c.type', $types))
             ->when($filters['category'] ?? null, fn ($query, $type) => $query->where('c.type', $type))
             ->when($filters['brand'] ?? null, fn ($query, $brand) => $query->where('p.brand', $brand))
+            ->when($filters['region'] ?? null, fn ($query, $region) => $region === GameRegion::UNKNOWN
+                ? $query->whereNull('p.region') : $query->where('p.region', $region))
             ->when(isset($filters['sku']), fn ($query) => $query->where('p.sku', $filters['sku']))
             ->when(filled($filters['q'] ?? null), function ($query) use ($filters) {
                 $term = '%'.strtr(mb_strtolower($filters['q']), ['!' => '!!', '%' => '!%', '_' => '!_']).'%';
                 $query->whereRaw("(LOWER(p.sku) LIKE ? ESCAPE '!' OR LOWER(p.name) LIKE ? ESCAPE '!')", [$term, $term]);
             })
+            // Pembeli membandingkan nominal, jadi yang siap dipesan dan termurah tampil lebih dahulu.
+            ->when($filters['cheapest'] ?? false, fn ($query) => $query->orderByRaw("CASE WHEN p.status = 'active' THEN 0 ELSE 1 END")
+                ->orderByRaw('COALESCE(pp.price, 0)'))
             ->orderBy('p.brand')->orderBy('p.sku');
         if (isset($filters['member'])) {
             $query->selectRaw(H2hPricing::priceSql('pp', true).' AS special_price');
@@ -132,7 +155,7 @@ class CatalogService
 
         return [
             ...(property_exists($row, 'favorite_id') ? ['favorite' => $row->favorite_id !== null, 'special_price' => (int) $row->special_price] : []),
-            'sku' => $row->sku, 'name' => $row->name, 'brand' => $row->brand, 'needs_zone' => (bool) $row->needs_zone,
+            'sku' => $row->sku, 'name' => $row->name, 'brand' => $row->brand, 'region' => $row->region, 'needs_zone' => (bool) $row->needs_zone,
             'description' => $row->description, 'notes' => $row->notes,
             'process_estimate' => $row->process_estimate === null ? null : (int) $row->process_estimate,
             'category' => $row->category, 'price' => (int) ($row->price ?? 0), 'status' => $available ? 'active' : 'inactive',

@@ -11,12 +11,12 @@
     $examples = [
         'GET /balance' => [null, [...$ok, 'data' => ['mode' => 'sandbox', 'balance' => 1000000]]],
         'GET /products' => [null, [...$ok, 'data' => [[
-            'sku' => 'TEST-SUCCESS', 'name' => 'Uji berhasil', 'brand' => 'Sandbox', 'needs_zone' => false,
+            'sku' => 'TEST-SUCCESS', 'name' => 'Uji berhasil', 'brand' => 'Sandbox', 'region' => null, 'needs_zone' => false,
             'description' => null, 'notes' => null, 'process_estimate' => null,
             'category' => 'sandbox', 'price' => 1500, 'status' => 'active',
         ]], 'meta' => ['mode' => 'sandbox', 'currency' => 'IDR', 'count' => 1, 'full' => true]]],
         'GET /products/TEST-SUCCESS' => [null, [...$ok, 'data' => [
-            'sku' => 'TEST-SUCCESS', 'name' => 'Uji berhasil', 'brand' => 'Sandbox', 'needs_zone' => false,
+            'sku' => 'TEST-SUCCESS', 'name' => 'Uji berhasil', 'brand' => 'Sandbox', 'region' => null, 'needs_zone' => false,
             'description' => null, 'notes' => null, 'process_estimate' => null,
             'category' => 'sandbox', 'price' => 1500, 'status' => 'active',
             'destination' => ['format' => 'numeric', 'pattern' => '^[0-9]{3,32}$'], 'zone' => null,

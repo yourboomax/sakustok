@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Services\ApprovalGrant;
 use App\Services\IntegrityKey;
 use App\Services\Suppliers\SerialNumber;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -31,6 +32,12 @@ class Transaction extends Model
     public function attempts(): HasMany
     {
         return $this->hasMany(TransactionAttempt::class);
+    }
+
+    /** Merek untuk logo di daftar panjang. Subkueri menjaga jumlah kueri halaman tetap sama. */
+    public function scopeWithServiceBrand(Builder $query): void
+    {
+        $query->addSelect(['service_brand' => Product::withTrashed()->select('brand')->whereColumn('products.id', 'transactions.product_id')]);
     }
 
     /**

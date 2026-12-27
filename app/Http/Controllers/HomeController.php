@@ -59,9 +59,9 @@ class HomeController
         }
         $catalog = $this->company->catalog();
         $services = [];
-        foreach (['game' => 'Top up game', 'pulsa' => 'Pulsa reguler', 'data' => 'Paket data', 'listrik' => 'PPOB', 'voucher' => 'Voucher', 'streaming' => 'Streaming', 'social' => 'Sosial Media', 'catalog' => 'Produk digital'] as $icon => $title) {
+        foreach (['game' => 'Top up game', 'pulsa' => 'Pulsa reguler', 'data' => 'Paket data', 'listrik' => 'PPOB', 'voucher' => 'Voucher', 'streaming' => 'Streaming', 'social' => 'Sosial Media', 'digital' => 'Produk digital'] as $icon => $title) {
             $key = match ($icon) {
-                'listrik' => 'ppob', 'catalog' => 'digital', default => $icon,
+                'listrik' => 'ppob', default => $icon,
             };
             $items = $catalog[$key] ?? collect();
             if ($items->isNotEmpty()) {

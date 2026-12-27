@@ -47,12 +47,12 @@
                     @class(['rounded-xl px-4 py-3', 'bg-indigo-700 text-white' => request('category') === $key, 'bg-slate-100 text-indigo-900' => request('category') !== $key])>{{ $label }} {{ $number($tabs[$key]) }}</a>
             @endforeach
         </nav>
-        <form method="GET" class="flex flex-wrap items-end gap-3">
+        <form method="GET" data-live-filter class="flex flex-wrap items-end gap-3">
             <input type="hidden" name="category" value="{{ request('category') }}">
             <x-admin.field name="q" label="Merek, nama atau SKU" :value="request('q')" :required="false" maxlength="100" />
             <x-admin.field name="state" label="Kondisi" :value="request('state')" :options="['' => 'Semua'] + $states" :required="false" />
             <x-admin.field name="source" label="Dilayani oleh" :value="request('source')" :options="['' => 'Semua'] + array_column($suppliers, 'label', 'source')" :required="false" />
-            <x-admin.button>Terapkan</x-admin.button>
+            <x-live-submit />
             <a href="{{ route('admin.monitor.products') }}" class="px-2 py-3 text-sm font-bold text-indigo-700">Atur ulang</a>
         </form>
         <p class="text-sm text-slate-600">{{ $number($totals['total']) }} SKU · {{ $number($totals['ready']) }} siap dijual · {{ $number($totals['blocked']) }} aktif tanpa pemasok</p>
@@ -60,7 +60,7 @@
             @forelse ($brands as $row)
                 <a class="grid gap-2 rounded-xl p-3 text-sm hover:bg-indigo-50 sm:grid-cols-[1.4fr_1fr_1fr] sm:items-center"
                     href="{{ route('admin.monitor.products', ['category' => $row->category ?? 'none', 'brand' => $row->brand]) }}">
-                    <span class="min-w-0"><strong class="break-words text-indigo-800">{{ $row->brand }}</strong><span class="block text-slate-600">{{ $names[$row->category ?? 'none'] ?? $row->category }}</span></span>
+                    <span class="order-service"><x-brand-logo :brand="$row->brand" :type="$row->category" size="44" /><span class="min-w-0"><strong class="break-words text-indigo-800">{{ \App\Support\ServiceBrand::label($row->brand) }}</strong><span class="block text-slate-600">{{ $names[$row->category ?? 'none'] ?? $row->category }}</span></span></span>
                     <span class="tabular-nums">{{ $number($row->ready) }} dari {{ $number($row->total) }} siap
                         @if ($row->blocked > 0)<span class="block font-semibold text-rose-800">{{ $number($row->blocked) }} aktif tanpa pemasok</span>@endif
                     </span>

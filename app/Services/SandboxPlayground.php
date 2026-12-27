@@ -29,7 +29,7 @@ class SandboxPlayground
         } elseif ($action === 'products') {
             $data = [];
             foreach (MockDriver::PRODUCTS as $sku => [$name, $cost]) {
-                $data[] = compact('sku', 'name') + ['brand' => 'Sandbox', 'needs_zone' => false,
+                $data[] = compact('sku', 'name') + ['brand' => 'Sandbox', 'region' => null, 'needs_zone' => false,
                     'category' => 'sandbox', 'price' => $cost + 500, 'status' => 'active'];
             }
             $hint = 'Pilih salah satu simulasi transaksi. Harga contoh mengikuti katalog uji bawaan.';

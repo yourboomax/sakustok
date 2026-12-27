@@ -64,7 +64,7 @@ class AdminPanel
             'waitingTickets' => (int) $summary->waiting,
             'overdueVouchers' => (int) $summary->overdue,
             'deposits' => (int) $summary->deposits,
-            'orders' => $orders->with('user')->where(fn ($q) => $q->where('needs_review', true)
+            'orders' => $orders->with('user')->withServiceBrand()->where(fn ($q) => $q->where('needs_review', true)
                 ->orWhere(fn ($q) => SupplierRegistry::overdue($q)))
                 ->oldest('id')->limit(10)->get(),
         ];
@@ -122,14 +122,14 @@ class AdminPanel
         return [
             'member' => $member->load('balance'),
             'mutations' => BalanceMutation::where('user_id', $member->id)->latest('id')->paginate(15),
-            'orders' => Transaction::with('user')->where('user_id', $member->id)->latest('id')->limit(10)->get(),
+            'orders' => Transaction::with('user')->withServiceBrand()->where('user_id', $member->id)->latest('id')->limit(10)->get(),
             'deposits' => Deposit::where('user_id', $member->id)->latest('id')->limit(10)->get(),
         ];
     }
 
     public function orders(array $filters): array
     {
-        $query = Transaction::with('user')->when($filters['q'] ?? null, fn ($query, $q) => $query->where(fn ($query) => $query
+        $query = Transaction::with('user')->withServiceBrand()->when($filters['q'] ?? null, fn ($query, $q) => $query->where(fn ($query) => $query
             ->where('ref_id', 'like', "%$q%")->orWhere('trx_id', 'like', "%$q%")->orWhere('destination', $q)))
             ->when($filters['status'] ?? null, fn ($query, $status) => $query->where('status', $status))
             ->when($filters['mode'] ?? null, fn ($query, $mode) => $query->where('mode', $mode))

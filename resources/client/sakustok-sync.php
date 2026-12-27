@@ -29,12 +29,12 @@ final class SakuStokCatalog
                 || ! is_string($row['name'] ?? null) || ! is_bool($row['needs_zone'] ?? null)
                 || ! in_array($row['status'] ?? null, ['active', 'inactive'], true)
                 || ! is_int($price) || $price < 0 || $price > 10000000000 || ($row['status'] === 'active' && $price === 0)
-                || ! is_string($row['category'] ?? '') || ! is_string($row['brand'] ?? '')) {
+                || ! is_string($row['category'] ?? '') || ! is_string($row['brand'] ?? '') || ! is_string($row['region'] ?? '')) {
                 throw new RuntimeException('Baris produk tidak valid atau SKU ganda.');
             }
             $items[$sku] = [
                 'sku' => $sku, 'name' => $row['name'], 'category' => $row['category'] ?? null,
-                'brand' => $row['brand'] ?? null, 'needs_zone' => $row['needs_zone'], 'status' => $row['status'],
+                'brand' => $row['brand'] ?? null, 'region' => $row['region'] ?? null, 'needs_zone' => $row['needs_zone'], 'status' => $row['status'],
                 'price' => $price, 'retail_price' => $price + $margin,
             ];
         }

@@ -18,9 +18,13 @@ use App\Services\MemberServices;
 use App\Services\ResellerTools;
 use App\Services\TradingMode;
 use App\Services\WalletService;
+use App\Support\GameRegion;
 use App\Support\ProductInputProfile;
+use App\Support\ServiceBrand;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Pagination\LengthAwarePaginator as Paginated;
+use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -36,6 +40,8 @@ class MemberPanel
     public const STATUSES = ['pending' => 'Diproses', 'success' => 'Berhasil', 'failed' => 'Gagal'];
 
     public const PERIODS = ['today' => 'Hari ini', '7d' => '7 hari terakhir', '30d' => '30 hari terakhir', 'month' => 'Bulan ini'];
+
+    private const PACKAGES = 48;
 
     public function __construct(private CatalogService $catalog, private WalletService $wallet) {}
 
@@ -64,12 +70,32 @@ class MemberPanel
                 'spent' => (int) $stats->spent, 'refund' => (int) $walletToday->refund,
                 'adjustment' => (int) $walletToday->adjustment,
             ],
-            'serviceTiles' => $tiles,
+            'serviceTiles' => $tiles, 'featured' => $this->featured(),
             'answeredTickets' => DB::table('member_tickets')->where('user_id', $user->id)->where('status', 'answered')->count(),
             'recent' => $this->orders($user)->with('product:id,name,brand')->latest('id')->limit(5)->get(),
             'recentDeposits' => Deposit::where('user_id', $user->id)->latest('id')->limit(3)->get(),
             'announcements' => Announcement::visible()->latest('published_at')->limit(3)->get(['id', 'title', 'body', 'level', 'published_at']),
         ];
+    }
+
+    /** Pintasan ke layanan yang paling sering dicari dan benar-benar ada di katalog. Satu merek tampil sekali. */
+    private function featured(): array
+    {
+        $catalog = $this->catalog->brands('production');
+        $brands = [];
+        foreach (array_keys(self::CATEGORIES) as $category) {
+            foreach ($catalog[$category] ?? [] as $item) {
+                if (ServiceBrand::isFeatured($item['brand'])) {
+                    $brands[ServiceBrand::label($item['brand'])] ??= ['brand' => $item['brand'], 'category' => $category];
+                }
+            }
+        }
+        usort($brands, fn (array $a, array $b) => ServiceBrand::order($a['brand']) <=> ServiceBrand::order($b['brand']));
+        $games = array_values(array_filter($brands, fn (array $item) => $item['category'] === 'game'));
+        $others = array_values(array_filter($brands, fn (array $item) => $item['category'] !== 'game'));
+
+        // Separuh gim, separuh pulsa dan dompet, supaya baris ini tidak dipenuhi satu jenis layanan.
+        return [...array_slice($games, 0, max(6, 12 - count($others))), ...array_slice($others, 0, max(6, 12 - count($games)))];
     }
 
     public function reorder(User $user, int $id): array
@@ -94,11 +120,17 @@ class MemberPanel
         }
         $slugs = $section ? MemberServices::SECTIONS[$section][2] : [];
         $brands = ($slugs ? $this->catalog->brands('production', $slugs) : $catalog)[$category] ?? [];
+        usort($brands, fn (array $a, array $b) => ServiceBrand::order($a['brand']) <=> ServiceBrand::order($b['brand']));
         $brand = $selected['brand'] ?? $filters['brand'] ?? '';
         $brand = in_array($brand, array_column($brands, 'brand'), true) ? $brand : '';
+        $regions = $this->catalog->regions('production', $category, $brand, $slugs);
+        // Nominal langsung tampil begitu layanan dipilih. Akun lintas wilayah tidak bisa saling diisi, jadi tidak pernah dicampur.
+        $region = $selected ? ($selected['region'] ?? GameRegion::UNKNOWN) : ($filters['region'] ?? null);
+        $region = isset($regions[$region]) ? $region : array_key_first($regions);
+        $search = trim($filters['q'] ?? '');
         // Beli lagi hanya menampilkan SKU asal. Tautan katalog tetap memberi pilihan nominal lain.
         $pages = $brand !== '' && ! isset($filters['repeat'])
-            ? $this->catalog->paginate('production', ['category' => $category, 'brand' => $brand, 'slugs' => $slugs], 24)
+            ? $this->packages(['category' => $category, 'brand' => $brand, 'slugs' => $slugs, 'region' => $region], $selected['sku'] ?? null, $search)
             : null;
         $products = $pages?->items() ?? [];
         if ($selected && ! in_array($selected['sku'], array_column($products, 'sku'), true)) {
@@ -109,15 +141,18 @@ class MemberPanel
                 ->whereIn('sku', array_column($products, 'sku'))
                 ->get(['id', 'category_id', 'sku', 'brand', 'needs_zone', 'input_profile', 'zone_profile', 'zone_label'])
                 ->keyBy('sku');
-            $products = array_map(function (array $item) use ($metaBySku): array {
+            $isGame = $category === 'game';
+            $products = array_map(function (array $item) use ($metaBySku, $isGame): array {
                 $profile = ProductInputProfile::forProduct($metaBySku->get($item['sku']));
 
                 return [
                     ...$item,
-                    'destination_label' => $profile['destination']['field'] ?? 'ID tujuan atau nomor HP',
+                    'title' => ServiceBrand::product($item['name'], $item['brand']),
+                    'package' => ServiceBrand::package($item['name'], $item['brand']),
+                    'destination_label' => $profile['destination']['field'] ?? ($isGame ? 'User ID' : 'ID tujuan atau nomor HP'),
                     'destination_pattern' => $profile['destination']['pattern'],
                     'destination_inputmode' => $profile['destination']['inputmode'],
-                    'destination_placeholder' => $profile['destination']['placeholder'],
+                    'destination_placeholder' => $isGame && $profile['input_profile'] === 'numeric' ? 'Contoh: 123456789' : $profile['destination']['placeholder'],
                     'zone_pattern' => $profile['zone']['pattern'],
                     'zone_inputmode' => $profile['zone']['inputmode'],
                     'zone_placeholder' => $profile['zone']['placeholder'],
@@ -135,10 +170,32 @@ class MemberPanel
             'initialCategory' => $category,
             'initialSection' => $section,
             'initialBrand' => $brand,
-            'pages' => $pages,
+            'regions' => isset($filters['repeat']) ? array_intersect_key($regions, [$region => 0]) : $regions,
+            'region' => $region,
+            'pages' => $pages, 'search' => $search,
             'unavailable' => isset($filters['sku']) && ! $selected,
             'initialSku' => $selected['sku'] ?? '',
         ];
+    }
+
+    /** Satu baris per nominal. Layanan terbesar berisi sekitar seribu SKU, jadi penyaringan kembar cukup di memori. */
+    private function packages(array $filters, ?string $selected, string $search): LengthAwarePaginator
+    {
+        // Kembaran yang sedang tidak bisa dipesan tidak boleh menutupi SKU lain yang siap, walaupun lebih murah.
+        [$ready, $closed] = collect($this->catalog->products('production', $filters + ['cheapest' => true]))
+            ->partition(fn (array $item) => $item['status'] === 'active');
+        $packages = ServiceBrand::distinct([...$ready, ...$closed], $selected);
+        if ($search !== '') {
+            // Pemasok menulis "1.128" maupun "1128", jadi titik ribuan diabaikan di kedua sisi.
+            $plain = fn (string $text) => str_replace('.', '', mb_strtolower($text));
+            $packages = array_values(array_filter($packages, fn (array $item) => str_contains(
+                $plain(ServiceBrand::package($item['name'], $item['brand']).' '.$item['name'].' '.$item['sku']), $plain($search))));
+        }
+        $page = Paginator::resolveCurrentPage();
+
+        return (new Paginated(array_slice($packages, ($page - 1) * self::PACKAGES, self::PACKAGES), count($packages), self::PACKAGES, $page, [
+            'path' => Paginator::resolveCurrentPath(),
+        ]))->withQueryString();
     }
 
     private function categoryCounts(array $catalog): array
@@ -154,7 +211,7 @@ class MemberPanel
     public function orderDetail(User $user, int $id): ?Transaction
     {
         // Ownership lewat relasi user: ID pesanan milik orang lain selalu 404.
-        return $this->orders($user)->with(['product:id,name,brand,description,process_estimate,notes', 'attempts' => fn ($query) => $query->oldest('id')])->find($id);
+        return $this->orders($user)->with(['product:id,name,brand,region,description,process_estimate,notes', 'attempts' => fn ($query) => $query->oldest('id')])->find($id);
     }
 
     /** Status terbaru untuk polling JSON halaman riwayat; hanya milik user sendiri. */
@@ -251,14 +308,19 @@ class MemberPanel
         }
         $brands = $category ? array_column($catalog[$category] ?? [], 'brand') : array_merge(...array_values(array_map(fn ($rows) => array_column($rows, 'brand'), $catalog)));
         $brands = array_values(array_unique($brands));
-        sort($brands);
+        natcasesort($brands);
+        $brands = array_values($brands);
+        // Kategori yang diganti tidak boleh menyisakan layanan atau wilayah lama yang membuat daftar kosong.
+        $brand = in_array($filters['brand'] ?? null, $brands, true) ? $filters['brand'] : null;
+        $regions = $brand === null ? [] : $this->catalog->regions('production', $category, $brand);
+        $region = isset($regions[$filters['region'] ?? '']) ? $filters['region'] : null;
 
         return [
             'ordersEnabled' => TradingMode::ordersEnabled(),
-            'brands' => $brands,
+            'brands' => $brands, 'brand' => $brand, 'regions' => $regions, 'region' => $region,
             'products' => $this->catalog->paginate('production', [
                 'member' => $user->id, 'favorites' => $filters['favorit'] ?? false,
-                'category' => $category, 'categories' => $types, 'brand' => $filters['brand'] ?? null, 'q' => $filters['q'] ?? null,
+                'category' => $category, 'categories' => $types, 'brand' => $brand, 'region' => $region, 'q' => $filters['q'] ?? null, 'cheapest' => $brand !== null,
             ]),
             'counts' => $this->categoryCounts($catalog),
         ];

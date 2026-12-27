@@ -94,18 +94,28 @@
                         <h2 id="member-services-heading">Layanan</h2>
                         <a href="{{ route('prices.index', ['favorit' => 1]) }}">Favorit saya <x-sks-icon name="arrow" size="16" /></a>
                     </div>
+                    @if ($featured)
+                        <div class="featured-brands">
+                            @foreach ($featured as $item)
+                                <a class="brand-card" href="{{ route('orders.create', ['layanan' => $item['category'], 'brand' => $item['brand']]) }}">
+                                    <x-brand-logo :brand="$item['brand']" :type="$item['category']" size="60" />
+                                    <span class="brand-name">{{ \App\Support\ServiceBrand::label($item['brand']) }}</span>
+                                </a>
+                            @endforeach
+                        </div>
+                    @endif
                     @php($showDirectory = in_array(count($serviceTiles), [7,11], true))
                     <div class="tile-grid" data-size="{{ count($serviceTiles) + (int) $showDirectory }}">
                         @foreach ($serviceTiles as $tile)
-                            <a class="service-tile" @if ($tile['count']) href="{{ route('orders.create', $tile['params']) }}" @else aria-disabled="true" @endif>
-                                <x-category-icon :type="$tile['icon']" :size="44" />
+                            <a class="service-tile" data-kind="{{ $tile['icon'] }}" @if ($tile['count']) href="{{ route('orders.create', $tile['params']) }}" @else aria-disabled="true" @endif>
+                                <span class="kind-icon"><x-category-icon :type="$tile['icon']" :size="36" /></span>
                                 <span>{{ $tile['title'] }}</span>
                                 <small>{{ $tile['count'] ? number_format($tile['count'], 0, ',', '.').' produk' : 'Belum ada produk' }}</small>
                             </a>
                         @endforeach
                         @if ($showDirectory)
                             <a class="service-tile" href="{{ route('prices.index') }}">
-                                <x-category-icon type="catalog" :size="44" />
+                                <span class="kind-icon"><x-category-icon type="catalog" :size="36" /></span>
                                 <span>Semua produk</span>
                                 <small>Daftar harga</small>
                             </a>
@@ -121,9 +131,10 @@
                         @forelse ($recent as $order)
                             <li>
                                 <a href="{{ route('orders.show', $order) }}">
+                                    <x-brand-logo :brand="$order->product?->brand" size="42" />
                                     <div class="min-w-0">
-                                        <strong>{{ $order->product?->name ?? $order->sku }}</strong>
-                                        <span>{{ $order->product?->brand }} · {{ $order->created_at->timezone('Asia/Jakarta')->format('d/m H:i') }} WIB · {{ $order->channel === 'api' ? 'API' : 'Panel' }}</span>
+                                        <strong>{{ $order->product ? \App\Support\ServiceBrand::product($order->product->name, $order->product->brand) : $order->sku }}</strong>
+                                        <span>{{ \App\Support\ServiceBrand::label($order->product?->brand) }} · {{ $order->created_at->timezone('Asia/Jakarta')->format('d/m H:i') }} WIB · {{ $order->channel === 'api' ? 'API' : 'Panel' }}</span>
                                     </div>
                                     <div class="text-right">
                                         <strong class="tabular-nums">{{ $rupiah($order->price) }}</strong>

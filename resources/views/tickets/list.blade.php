@@ -2,7 +2,7 @@
 <section class="member-card reseller-stack">
     <div class="reseller-bar">
         <x-tool-heading icon="chat" :title="$admin ? 'Kotak masuk' : 'Percakapan saya'" />
-        <form method="GET" action="{{ route($prefix.'index') }}" class="reseller-inline">
+        <form method="GET" action="{{ route($prefix.'index') }}" class="reseller-inline" data-live-filter>
             <label class="reseller-field">
                 <span class="sr-only">Filter topik</span>
                 <select name="topic">
@@ -13,7 +13,7 @@
                 </select>
             </label>
             @if (request('status'))<input type="hidden" name="status" value="{{ request('status') }}">@endif
-            <button class="sks-secondary">Tampilkan</button>
+            <x-live-submit />
         </form>
     </div>
     <nav class="sks-groups reseller-tabs" aria-label="Status tiket">

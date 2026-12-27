@@ -1,16 +1,29 @@
 @props(['title'])
 @php
     $menu = [
-        'index' => ['Ringkasan', 'panel'], 'monitor.index' => ['Monitoring', 'sandi'],
-        'monitor.products' => ['Monitoring produk', 'panel'], 'monitor.alerts' => ['Anti-fraud', 'kunci'], 'monitor.logs' => ['Semua log', 'panduan'],
-        'transactions.index' => ['Transaksi', 'panel'], 'approvals.index' => ['Persetujuan', 'kunci'],
-        'deposits.index' => ['Deposit', 'saldo'], 'members.index' => ['Member', 'daftar'],
-        'products.index' => ['Produk dan harga', 'panduan'], 'catalog.index' => ['Katalog pemasok', 'panel'],
-        'reconciliation' => ['Rekonsiliasi', 'saldo'],
-        'announcements.index' => ['Pengumuman', 'panduan'],
-        'transfers.index' => ['Transfer & voucher', 'saldo'], 'tickets.index' => ['Tiket bantuan', 'panduan'],
-        'inbox' => ['Company', 'panduan'], 'settings' => ['Pengaturan', 'kunci'], 'audit' => ['Log audit', 'panduan'],
+        'Operasional' => [
+            'index' => ['Ringkasan', 'home'], 'monitor.index' => ['Monitoring', 'pulse'],
+            'transactions.index' => ['Transaksi', 'order'], 'approvals.index' => ['Persetujuan', 'check'],
+        ],
+        'Produk' => [
+            'products.index' => ['Produk dan harga', 'prices'], 'monitor.products' => ['Monitoring produk', 'chart'],
+            'catalog.index' => ['Katalog pemasok', 'layers'],
+        ],
+        'Keuangan' => [
+            'deposits.index' => ['Deposit', 'wallet'], 'transfers.index' => ['Transfer & voucher', 'transfer'],
+            'reconciliation' => ['Rekonsiliasi', 'bank'],
+        ],
+        'Member & bantuan' => [
+            'members.index' => ['Member', 'people'], 'tickets.index' => ['Tiket bantuan', 'ticket'],
+            'announcements.index' => ['Pengumuman', 'bell'], 'inbox' => ['Company', 'chat'],
+        ],
+        'Sistem' => [
+            'monitor.alerts' => ['Anti-fraud', 'shield'], 'monitor.logs' => ['Semua log', 'pages'],
+            'audit' => ['Log audit', 'history'], 'settings' => ['Pengaturan', 'settings'],
+        ],
     ];
+    $current = static fn ($name) => request()->routeIs('admin.'.($name === 'monitor.index' ? $name : str_replace('.index', '.*', $name)));
+    $shortcuts = ['index' => ['Beranda', 'home'], 'transactions.index' => ['Transaksi', 'order'], 'deposits.index' => ['Deposit', 'wallet'], 'members.index' => ['Member', 'people'], 'products.index' => ['Produk', 'layers']];
 @endphp
 <!DOCTYPE html>
 <html lang="id">
@@ -22,38 +35,39 @@
     <x-site-icons />
     @vite(['resources/css/app.css','resources/js/app.js'])
 </head>
-<body class="portal-panel min-h-screen font-sans antialiased" x-data="{ open: false }" @keydown.escape.window="open = false">
-    <header class="sticky top-0 z-30 border-b border-indigo-100 bg-white">
+<body class="portal-panel admin-panel min-h-screen font-sans antialiased" x-data="{ open: false }" @keydown.escape.window="open = false">
+    <header class="sticky top-0 z-30 border-b border-indigo-100 bg-white/95 backdrop-blur">
         <div class="mx-auto flex h-16 max-w-screen-2xl items-center justify-between gap-3 px-4 sm:px-7">
             <a href="{{ route('admin.index') }}"><x-application-logo class="h-auto w-40 sm:w-48" /></a>
             <div class="flex items-center gap-3 text-sm font-semibold">
                 <span class="hidden text-slate-600 sm:inline">{{ auth()->user()->name }}</span>
-                <span class="rounded-full bg-indigo-50 px-3 py-1 text-xs text-indigo-800">Admin</span>
-                <button type="button" @click="open = !open" :aria-expanded="open" aria-controls="admin-menu" class="min-h-11 px-1 lg:hidden">Menu</button>
+                <span class="admin-chip"><x-sks-icon name="shield" size="15" /> Admin</span>
+                <button type="button" @click="open = !open" :aria-expanded="open" aria-controls="admin-menu" class="inline-flex min-h-11 items-center gap-2 px-1 lg:hidden"><x-sks-icon name="menu" />Menu</button>
             </div>
         </div>
     </header>
     <div class="mx-auto max-w-screen-2xl lg:grid lg:grid-cols-[245px_minmax(0,1fr)]">
         <button x-cloak x-show="open" class="fixed inset-0 z-10 bg-slate-950/50 lg:hidden" @click="open = false" aria-label="Tutup menu"></button>
-        <aside id="admin-menu" class="fixed bottom-0 top-16 z-20 hidden w-64 overflow-y-auto border-r border-indigo-100 bg-white p-4 lg:sticky lg:block lg:h-[calc(100vh-4rem)] lg:w-full" :class="{'!block':open}">
-            <p class="mb-3 mt-2 px-3 text-xs font-bold uppercase tracking-widest text-slate-500">Operasional</p>
-            <nav class="space-y-1" aria-label="Menu admin">
-                @foreach ($menu as $name => [$label, $icon])
-                    <a href="{{ route('admin.'.$name) }}" @class(['flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-semibold hover:bg-indigo-50', 'bg-indigo-100 text-indigo-900' => request()->routeIs('admin.'.($name === 'monitor.index' ? $name : str_replace('.index', '.*', $name)))])>
-                        <img src="{{ asset('images/sakustok/services/tombol/ikon-'.$icon.'.svg') }}" alt="" width="19" height="19">{{ $label }}
-                    </a>
+        <aside id="admin-menu" class="sks-sidebar fixed bottom-0 top-16 z-20 hidden w-64 overflow-y-auto border-r border-indigo-100 bg-white p-4 lg:sticky lg:block lg:h-[calc(100vh-4rem)] lg:w-full" :class="{'!block':open}">
+            <nav class="sks-nav" aria-label="Menu admin">
+                @foreach ($menu as $section => $items)
+                    <h2 class="nav-section">{{ $section }}</h2>
+                    @foreach ($items as $name => [$label, $icon])
+                        <a href="{{ route('admin.'.$name) }}" @if ($current($name)) aria-current="page" @endif>
+                            <x-sks-icon :name="$icon" size="19" />{{ $label }}
+                        </a>
+                    @endforeach
                 @endforeach
+                <hr>
+                <a href="{{ route('dashboard') }}"><x-sks-icon name="user" size="19" />Panel member</a>
+                <a href="{{ route('home') }}"><x-sks-icon name="globe" size="19" />Website publik</a>
+                <form method="POST" action="{{ route('logout') }}">@csrf<button><x-sks-icon name="logout" size="19" />Keluar</button></form>
             </nav>
-            <div class="mt-5 space-y-1 border-t pt-3 text-sm font-semibold text-slate-700">
-                <a class="block rounded-xl p-3 hover:bg-indigo-50" href="{{ route('dashboard') }}">Panel member</a>
-                <a class="block rounded-xl p-3 hover:bg-indigo-50" href="{{ route('home') }}">Website publik</a>
-                <form method="POST" action="{{ route('logout') }}">@csrf<button class="w-full rounded-xl p-3 text-left text-red-800 hover:bg-red-50">Keluar</button></form>
-            </div>
         </aside>
-        <main class="min-w-0 space-y-5 px-4 pb-28 pt-6 sm:px-7 lg:pb-12">
+        <main class="min-w-0 space-y-5 px-4 pb-28 pt-6 sm:px-7 lg:pb-12" data-live>
             <div class="flex flex-wrap items-center justify-between gap-3">
                 <h1 class="break-words text-2xl font-bold tracking-tight sm:text-3xl">{{ $title }}</h1>
-                <span class="rounded-lg bg-white px-3 py-2 text-xs font-bold uppercase tracking-wide text-indigo-800 ring-1 ring-indigo-100">{{ \App\Services\TradingMode::ordersEnabled() ? 'Akses transaksi terbuka' : 'Akses transaksi tertutup' }} · WIB</span>
+                <span class="access-chip"><x-sks-icon name="clock" size="15" />{{ \App\Services\TradingMode::ordersEnabled() ? 'Akses transaksi terbuka' : 'Akses transaksi tertutup' }} · WIB</span>
             </div>
             @if (session('notice'))<p class="rounded-xl bg-emerald-50 p-4 text-emerald-900" role="status">{{ session('notice') }}</p>@endif
             @if ($errors->any())<div class="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-900" role="alert"><x-input-error :messages="$errors->all()" /></div>@endif
@@ -61,8 +75,8 @@
         </main>
     </div>
     <nav aria-label="Pintasan admin" class="fixed inset-x-0 bottom-0 z-10 grid grid-cols-5 border-t border-indigo-100 bg-white pb-[env(safe-area-inset-bottom)] text-xs font-semibold lg:hidden">
-        @foreach (['index' => 'Beranda', 'transactions.index' => 'Transaksi', 'deposits.index' => 'Deposit', 'members.index' => 'Member', 'products.index' => 'Produk'] as $name => $label)
-            <a href="{{ route('admin.'.$name) }}" @class(['py-5 text-center', 'rounded-t-xl bg-teal-200 text-slate-900' => request()->routeIs('admin.'.($name === 'monitor.index' ? $name : str_replace('.index', '.*', $name)))])>{{ $label }}</a>
+        @foreach ($shortcuts as $name => [$label, $icon])
+            <a href="{{ route('admin.'.$name) }}" class="sks-mobile-link" @if ($current($name)) aria-current="page" @endif><x-sks-icon :name="$icon" size="21" />{{ $label }}</a>
         @endforeach
     </nav>
 </body>

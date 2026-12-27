@@ -1,7 +1,8 @@
 <x-admin.layout :title="$brand">
     <x-admin.monitor-nav />
     @php($rupiah = fn ($amount) => $amount === null ? '—' : ($amount < 0 ? '−' : '').'Rp'.number_format(abs($amount), 0, ',', '.'))
-    <a href="{{ route('admin.monitor.products', ['category' => $category]) }}" class="inline-block py-2 font-semibold text-indigo-800">← Kembali ke daftar merek</a>
+    <div class="order-service"><x-brand-logo :brand="$brand" :type="$category" size="48" />
+    <a href="{{ route('admin.monitor.products', ['category' => $category]) }}" class="inline-block py-2 font-semibold text-indigo-800">← Kembali ke daftar merek</a></div>
     <p class="text-sm leading-6 text-slate-600">{{ $products->total() }} SKU. Pemasok ditampilkan sesuai urutan pemakaian: Digiflazz lebih dahulu, VIP Payment hanya saat Digiflazz tidak tersedia atau gagal pasti.</p>
     @foreach ($products as $row)
         <x-admin.card>
