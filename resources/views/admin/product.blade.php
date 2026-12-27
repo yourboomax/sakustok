@@ -1,7 +1,7 @@
 <x-admin.layout :title="$product?->sku ?? 'Tambah produk'">
     <x-admin.card title="Katalog dan harga jual">
         @if ($product)
-            <a class="inline-block font-semibold text-indigo-700 underline" href="{{ route('admin.simulation', $product) }}">Simulasi harga SKU ini</a>
+            <a class="inline-block font-semibold text-indigo-700 underline" href="{{ route('admin.simulation', $product) }}">Hitung harga SKU ini</a>
         @endif
         <p class="text-sm text-slate-600">Buat produk nonaktif, tambahkan kode seller dan margin, lalu aktifkan setelah pemetaan tersedia. Status Nonaktif yang Anda simpan tetap berlaku saat stok kembali. Kunci SKU untuk mempertahankan harga dan status selama sinkronisasi pemasok.</p>
         @if ($product?->resume_on_sync)

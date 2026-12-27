@@ -53,7 +53,7 @@ Artisan::command('h2h:omnisaku-check', function (OmnisakuCheck $check) {
     $this->table(['Pemeriksaan', 'Hasil'], array_map(fn ($name, $passed) => [$name, $passed ? 'Lolos' : 'Tidak sesuai'], array_keys($results), $results));
 
     return in_array(false, $results, true) ? 1 : 0;
-})->purpose('Uji jalur produk digital dengan data uji Omnisaku, tanpa transaksi atau saldo SakuStok');
+})->purpose('Periksa jalur produk digital dengan kunci Development Omnisaku, tanpa transaksi atau saldo SakuStok');
 
 Artisan::command('h2h:import-all {--margin= : Margin rupiah per produk}', function (ImportAllCatalogOffers $importer, AdminOperations $operations) {
     $margin = $this->input->hasParameterOption('--margin')
@@ -126,7 +126,7 @@ Artisan::command('h2h:prune-logs
 
         return 1;
     }
-    $this->table(['Tabel', 'Hari', $dryRun ? 'Akan dihapus (simulasi)' : 'Dihapus'], $results);
+    $this->table(['Tabel', 'Hari', $dryRun ? 'Akan dihapus' : 'Dihapus'], $results);
 
     return 0;
 })->purpose('Pangkas log operasional sesuai retensi atau batas sementara per tabel');

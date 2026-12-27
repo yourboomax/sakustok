@@ -1,14 +1,17 @@
-@props(['siteName' => null])
+@props(['siteName' => null, 'plain' => false])
 @php
-    $home = request()->routeIs('home');
+    $home = request()->routeIs('home') ? '' : route('home');
+    $page = request()->route('page');
     $links = [
-        [route('home'), 'Beranda', $home],
-        [($home ? '' : route('home')).'#layanan', 'Produk', request()->routeIs('catalog.*') || request()->route('page') === 'produk'],
-        [($home ? '' : route('home')).'#cara-kerja', 'Cara kerja', false],
-        [route('docs'), 'API H2H', request()->routeIs('docs')],
-        [$home ? '#faq' : route('company.page', 'faq'), 'FAQ', request()->route('page') === 'faq'],
-        [$home ? '#kontak' : route('company.page', 'kontak'), 'Kontak', request()->route('page') === 'kontak'],
+        [route('company.page', 'produk'), 'Produk', request()->routeIs('catalog.*') || $page === 'produk'],
+        [$home.'#keunggulan', 'Keunggulan', false],
+        [$home.'#harga', 'Harga', false],
+        [route('docs'), 'Dokumentasi API', request()->routeIs('docs')],
+        [route('company.page', 'faq'), 'Bantuan', $page === 'faq'],
+        [route('company.page', 'kontak'), 'Kontak', $page === 'kontak'],
     ];
+    // Halaman galat tidak membaca sesi, karena sesi bisa jadi penyebab galatnya.
+    $member = ! $plain && auth()->check();
 @endphp
 <header class="site-head" x-data="{ expanded: false }" @keydown.escape.window="if (expanded) { expanded = false; $refs.toggle.focus() }"
         @click.outside="expanded = false" @focusin.window="if (!$el.contains($event.target)) expanded = false">
@@ -26,15 +29,17 @@
             @foreach ($links as [$url, $label, $active])
                 <a href="{{ $url }}" @if ($active) aria-current="page" @endif>{{ $label }}</a>
             @endforeach
-            @guest <a class="site-register-mobile" href="{{ route('register') }}">Daftar gratis</a> @endguest
+            @unless ($member)
+                <a class="site-register-mobile" href="{{ route('register') }}">Daftar reseller</a>
+            @endunless
         </div>
         <div class="site-auth">
-            @auth
-                <a class="sks-primary" href="{{ route('dashboard') }}">Panel member <x-sks-icon name="arrow" size="16" /></a>
+            @if ($member)
+                <a class="sks-primary" href="{{ route('dashboard') }}">Dashboard <x-sks-icon name="arrow" size="16" /></a>
             @else
                 <a href="{{ route('login') }}" class="site-login">Masuk</a>
-                <a href="{{ route('register') }}" class="sks-primary">Daftar gratis <x-sks-icon name="arrow" size="16" /></a>
-            @endauth
+                <a href="{{ route('register') }}" class="sks-primary">Daftar reseller</a>
+            @endif
         </div>
     </nav>
 </header>

@@ -33,7 +33,7 @@ class MemberFlowTest extends TestCase
     {
         $this->get('/produk')->assertOk()->assertSee('Mobile Legends')->assertSee('Telkomsel')
             ->assertSee('brand=Mobile%20Legends', false)->assertDontSee('86 Diamonds')
-            ->assertDontSee('DEMO-ML86')->assertDontSee('19.500')->assertDontSee('TEST-SUCCESS');
+            ->assertDontSee('DEMO-ML86')->assertDontSee('19.500')->assertDontSee('DEV-SUCCESS');
         $this->assertSame(2, $this->publicCatalogTotal('Mobile Legends'));
         Product::where('sku', 'ML86')->firstOrFail()->sellers()->update(['is_blocked' => true]);
         $this->assertSame(1, $this->publicCatalogTotal('Mobile Legends'));
@@ -77,13 +77,13 @@ class MemberFlowTest extends TestCase
         $this->get('/daftar-harga?q=%25')->assertOk()->assertSee('0 produk ditemukan');
         $this->get('/laporan?periode=7d')->assertOk()->assertSee('Mobile Legends')->assertSee('Rp19.500');
         $this->get('/riwayat?status=bukan')->assertSessionHasErrors('status');
-        $this->get('/integrasi')->assertOk()->assertSee('Sandbox');
+        $this->get('/integrasi')->assertOk()->assertSee('Development');
         $this->post('/integrasi', ['password' => 'password', 'mode' => 'production'])->assertSessionHasErrors('ip_whitelist');
         $issued = $this->post('/integrasi', ['password' => 'password', 'mode' => 'sandbox'])
             ->assertOk()->assertSee('Simpan secret sekarang')->assertSee('data-sensitive', false)
             ->assertSee(ApiCredential::firstOrFail()->secret)->viewData('issued');
-        $this->get('/integrasi')->assertOk()->assertSee('Buat ulang API key Sandbox')
-            ->assertSee('Buat API key Produksi')->assertDontSee('data-sensitive', false)
+        $this->get('/integrasi')->assertOk()->assertSee('Buat ulang API key Development')
+            ->assertSee('Buat API key Production')->assertDontSee('data-sensitive', false)
             ->assertDontSee($issued['key'])->assertDontSee($issued['secret']);
         Http::assertNothingSent();
     }

@@ -1,6 +1,6 @@
-<x-guest-layout title="Daftar reseller">
+<x-guest-layout title="Daftar reseller" showcase>
     <h1 class="text-2xl font-bold tracking-tight">Buat akun reseller</h1>
-    <p class="mb-5 mt-2 text-sm text-slate-600">Gunakan alamat email yang bisa Anda buka untuk memverifikasi akun.</p>
+    <p class="mb-5 mt-2 text-sm text-slate-600">Masukkan email aktif untuk menerima tautan verifikasi.</p>
     <form method="POST" action="{{ route('register') }}" class="space-y-4">
         @csrf
         <x-bot-guard form="register" />

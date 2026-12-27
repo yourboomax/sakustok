@@ -2,11 +2,11 @@
 
 namespace Tests\Feature;
 
-use App\Models\Transaction;
 use App\Models\User;
 use App\Services\TransactionService;
 use App\Services\WalletService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class UxAndErrorPagesTest extends TestCase
@@ -48,7 +48,7 @@ class UxAndErrorPagesTest extends TestCase
             'ref_id' => 'INV-LOCK-1', 'sku' => 'ML86', 'destination' => '0012345', 'zone' => '1001',
         ], 'production', 'panel');
 
-        $rows = \DB::table('balance_mutations')->where('user_id', $user->id)->orderBy('id')->get(['type', 'amount', 'balance_after']);
+        $rows = DB::table('balance_mutations')->where('user_id', $user->id)->orderBy('id')->get(['type', 'amount', 'balance_after']);
         $this->assertGreaterThanOrEqual(3, $rows->count());
         $this->assertSame(51500 - $order->price, (int) $rows->last()->balance_after);
         // Rantai ledger harus konsisten: tiap balance_after = sebelumnya + amount.
@@ -62,15 +62,17 @@ class UxAndErrorPagesTest extends TestCase
 
     public function test_custom_error_pages_are_branded_and_indonesian(): void
     {
-        // 404 dan 403 diuji lewat route nyata; ini memastikan setiap view error ada dan berbahasa Indonesia.
+        // 404 dan 403 diuji lewat route nyata. Halaman galat dirender tanpa sesi dan basis data, seperti saat keduanya bermasalah.
+        DB::enableQueryLog();
         foreach (['403' => 'Akses ditolak', '404' => 'Halaman tidak ditemukan', '419' => 'Sesi kedaluwarsa',
             '429' => 'Terlalu banyak permintaan', '500' => 'Terjadi kesalahan', '503' => 'Layanan sedang tidak tersedia'] as $code => $title) {
-            $this->assertFileExists(resource_path('views/errors/'.$code.'.blade.php'));
-            $this->assertStringContainsString($title, file_get_contents(resource_path('views/errors/'.$code.'.blade.php')));
+            $html = view('errors.'.$code)->render();
+            $this->assertStringContainsString('<h1>'.$title.'</h1>', $html);
+            $this->assertStringContainsString('noindex,nofollow', $html);
+            $this->assertSame(1, substr_count(strtolower($html), '<h1'));
+            $this->assertStringNotContainsString('<form', $html);
         }
-        $component = file_get_contents(resource_path('views/components/error-page.blade.php'));
-        $this->assertStringContainsString('noindex,nofollow', $component);
-        $this->assertSame(1, substr_count(strtolower($component), '<h1'));
+        $this->assertSame([], DB::getQueryLog());
     }
 
     public function test_not_found_route_renders_custom_page(): void

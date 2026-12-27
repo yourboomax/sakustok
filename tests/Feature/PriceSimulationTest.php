@@ -23,8 +23,8 @@ class PriceSimulationTest extends TestCase
         $this->post($url, self::INPUT)->assertNotFound();
         $this->actingAs(User::factory()->create())->get($url)->assertForbidden();
         $this->post($url, self::INPUT)->assertForbidden();
-        $this->actingAs(User::factory()->create(['role' => 'admin']))->get($url)->assertOk()->assertSee('Data contoh');
-        $response = $this->post($url, self::INPUT)->assertOk()->assertSee('Memenuhi batas simulasi')
+        $this->actingAs(User::factory()->create(['role' => 'admin']))->get($url)->assertOk()->assertSee('Hasil perhitungan tidak mengubah harga jual');
+        $response = $this->post($url, self::INPUT)->assertOk()->assertSee('Memenuhi margin minimum')
             ->assertSee('Di bawah minimum')->assertSee('Rugi');
         $result = $response->viewData('result');
         $this->assertSame(10300, $result['floor']);

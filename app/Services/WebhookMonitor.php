@@ -31,13 +31,13 @@ class WebhookMonitor
         foreach ($attempts as $row) {
             $row->hint = match ($row->result) {
                 'ok' => 'Penerimaan tercatat. Jangan kirim ulang.',
-                'closed' => 'Percobaan lain telah menggantikan upaya ini. Periksa riwayat referensi.',
+                'closed' => 'Pengiriman lain telah menggantikan pengiriman ini. Periksa riwayat referensi.',
                 'waiting' => $row->claimed || $row->next_retry_at <= now()->toDateTimeString()
                     ? 'Sedang diproses. Jika tertahan, hubungi dukungan.' : 'Tunggu antrean atau majukan jadwal pengiriman.',
                 default => match ($row->outcome) {
                     'blocked' => 'Alamat tujuan tidak publik. Periksa DNS dan IP server.',
                     'cancelled' => 'Konfigurasi berubah. Periksa kunci dan URL pada mode terkait.',
-                    'unknown' => 'Penerimaan belum pasti. Cocokkan catatan penerima sebelum mencoba lagi.',
+                    'unknown' => 'Penerimaan belum pasti. Cocokkan catatan penerima sebelum mengirim ulang.',
                     default => $row->http_status ? 'Respons di luar 2xx. Periksa log penerima dan balas 2xx setelah menyimpan event.' : 'Hasil belum tersedia. Cocokkan dengan penerima.',
                 },
             };

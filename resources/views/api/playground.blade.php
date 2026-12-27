@@ -1,33 +1,33 @@
-<x-app-layout :title="$callback ? 'Callback Tester' : 'Playground sandbox'">
+<x-app-layout :title="$callback ? 'Contoh callback' : 'Playground API'">
     <div class="mx-auto max-w-6xl space-y-5 px-4 py-6 text-sm sm:px-6">
-        <a href="{{ route('credentials.index') }}" class="font-semibold text-indigo-700">← Integrasi API H2H</a>
+        <a href="{{ route('credentials.index') }}" class="font-semibold text-indigo-700">Kembali ke Pengaturan API</a>
         <header class="portal-hero rounded-3xl p-6 sm:p-8">
-            <p class="font-bold uppercase tracking-widest text-indigo-100">Sandbox · Simulasi lokal</p>
-            <h1 class="my-2 text-2xl font-bold sm:text-3xl">{{ $callback ? 'Callback Tester' : 'Playground API H2H' }}</h1>
-            <p>Tanpa kunci asli, pesanan, perubahan saldo atau pengiriman keluar. Semua tujuan dan data transaksi bersifat fiktif.</p>
+            <p class="font-semibold text-indigo-100">Development</p>
+            <h1 class="my-2 text-2xl font-bold sm:text-3xl">{{ $callback ? 'Contoh callback' : 'Playground API' }}</h1>
+            <p>{{ $callback ? 'Lihat isi callback yang diterima server Anda saat transaksi selesai.' : 'Lihat request, response, dan callback untuk setiap alur transaksi.' }} Saldo dan pesanan akun Anda tidak berubah, dan tidak ada callback yang dikirim.</p>
         </header>
         <div class="grid items-start gap-5 lg:grid-cols-3">
             <form method="POST" action="{{ route($callback ? 'integration.callback' : 'integration.playground') }}" class="member-card space-y-4" x-data="{ action: @js($action) }">
                 @csrf
-                <label class="block font-semibold">Pilih aksi
+                <label class="block font-semibold">Permintaan
                     <select name="action" x-model="action" class="mt-2 block w-full rounded-xl border-slate-300 text-sm">
                         @foreach ($actions as $key => $label)
                             <option value="{{ $key }}" @selected($action === $key)>{{ $label }}</option>
                         @endforeach
                     </select>
                 </label>
-                <label class="block font-semibold" x-show="action === 'status'">Referensi uji
+                <label class="block font-semibold" x-show="action === 'status'">Referensi
                     <select name="ref" class="mt-2 block w-full rounded-xl border-slate-300 text-sm">
                         @forelse ($refs as $ref)
                             <option @selected(($result['ref'] ?? '') === $ref)>{{ $ref }}</option>
                         @empty
-                            <option value="">Simulasikan transaksi dahulu</option>
+                            <option value="">Buat transaksi lebih dahulu</option>
                         @endforelse
                     </select>
                 </label>
                 <p class="leading-6 text-slate-600">Setiap transaksi membuat referensi baru. Lima referensi terakhir tersedia selama sesi ini.</p>
-                <button class="w-full rounded-xl bg-indigo-700 p-3 font-bold text-white hover:bg-indigo-800">Jalankan simulasi</button>
-                <a class="block text-center font-semibold text-indigo-700" href="{{ route('docs') }}#autentikasi">Panduan tanda tangan API</a>
+                <button class="sks-primary w-full">Tampilkan request dan response</button>
+                <a class="block text-center font-semibold text-indigo-700" href="{{ route('docs') }}#autentikasi">Cara membuat tanda tangan</a>
             </form>
             <section class="min-w-0 space-y-4 lg:col-span-2">
                 @if (isset($result['error']))
@@ -41,11 +41,11 @@
                                 @csrf
                                 <input type="hidden" name="action" value="status">
                                 <input type="hidden" name="ref" value="{{ $result['ref'] }}">
-                                <button class="font-bold text-indigo-700">Cek status {{ $result['ref'] }} →</button>
+                                <button class="font-bold text-indigo-700">Cek status {{ $result['ref'] }}</button>
                             </form>
                         @endif
                     </div>
-                    @foreach (['request' => 'Permintaan', 'response' => 'Respons', 'webhook' => 'Contoh webhook sandbox · Tidak dikirim'] as $key => $label)
+                    @foreach (['request' => 'Request', 'response' => 'Response', 'webhook' => 'Callback'] as $key => $label)
                         @if ($result[$key])
                             <article class="overflow-hidden rounded-2xl bg-slate-900 text-white" x-data="copyField">
                                 <div class="flex items-center justify-between gap-3 bg-slate-800 px-5 py-3">
@@ -60,13 +60,13 @@
                 @else
                     <div class="member-card space-y-3 leading-6">
                         @if ($callback)
-                            <h2 class="text-lg font-bold">Simulasikan callback ke toko</h2>
-                            <p>Pilih transaksi sukses atau gagal, lalu jalankan simulasi. Salin contoh webhook ke lingkungan uji toko Anda. Nilai tanda tangan pada contoh hanya penanda.</p>
-                            <a class="inline-block font-semibold text-indigo-800 underline" href="{{ route('docs') }}#callback">Panduan memeriksa tanda tangan</a>
+                            <h2 class="text-lg font-bold">Callback untuk transaksi selesai</h2>
+                            <p>Pilih transaksi sukses atau gagal untuk melihat isi callback. Ganti tanda tangan pada contoh dengan HMAC-SHA256 dari secret Anda sebelum memakainya di server.</p>
+                            <a class="inline-block font-semibold text-indigo-800 underline" href="{{ route('docs') }}#callback">Cara memeriksa tanda tangan</a>
                         @else
-                        <h2 class="text-lg font-bold">Mulai dari cek saldo</h2>
-                        <p>Jalankan simulasi untuk melihat permintaan dan respons. Lalu pilih produk dan coba transaksi sukses, gagal atau pending.</p>
-                        <p>Gunakan tombol cek status untuk menelusuri transaksi yang sama. Transaksi final juga menampilkan contoh webhook.</p>
+                            <h2 class="text-lg font-bold">Mulai dari cek saldo</h2>
+                            <p>Bandingkan request dan response di sini dengan keluaran server Anda. Lanjutkan ke daftar produk, lalu transaksi sukses, gagal, dan pending.</p>
+                            <p>Cek status memakai referensi yang sama. Transaksi yang sudah selesai juga menampilkan isi callback.</p>
                         @endif
                     </div>
                 @endif

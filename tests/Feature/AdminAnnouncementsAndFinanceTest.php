@@ -193,7 +193,7 @@ class AdminAnnouncementsAndFinanceTest extends TestCase
     public function test_admin_transaction_filters_accept_dates_and_sandbox_and_export_csv(): void
     {
         $this->actingAs($this->admin)->get('/admin/transaksi?from=2026-12-01&until=2026-12-31&mode=sandbox')->assertOk()
-            ->assertSeeText('Dari tanggal')->assertSeeText('Sandbox');
+            ->assertSeeText('Dari tanggal')->assertSeeText('Development');
         $this->actingAs($this->admin)->get('/admin/transaksi?from=2026-12-31&until=2026-12-01')->assertSessionHasErrors('until');
 
         $csv = $this->actingAs($this->admin)->get('/admin/transaksi/unduh?from=2026-12-01&until=2026-12-31')

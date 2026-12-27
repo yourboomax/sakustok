@@ -138,7 +138,7 @@ class MemberOrderTrackingTest extends TestCase
 
         Queue::fake();
         $this->actingAs($this->user)->post('/integrasi/webhook/'.$id.'/kirim-ulang')->assertRedirect()
-            ->assertSessionHas('notice', 'Pengiriman webhook dijadwalkan ulang.');
+            ->assertSessionHas('notice', 'Pengiriman callback dijadwalkan ulang.');
         Queue::assertPushed(DispatchMemberWebhook::class, fn ($job) => true);
         $this->assertDatabaseHas('audit_logs', ['action' => 'webhook.manual_resend', 'subject_id' => $id]);
 

@@ -27,7 +27,7 @@ class CompanyServiceTest extends TestCase
         }
         $this->post('/kontak', ['name' => 'Uji', 'email' => 'uji@example.test',
             'message' => 'Periksa referensi DEP-UJI-01 dan SKS-UJI-02'])->assertRedirect('/kontak');
-        $this->get('/kontak')->assertSee('kotak pesan admin')->assertDontSee('DEP-UJI-01');
+        $this->get('/kontak')->assertSee('Pesan Anda sudah diterima tim SakuStok.')->assertDontSee('DEP-UJI-01');
         $this->actingAs(User::factory()->create(['status' => 'frozen']))->get('/admin/company')->assertForbidden();
         $this->actingAs(User::factory()->create(['role' => 'admin']))->get('/admin/company')
             ->assertOk()->assertSee('DEP-UJI-01')->assertSee('SKS-UJI-02')->assertSee('uji@example.test');

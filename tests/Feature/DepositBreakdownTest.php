@@ -230,7 +230,7 @@ class DepositBreakdownTest extends TestCase
         $url = route('admin.deposit-tariff.update');
         $data = ['admin_fee' => 1000, 'deduction_percent' => '0,70', 'password' => 'password', 'reason' => 'Tarif layanan baru'];
         $this->post($url, $data)->assertForbidden();
-        $this->actingAs($this->admin)->get('/admin/pengaturan')->assertOk()->assertSee('Simulasi nominal Rp100.000');
+        $this->actingAs($this->admin)->get('/admin/pengaturan')->assertOk()->assertSee('Contoh untuk nominal Rp100.000');
         $this->post($url, ['password' => 'wrong'] + $data)->assertSessionHasErrors('password');
         $this->post($url, ['reason' => ''] + $data)->assertSessionHasErrors('reason');
         $this->post($url, ['admin_fee' => -1] + $data)->assertSessionHasErrors('admin_fee');

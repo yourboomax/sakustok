@@ -13,9 +13,9 @@ class DatabaseSeeder extends Seeder
 {
     public function run(): void
     {
-        // db:seed disediakan untuk sandbox API; pemasangan biasa hanya menjalankan migrate.
+        // Di pemasangan nyata db:seed hanya menyiapkan SKU untuk kunci Development. Menjalankannya ulang tidak mengubah apa pun.
         foreach (MockDriver::PRODUCTS as $sku => [$name, $cost]) {
-            $this->add('sandbox', $sku, 'Sandbox', $name, $cost);
+            $this->add('sandbox', $sku, 'Development', $name, $cost);
         }
         if (app()->runningUnitTests() && TradingMode::current() === 'mock') {
             $this->add('mock', 'ML86', 'Mobile Legends', '86 Diamonds', 19000, true);
@@ -35,7 +35,7 @@ class DatabaseSeeder extends Seeder
                 return;
             }
             $type = $environment === 'sandbox' ? 'sandbox' : ($brand === 'Telkomsel' ? 'pulsa' : 'game');
-            $category = Category::firstOrCreate(['slug' => $type], ['name' => ucfirst($type), 'type' => $type]);
+            $category = Category::firstOrCreate(['slug' => $type], ['name' => $environment === 'sandbox' ? $brand : ucfirst($type), 'type' => $type]);
             if (! $product->category_id) {
                 $product->update(['category_id' => $category->id]);
             }

@@ -26,7 +26,7 @@ class ApiKeyRevocationFlowTest extends TestCase
             ->delete('/integrasi/sandbox', ['password' => 'password', 'reason' => '  Pengujian selesai  ']);
 
         $response->assertRedirect(route('credentials.index'))
-            ->assertSessionHas('status', 'API key Sandbox telah dicabut.')
+            ->assertSessionHas('status', 'API key Development telah dicabut.')
             ->assertHeader('Cache-Control', 'no-store, private');
 
         $reloaded = $credential->fresh();
@@ -63,7 +63,7 @@ class ApiKeyRevocationFlowTest extends TestCase
         $this->actingAs($user)
             ->delete('/integrasi/production', ['password' => 'password'])
             ->assertRedirect(route('credentials.index'))
-            ->assertSessionHas('status', 'API key Produksi telah dicabut.');
+            ->assertSessionHas('status', 'API key Production telah dicabut.');
 
         $production = ApiCredential::where('user_id', $user->id)->where('mode', 'production')->firstOrFail();
         $sandbox = ApiCredential::where('user_id', $user->id)->where('mode', 'sandbox')->firstOrFail();
@@ -163,7 +163,7 @@ class ApiKeyRevocationFlowTest extends TestCase
         $this->actingAs($user)
             ->delete('/integrasi/sandbox', ['password' => 'password', 'reason' => 'Alasan pertama'])
             ->assertRedirect(route('credentials.index'))
-            ->assertSessionHas('status', 'API key Sandbox telah dicabut.');
+            ->assertSessionHas('status', 'API key Development telah dicabut.');
 
         $firstRevoke = ApiCredential::where('user_id', $user->id)->where('mode', 'sandbox')->firstOrFail();
         $firstTimestamp = $firstRevoke->revoked_at->toIso8601String();
@@ -173,7 +173,7 @@ class ApiKeyRevocationFlowTest extends TestCase
         $this->actingAs($user)
             ->delete('/integrasi/sandbox', ['password' => 'password', 'reason' => 'Alasan kedua'])
             ->assertRedirect(route('credentials.index'))
-            ->assertSessionHas('status', 'API key Sandbox sudah dicabut sebelumnya.');
+            ->assertSessionHas('status', 'API key Development sudah dicabut sebelumnya.');
 
         $secondRevoke = $firstRevoke->fresh();
         $this->assertSame($firstTimestamp, $secondRevoke->revoked_at->toIso8601String());
@@ -199,7 +199,7 @@ class ApiKeyRevocationFlowTest extends TestCase
         $this->actingAs($user)
             ->delete('/integrasi/production', ['password' => 'password', 'reason' => 'Kunci diduga bocor'])
             ->assertRedirect(route('credentials.index'))
-            ->assertSessionHas('status', 'API key Produksi telah dicabut.');
+            ->assertSessionHas('status', 'API key Production telah dicabut.');
 
         $this->assertTrue($credential->fresh()->isRevoked());
         $this->assertDatabaseHas('audit_logs', ['actor_id' => $user->id, 'action' => 'api_credential.revoked']);

@@ -236,7 +236,7 @@ class H2hRevokedKeyAuthTest extends TestCase
     public function test_pending_transaction_still_delivers_webhook_after_api_key_revoked(): void
     {
         app(WalletService::class)->creditDeposit($this->user->id, 1, 20000);
-        Product::where('sku', 'ML86')->firstOrFail()->sellers()->firstOrFail()->update(['buyer_sku_code' => 'TEST-PENDING']);
+        Product::where('sku', 'ML86')->firstOrFail()->sellers()->firstOrFail()->update(['buyer_sku_code' => 'DEV-PENDING']);
         Http::fake(['*' => Http::response(null, 204)]);
 
         $this->api('transactions', [

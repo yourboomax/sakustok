@@ -1,11 +1,11 @@
-<x-app-layout title="Monitor webhook">
+<x-app-layout title="Monitor callback">
     <div class="mx-auto max-w-6xl space-y-5 px-4 py-6 text-sm sm:px-6">
-        <a href="{{ route('credentials.index') }}" class="font-semibold text-indigo-700">← Integrasi API H2H</a>
+        <a href="{{ route('credentials.index') }}" class="font-semibold text-indigo-700">Kembali ke Pengaturan API</a>
         <header class="portal-hero rounded-3xl p-6 sm:p-8">
-            <h1 class="text-2xl font-bold sm:text-3xl">Monitor webhook</h1>
-            <p class="mt-2">Riwayat pengiriman akun Anda. Setiap percobaan dihitung terpisah.</p>
+            <h1 class="text-2xl font-bold sm:text-3xl">Monitor callback</h1>
+            <p class="mt-2">Riwayat pengiriman status transaksi ke server Anda. Setiap pengiriman ulang dihitung terpisah.</p>
             @can('active-account')
-                <a class="mt-3 inline-block font-semibold underline" href="{{ route('integration.playground') }}">Lihat contoh sandbox tanpa pengiriman di playground →</a>
+                <a class="mt-3 inline-block font-semibold underline" href="{{ route('integration.callback') }}">Lihat contoh isi callback</a>
             @endcan
         </header>
         @if ($invalid ?? false)
@@ -24,7 +24,7 @@
                 <label class="font-semibold">Cari referensi
                     <input class="mt-2 w-full rounded-xl border-slate-300 text-sm" name="ref" maxlength="100" placeholder="Contoh INV-123" value="{{ $filters['ref'] ?? '' }}">
                 </label>
-                @foreach (['mode' => ['Mode', ['sandbox' => 'Sandbox', 'production' => 'Produksi']], 'hours' => ['Waktu dibuat', [24 => '24 jam terakhir', 168 => '7 hari terakhir', 720 => '30 hari terakhir']], 'result' => ['Hasil', $labels]] as $field => [$title, $options])
+                @foreach (['mode' => ['Mode', ['sandbox' => 'Development', 'production' => 'Production']], 'hours' => ['Waktu dibuat', [24 => '24 jam terakhir', 168 => '7 hari terakhir', 720 => '30 hari terakhir']], 'result' => ['Hasil', $labels]] as $field => [$title, $options])
                     <label class="font-semibold">{{ $title }}
                         <select class="mt-2 w-full rounded-xl border-slate-300 text-sm" name="{{ $field }}">
                             <option value="">Semua</option>
@@ -47,14 +47,14 @@
                     </div>
                 @endforeach
             </section>
-            <h2 class="text-lg font-bold">{{ $attempts->total() }} percobaan sesuai filter</h2>
+            <h2 class="text-lg font-bold">{{ $attempts->total() }} pengiriman sesuai filter</h2>
             @forelse ($attempts as $row)
                 <article class="member-card space-y-3">
                     <div class="flex flex-wrap items-center justify-between gap-2">
                         <h3 class="break-all font-mono font-bold">{{ $row->ref_id }}</h3>
-                        <span class="rounded-lg bg-indigo-50 px-3 py-1 font-semibold text-indigo-800">{{ $row->mode === 'sandbox' ? 'Sandbox' : 'Produksi' }} · {{ $labels[$row->result] }}</span>
+                        <span class="rounded-lg bg-indigo-50 px-3 py-1 font-semibold text-indigo-800">{{ $row->mode === 'sandbox' ? 'Development' : 'Production' }} · {{ $labels[$row->result] }}</span>
                     </div>
-                    <p class="text-slate-600">Percobaan {{ $row->attempt }} · HTTP {{ $row->http_status ?? '—' }} · Dibuat {{ $wib($row->created_at) }}</p>
+                    <p class="text-slate-600">Pengiriman ke-{{ $row->attempt }} · HTTP {{ $row->http_status ?? '—' }} · Dibuat {{ $wib($row->created_at) }}</p>
                     @foreach (['post_started_at' => 'POST dimulai', 'delivered_at' => 'Diterima', 'next_retry_at' => 'Jadwal'] as $field => $title)
                         @if ($row->$field)
                             <p>{{ $title }} {{ $wib($row->$field) }}</p>
@@ -69,7 +69,7 @@
                     @endif
                 </article>
             @empty
-                <p class="member-card">Tidak ada percobaan yang cocok. Periksa referensi atau perluas rentang waktu.</p>
+                <p class="member-card">Tidak ada pengiriman yang cocok. Periksa referensi atau perluas rentang waktu.</p>
             @endforelse
             {{ $attempts->links() }}
         @endif

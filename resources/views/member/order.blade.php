@@ -72,16 +72,16 @@
         @endif
         <x-customer-receipt :order="$order" :store="auth()->user()->store_name" />
         <section class="member-card">
-            <h2 class="text-lg font-bold">Percobaan pemasok</h2>
-            <p class="mt-1 text-sm text-slate-600">Hanya ringkasan. Respons mentah pemasok tersedia untuk admin.</p>
+            <h2 class="text-lg font-bold">Riwayat pemrosesan</h2>
+            <p class="mt-1 text-sm text-slate-600">Waktu dan hasil setiap pengiriman pesanan ini ke pemasok.</p>
             <ol class="mt-3 space-y-2 text-sm">
                 @forelse ($order->attempts as $attempt)
                     <li class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 px-4 py-3">
-                        <span>Percobaan {{ $loop->iteration }} · {{ $attempt->created_at->timezone('Asia/Jakarta')->format('d/m/Y H:i:s') }}</span>
+                        <span>Pengiriman ke-{{ $loop->iteration }} · {{ $attempt->created_at->timezone('Asia/Jakarta')->format('d/m/Y H:i:s') }}</span>
                         <x-member-status :value="$attempt->result" />
                     </li>
                 @empty
-                    <li class="text-slate-600">Belum ada percobaan ke pemasok.</li>
+                    <li class="text-slate-600">Pesanan belum dikirim ke pemasok.</li>
                 @endforelse
             </ol>
         </section>

@@ -15,7 +15,7 @@ class OperationsMonitor
 {
     public const SOURCES = [
         'security' => 'Login dan keamanan', 'api' => 'Permintaan API', 'callbacks' => 'Callback masuk',
-        'webhooks' => 'Webhook keluar', 'orders' => 'Transaksi', 'attempts' => 'Percobaan pemasok',
+        'webhooks' => 'Webhook keluar', 'orders' => 'Transaksi', 'attempts' => 'Pengiriman ke pemasok',
         'deposits' => 'Deposit', 'wallet' => 'Mutasi saldo', 'catalog' => 'Sinkronisasi katalog',
         'audit' => 'Tindakan admin', 'jobs' => 'Job gagal',
     ];

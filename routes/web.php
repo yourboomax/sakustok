@@ -116,8 +116,8 @@ Route::middleware(['auth', 'verified', 'can:access-panel'])->group(function () {
     Route::get('/integrasi', [CredentialController::class, 'index'])->name('credentials.index');
     Route::match(['get', 'post'], '/integrasi/playground', [IntegrationController::class, 'playground'])
         ->middleware('throttle:30,1,playground')->middleware('can:active-account')->name('integration.playground');
-    Route::match(['get', 'post'], '/integrasi/callback-tester', [IntegrationController::class, 'playground'])
-        ->middleware(['throttle:30,1,callback-tester', 'can:active-account'])->name('integration.callback');
+    Route::match(['get', 'post'], '/integrasi/contoh-callback', [IntegrationController::class, 'playground'])
+        ->middleware(['throttle:30,1,callback-example', 'can:active-account'])->name('integration.callback');
     Route::get('/integrasi/webhook', [IntegrationController::class, 'monitor'])
         ->middleware('throttle:60,1,webhook-monitor')->name('integration.monitor');
     Route::get('/integrasi/sinkron-katalog', [ClientCatalogController::class, 'download'])->name('client.download');

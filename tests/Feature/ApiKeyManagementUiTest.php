@@ -21,16 +21,16 @@ class ApiKeyManagementUiTest extends TestCase
         $response = $this->actingAs($user)->get('/integrasi')
             ->assertOk()
             ->assertHeader('Cache-Control', 'no-store, private')
-            ->assertSee('Sandbox')
-            ->assertSee('Produksi')
+            ->assertSee('Development')
+            ->assertSee('Production')
             ->assertSee('Belum dibuat')
-            ->assertSee('Belum ada kredensial Sandbox.')
-            ->assertSee('Belum ada kredensial Produksi.')
-            ->assertSee('Perhatian Produksi:')
-            ->assertSee('Buat API key Sandbox', false)
-            ->assertSee('Buat API key Produksi', false)
-            ->assertSee('TEST-TIMEOUT')
-            ->assertSee('bukan dicabut')
+            ->assertSee('Belum ada kredensial Development.')
+            ->assertSee('Belum ada kredensial Production.')
+            ->assertSee('Perhatian Production:')
+            ->assertSee('Buat API key Development', false)
+            ->assertSee('Buat API key Production', false)
+            ->assertSee('DEV-TIMEOUT')
+            ->assertSee('Koneksi terputus, tetap pending')
             ->assertDontSee('data-sensitive', false)
             ->assertDontSee('x-data="copyField"', false);
 
@@ -61,8 +61,8 @@ class ApiKeyManagementUiTest extends TestCase
             ->assertSee('https://example.com/sandbox-hook')
             ->assertSee('https://example.com/prod-hook')
             ->assertSee('203.0.113.10, 198.51.100.20')
-            ->assertSee('Cabut API key Sandbox')
-            ->assertSee('Cabut API key Produksi')
+            ->assertSee('Cabut API key Development')
+            ->assertSee('Cabut API key Production')
             ->assertSee('action="'.route('credentials.destroy', ['mode' => 'sandbox']).'"', false)
             ->assertSee('action="'.route('credentials.destroy', ['mode' => 'production']).'"', false)
             ->assertSee('name="_method" value="DELETE"', false)
@@ -131,8 +131,8 @@ class ApiKeyManagementUiTest extends TestCase
             ->assertSee('20 Dec 2026, 11:30 WIB')
             ->assertSee('Rotasi terjadwal')
             ->assertSee('API key lama tidak dapat dipulihkan')
-            ->assertSee('Buat ulang API key Sandbox', false)
-            ->assertDontSee('Cabut API key Sandbox')
+            ->assertSee('Buat ulang API key Development', false)
+            ->assertDontSee('Cabut API key Development')
             ->assertDontSee('action="'.route('credentials.destroy', ['mode' => 'sandbox']).'"', false)
             ->assertDontSee('x-data="copyField"', false)
             ->assertDontSee($oldIssued['key'])
@@ -150,7 +150,7 @@ class ApiKeyManagementUiTest extends TestCase
             ->assertOk()
             ->assertSee('Aktif')
             ->assertSee('Belum pernah digunakan')
-            ->assertSee('Cabut API key Sandbox')
+            ->assertSee('Cabut API key Development')
             ->assertDontSee('Rotasi terjadwal')
             ->assertDontSee($oldIssued['key'])
             ->assertDontSee($newIssued['key']);
@@ -168,14 +168,14 @@ class ApiKeyManagementUiTest extends TestCase
             ->delete('/integrasi/production', ['password' => 'salah'])
             ->assertOk()
             ->assertSee('Konfirmasi kata sandi akun Anda.')
-            ->assertSee('Cabut API key Produksi?')
+            ->assertSee('Cabut API key Production?')
             ->assertSee('show: true', false);
 
         // Revoke sandbox tidak memengaruhi production.
         $this->actingAs($user)
             ->delete('/integrasi/sandbox', ['password' => 'password'])
             ->assertRedirect(route('credentials.index'))
-            ->assertSessionHas('status', 'API key Sandbox telah dicabut.');
+            ->assertSessionHas('status', 'API key Development telah dicabut.');
 
         $this->assertTrue(ApiCredential::where('user_id', $user->id)->where('mode', 'sandbox')->firstOrFail()->isRevoked());
         $this->assertTrue(ApiCredential::where('user_id', $user->id)->where('mode', 'production')->firstOrFail()->isActive());
@@ -190,7 +190,7 @@ class ApiKeyManagementUiTest extends TestCase
         $this->actingAs($user)->get('/integrasi')
             ->assertOk()
             ->assertSee('Akun sedang dibatasi (read-only).')
-            ->assertSee('Cabut API key Produksi')
+            ->assertSee('Cabut API key Production')
             ->assertSee('action="'.route('credentials.destroy', ['mode' => 'production']).'"', false);
     }
 
@@ -214,8 +214,8 @@ class ApiKeyManagementUiTest extends TestCase
 
         $this->actingAs($user)->get('/integrasi')
             ->assertOk()
-            ->assertSee('TEST-TIMEOUT')
-            ->assertSee('Koneksi terputus (tetap tertunda, bukan dicabut)')
+            ->assertSee('DEV-TIMEOUT')
+            ->assertSee('Koneksi terputus, tetap pending')
             ->assertSee('20 Dec 2026, 09:05 WIB')
             ->assertDontSee('Dicabut');
 

@@ -25,7 +25,7 @@
         @if (! $isFrozen && !empty($issued))
             <section role="alert" :hidden="mode !== '{{ $issued['mode'] }}'" class="rounded-2xl border border-amber-300 bg-amber-50 p-5 text-amber-950">
                 <h2 class="text-lg font-bold">Simpan secret sekarang</h2>
-                <p class="mt-1 text-sm leading-6">Secret {{ $issued['mode'] === 'sandbox' ? 'sandbox' : 'produksi' }} hanya ditampilkan satu kali. Simpan di server Anda. Jangan masukkan ke aplikasi publik, penyimpanan browser, atau email.</p>
+                <p class="mt-1 text-sm leading-6">Secret {{ $issued['mode'] === 'sandbox' ? 'Development' : 'Production' }} hanya ditampilkan satu kali. Simpan di server Anda. Jangan masukkan ke aplikasi publik, penyimpanan browser, atau email.</p>
                 <dl class="mt-4 grid gap-4 text-sm md:grid-cols-2">
                     @foreach (['key' => 'API key', 'secret' => 'Secret'] as $field => $label)
                         <div class="min-w-0" x-data="copyField">
@@ -63,7 +63,7 @@
         @if ($errors->any())
             <div role="alert" class="rounded-xl border border-rose-200 bg-rose-50 p-4 text-rose-900">
                 @if (in_array(old('mode'), ['sandbox', 'production'], true))
-                    <strong>{{ old('mode') === 'sandbox' ? 'Sandbox' : 'Produksi' }}</strong>
+                    <strong>{{ old('mode') === 'sandbox' ? 'Development' : 'Production' }}</strong>
                 @endif
                 @foreach ($errors->all() as $error)
                     <p class="text-sm">{{ $error }}</p>
@@ -77,7 +77,7 @@
                     <button type="button" aria-pressed="{{ $initialMode === $value ? 'true' : 'false' }}" :aria-pressed="mode === '{{ $value }}'" aria-controls="api-{{ $value }}" @click="switchTo('{{ $value }}')">{{ $text }}</button>
                 @endforeach
             </div>
-            @foreach (['sandbox' => 'Sandbox', 'production' => 'Produksi'] as $mode => $label)
+            @foreach (['sandbox' => 'Development', 'production' => 'Production'] as $mode => $label)
                 @php
                     $credential = $credentials->get($mode);
                     $production = $mode === 'production';
@@ -94,7 +94,7 @@
                             <div class="min-w-0">
                                 <h2 class="text-xl font-bold" tabindex="-1" id="api-heading-{{ $mode }}">{{ $label }}</h2>
                                 <p class="mt-1 text-xs font-semibold {{ $production ? 'text-indigo-800' : 'text-teal-800' }}">
-                                    {{ $production ? 'Saldo nyata · IP server wajib' : 'Lingkungan uji · Tanpa potongan saldo' }}
+                                    {{ $production ? 'Memotong saldo deposit · IP server wajib' : 'Tidak memotong saldo deposit' }}
                                 </p>
                             </div>
                             @if ($active)
@@ -108,10 +108,10 @@
 
                         @if ($production && ! $isFrozen)
                             <p class="rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs leading-5 text-indigo-950">
-                                <strong>Perhatian Produksi:</strong> Pesanan memotong saldo saat layanan aktif. Gunakan Sandbox untuk pengujian.
+                                <strong>Perhatian Production:</strong> Setiap pesanan yang diterima memotong saldo deposit. Gunakan Development selama membangun integrasi.
                             </p>
                         @elseif (! $isFrozen)
-                            <p class="text-sm leading-6 text-slate-600">Sandbox tidak mengirim webhook. Coba pesanan di <a class="font-semibold text-indigo-800 underline" href="{{ route('integration.playground') }}">Playground</a>.</p>
+                            <p class="text-sm leading-6 text-slate-600">Development tidak mengirim callback. Lihat alur transaksinya di <a class="font-semibold text-indigo-800 underline" href="{{ route('integration.playground') }}">Playground API</a>.</p>
                         @endif
 
                         <x-api-connection :mode="$mode" :label="$label" :credential="$credential" :retry="$retry"
@@ -139,7 +139,7 @@
                                         @endif
                                     @endif
                                     <div class="flex flex-wrap justify-between gap-2">
-                                        <dt class="font-semibold text-slate-600">Webhook</dt>
+                                        <dt class="font-semibold text-slate-600">Callback URL</dt>
                                         <dd class="break-all text-right">{{ $credential->webhook_url ?: 'Tidak diatur' }}</dd>
                                     </div>
                                     @if ($production)
@@ -159,13 +159,13 @@
                             <p class="leading-6 text-slate-600">Gunakan API key dan secret dari halaman ini. Simpan di server toko. Mulai dengan Development sebelum mengisi saldo.</p>
                             @unless ($production || $isFrozen)
                                 <div class="rounded-xl bg-teal-50 p-4 text-sm text-teal-950">
-                                    <p class="font-semibold">Sandbox terpisah dari transaksi panel</p>
+                                    <p class="font-semibold">SKU Development</p>
                                     <dl class="mt-2 space-y-1">
                                         @foreach ([
-                                            'TEST-SUCCESS' => 'Berhasil',
-                                            'TEST-PENDING' => 'Tertunda',
-                                            'TEST-FAILED' => 'Gagal',
-                                            'TEST-TIMEOUT' => 'Koneksi terputus (tetap tertunda, bukan dicabut)',
+                                            'DEV-SUCCESS' => 'Berhasil',
+                                            'DEV-PENDING' => 'Pending',
+                                            'DEV-FAILED' => 'Gagal',
+                                            'DEV-TIMEOUT' => 'Koneksi terputus, tetap pending',
                                         ] as $sku => $result)
                                             <div class="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-2">
                                                 <dt class="font-mono text-xs">{{ $sku }}</dt>
@@ -177,10 +177,10 @@
                             @endunless
                             <div class="grid gap-2">
                                 @can('active-account')
-                                    <a class="sks-secondary" href="{{ route('integration.playground') }}">Playground sandbox · Coba API tanpa kunci</a>
+                                    <a class="sks-secondary" href="{{ route('integration.playground') }}">Playground API</a>
                                     <a class="sks-secondary" href="#sinkron-katalog">Sinkron katalog</a>
                                 @endcan
-                                <a class="sks-secondary" href="{{ route('integration.monitor') }}">Monitor webhook · Telusuri percobaan</a>
+                                <a class="sks-secondary" href="{{ route('integration.monitor') }}">Monitor callback</a>
                             </div>
                         </section>
                         @if ($active)
@@ -204,7 +204,7 @@
                                 <div>
                                     <h3 class="text-lg font-bold text-slate-900">Cabut API key {{ $label }}?</h3>
                                     <p class="mt-2 text-sm leading-6 text-slate-600">
-                                        Setelah dicabut, seluruh request API {{ $label }} baru akan langsung ditolak (HTTP 401). Transaksi tertunda yang sudah diterima tetap diproses dan webhook tetap dikirim. API key lama tidak dapat dipulihkan.
+                                        Setelah dicabut, seluruh request API {{ $label }} baru akan langsung ditolak (HTTP 401). Transaksi tertunda yang sudah diterima tetap diproses dan callback tetap dikirim. API key lama tidak dapat dipulihkan.
                                     </p>
                                 </div>
 
@@ -247,7 +247,7 @@
                     <x-category-icon type="api" :size="40" />
                     <h2 class="text-xl font-bold">Sinkron katalog ke website toko</h2>
                 </div>
-                <p class="max-w-3xl text-sm leading-6 text-slate-600">Gunakan skrip PHP di server toko untuk memperbarui SKU, status, dan harga secara berkala. Untuk impor manual, unduh CSV katalog panel. Tidak perlu membuat pesanan atau mengisi saldo untuk menguji sandbox.</p>
+                <p class="max-w-3xl text-sm leading-6 text-slate-600">Gunakan skrip PHP di server toko untuk memperbarui SKU, status, dan harga secara berkala. Untuk impor manual, unduh CSV produk.</p>
                 <div class="flex flex-wrap items-center gap-3 text-sm font-semibold">
                     <a class="rounded-xl bg-indigo-700 px-4 py-3 text-white hover:bg-indigo-800" href="{{ route('client.download') }}">Unduh skrip PHP</a>
                     <a class="rounded-xl border border-indigo-200 px-4 py-3 text-indigo-800 hover:bg-indigo-50" href="{{ route('client.csv') }}">Unduh CSV produk</a>
@@ -271,24 +271,24 @@
                 </ul>
             </section>
             <section class="member-card">
-                <h2 class="text-lg font-bold">Pengiriman webhook</h2>
+                <h2 class="text-lg font-bold">Pengiriman callback</h2>
                 <ul class="mt-3 divide-y text-sm">
                     @forelse ($deliveries as $delivery)
                         <li class="py-3">
                             <p class="break-all font-mono">{{ $delivery->ref_id }}</p>
                             <p class="mt-1 text-slate-600">
-                                Percobaan {{ $delivery->attempt }} ·
+                                Pengiriman ke-{{ $delivery->attempt }} ·
                                 @if ($delivery->http_status)
                                     HTTP {{ $delivery->http_status }}
                                 @elseif ($delivery->delivered_at)
                                     Penerimaan dikonfirmasi pada {{ $formatWib($delivery->delivered_at) }}
                                 @elseif ($delivery->next_retry_at)
-                                    Menunggu; percobaan berikutnya {{ $formatWib($delivery->next_retry_at) }}
+                                    Menunggu, pengiriman berikutnya {{ $formatWib($delivery->next_retry_at) }}
                                 @else
                                     Menunggu
                                 @endif
                                 @if ($delivery->outcome)
-                                    · {{ ['superseded' => 'diganti percobaan lain', 'blocked' => 'diblokir (alamat tujuan tidak publik)', 'unknown' => 'hasil tidak diketahui', 'failed' => 'gagal', 'cancelled' => 'dibatalkan', 'confirmed' => 'dikonfirmasi', 'delivered' => 'diterima'][$delivery->outcome] ?? 'periksa riwayat' }}
+                                    · {{ ['superseded' => 'diganti pengiriman lain', 'blocked' => 'diblokir (alamat tujuan tidak publik)', 'unknown' => 'hasil tidak diketahui', 'failed' => 'gagal', 'cancelled' => 'dibatalkan', 'confirmed' => 'dikonfirmasi', 'delivered' => 'diterima'][$delivery->outcome] ?? 'periksa riwayat' }}
                                 @endif
                             </p>
                             @if (! $isFrozen && ! $delivery->delivered_at && ! ($delivery->http_status >= 200 && $delivery->http_status < 300) && ! $delivery->post_started_at && ! $delivery->claim_token && ! $delivery->outcome && $delivery->next_retry_at > now()->toDateTimeString())
@@ -299,7 +299,7 @@
                             @endif
                         </li>
                     @empty
-                        <li class="text-slate-600">Belum ada webhook.</li>
+                        <li class="text-slate-600">Belum ada pengiriman.</li>
                     @endforelse
                 </ul>
             </section>

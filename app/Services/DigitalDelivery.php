@@ -17,8 +17,8 @@ use Illuminate\Support\Facades\RateLimiter;
  */
 final class DigitalDelivery
 {
-    /** Contoh tetap agar integrasi dapat diuji tanpa barang sungguhan. */
-    private const SAMPLE = [['username' => 'uji@example.test', 'password' => 'dummy-only', 'code' => null, 'notes' => null]];
+    /** Dokumentasi dan Development selalu memakai data yang sama, terpisah dari akun pembeli. */
+    public const SAMPLE = [['username' => 'reseller@example.com', 'password' => null, 'code' => 'DEV-001', 'notes' => null]];
 
     public function __construct(private OmnisakuDriver $driver) {}
 

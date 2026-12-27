@@ -1,4 +1,4 @@
-<x-admin.layout title="Simulasi pemasok">
+<x-admin.layout title="Bandingkan pemasok">
     @php
         $filters = request()->only('q', 'status', 'page');
         $rupiah = fn ($amount) => $amount === null ? '—' : 'Rp'.number_format($amount, 0, ',', '.');
@@ -11,8 +11,8 @@
             <x-admin.status :value="$product->status" />
         </div>
         <p>Harga jual <strong>{{ $rupiah($price > 0 ? $price : null) }}</strong> · Margin minimum <strong>{{ $rupiah($price !== null ? $minimum : null) }}</strong></p>
-        <p class="rounded-xl bg-indigo-50 p-3 text-sm text-indigo-950">Hanya simulasi. Harga, prioritas aktif dan pesanan tetap sama. Ketersediaan mengikuti katalog tanpa memperhitungkan akses transaksi global.</p>
-        <nav aria-label="Strategi simulasi" class="flex flex-wrap gap-2">
+        <p class="rounded-xl bg-indigo-50 p-3 text-sm text-indigo-950">Perbandingan ini tidak mengubah harga, prioritas aktif, atau pesanan. Ketersediaan mengikuti katalog tanpa memperhitungkan akses transaksi global.</p>
+        <nav aria-label="Strategi" class="flex flex-wrap gap-2">
             @foreach ($options as $key => $label)
                 <a href="{{ route('admin.sellers', ['id' => $product->id, 'pilih' => $key] + $filters) }}"
                     aria-current="{{ $strategy === $key ? 'true' : 'false' }}"
@@ -27,7 +27,7 @@
         @endif
     </x-admin.card>
     <div class="space-y-1 text-sm text-slate-700">
-        <strong>{{ $product->environment === 'live' ? 'Riwayat aktual' : 'Sampel simulasi' }} · {{ $product->environment }} · 30 hari</strong>
+        <strong>{{ $product->environment === 'live' ? 'Riwayat transaksi' : 'Data pengembangan' }} · {{ $product->environment }} · 30 hari</strong>
         <p>{{ $start->format('d/m/Y H:i') }} – {{ $end->format('d/m/Y H:i T') }}. Sukses dari upaya final. Latensi rata-rata dari awal upaya sampai final sukses. Masing-masing perlu 5 sampel untuk pemeringkatan kinerja.</p>
     </div>
     <div class="grid gap-4 xl:grid-cols-2">

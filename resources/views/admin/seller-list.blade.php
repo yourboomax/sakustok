@@ -1,7 +1,7 @@
 <x-admin.layout title="Bandingkan pemasok">
     <x-admin.card>
         <x-admin.filter label="SKU atau nama produk" :statuses="['active' => 'Aktif', 'inactive' => 'Nonaktif', 'disturbed' => 'Gangguan']" />
-        <p class="text-sm text-slate-600">{{ $products->total() }} produk · {{ \App\Services\TradingMode::current() }} · Pilih produk untuk simulasi.</p>
+        <p class="text-sm text-slate-600">{{ $products->total() }} produk · {{ \App\Services\TradingMode::current() }} · Pilih produk untuk membandingkan pemasok.</p>
         <div class="divide-y">
             @forelse ($products as $product)
                 <a class="grid gap-2 rounded-xl p-3 text-sm hover:bg-indigo-50 sm:grid-cols-[1fr_auto_auto] sm:items-center"

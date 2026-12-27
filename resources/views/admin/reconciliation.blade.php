@@ -48,7 +48,7 @@
         {{ $wallets->links() }}
     </x-admin.card>
     <x-admin.card title="Mutasi pemasok per hari">
-        <p class="text-sm leading-6 text-slate-600">Masukkan total debit pembelian bersih dari laporan pemasok, tanpa top up saldo. Dibandingkan dengan modal pesanan sukses berdasarkan tanggal final WIB, tanpa sandbox. Laporan baru menggantikan pembanding hari yang sama dan tercatat di log audit.</p>
+        <p class="text-sm leading-6 text-slate-600">Masukkan total debit pembelian bersih dari laporan pemasok, tanpa top up saldo. Dibandingkan dengan modal pesanan sukses berdasarkan tanggal final WIB, tanpa transaksi Development. Laporan baru menggantikan pembanding hari yang sama dan tercatat di log audit.</p>
         <form method="POST" action="{{ route('admin.report') }}" class="flex flex-wrap items-end gap-4">
             @csrf
             <x-admin.field name="day" label="Tanggal WIB" type="date" :value="now('Asia/Jakarta')->subDay()->toDateString()" />

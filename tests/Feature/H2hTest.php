@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Actions\OperationsMonitor;
 use App\Jobs\DispatchMemberWebhook;
 use App\Jobs\ProcessTransaction;
 use App\Models\ApiCredential;
@@ -10,6 +11,7 @@ use App\Models\BalanceMutation;
 use App\Models\Product;
 use App\Models\Transaction;
 use App\Models\User;
+use App\Services\AdminTransactionService;
 use App\Services\CredentialService;
 use App\Services\H2hException;
 use App\Services\TransactionProcessor;
@@ -21,6 +23,7 @@ use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
@@ -128,7 +131,7 @@ class H2hTest extends TestCase
             if ($path === 'panel') {
                 $processor->poll();
             } elseif ($path === 'admin') {
-                app(\App\Services\AdminTransactionService::class)->handle(User::factory()->create(['role' => 'admin']), $order, 'check', 'Antrean macet', (string) \Illuminate\Support\Str::uuid());
+                app(AdminTransactionService::class)->handle(User::factory()->create(['role' => 'admin']), $order, 'check', 'Antrean macet', (string) Str::uuid());
             }
             $processor->process($order->id);
             $processor->poll();
@@ -144,13 +147,13 @@ class H2hTest extends TestCase
     public function test_admin_checks_only_acknowledged_pending_reference(): void
     {
         $this->fund();
-        Product::where('sku', 'ML86')->firstOrFail()->sellers()->firstOrFail()->update(['buyer_sku_code' => 'TEST-PENDING']);
+        Product::where('sku', 'ML86')->firstOrFail()->sellers()->firstOrFail()->update(['buyer_sku_code' => 'DEV-PENDING']);
         $order = app(TransactionService::class)->create($this->user, $this->input);
         $processor = app(TransactionProcessor::class);
         $processor->process($order->id);
         $attempt = $order->attempts()->firstOrFail();
         $this->travel(16)->minutes();
-        app(\App\Services\AdminTransactionService::class)->handle(User::factory()->create(['role' => 'admin']), $order, 'check', 'Periksa bukti', (string) \Illuminate\Support\Str::uuid());
+        app(AdminTransactionService::class)->handle(User::factory()->create(['role' => 'admin']), $order, 'check', 'Periksa bukti', (string) Str::uuid());
         Queue::assertPushed(ProcessTransaction::class, fn ($job) => $job->checkAttemptId === $attempt->id);
         $processor->process($order->id, $attempt->id);
         $this->assertDatabaseCount('transaction_attempts', 1);
@@ -163,14 +166,14 @@ class H2hTest extends TestCase
     public function test_failure_cannot_refund_another_uncertain_attempt(): void
     {
         $this->fund();
-        Product::where('sku', 'ML86')->firstOrFail()->sellers()->firstOrFail()->update(['buyer_sku_code' => 'TEST-TIMEOUT']);
+        Product::where('sku', 'ML86')->firstOrFail()->sellers()->firstOrFail()->update(['buyer_sku_code' => 'DEV-TIMEOUT']);
         $order = app(TransactionService::class)->create($this->user, $this->input);
         $processor = app(TransactionProcessor::class);
         $this->travelTo($order->created_at->addSeconds(899));
         $processor->process($order->id);
         $first = $order->attempts()->firstOrFail();
         $next = $first->replicate();
-        $next->supplier_ref_id = 'S'.\Illuminate\Support\Str::ulid();
+        $next->supplier_ref_id = 'S'.Str::ulid();
         $next->request = [...$first->request, 'ref_id' => $next->supplier_ref_id];
         $next->save();
         $this->travel(3)->seconds();
@@ -187,7 +190,7 @@ class H2hTest extends TestCase
     public function test_late_failure_after_uncertain_delivery(): void
     {
         $this->fund();
-        Product::where('sku', 'ML86')->firstOrFail()->sellers()->firstOrFail()->update(['buyer_sku_code' => 'TEST-TIMEOUT']);
+        Product::where('sku', 'ML86')->firstOrFail()->sellers()->firstOrFail()->update(['buyer_sku_code' => 'DEV-TIMEOUT']);
         $order = app(TransactionService::class)->create($this->user, $this->input);
         $processor = app(TransactionProcessor::class);
         $this->travelTo($order->created_at->addMinutes(15));
@@ -308,7 +311,7 @@ class H2hTest extends TestCase
     {
         $this->fund();
         $seller = Product::where('sku', 'ML86')->firstOrFail()->sellers()->firstOrFail();
-        $seller->update(['buyer_sku_code' => 'TEST-TIMEOUT']);
+        $seller->update(['buyer_sku_code' => 'DEV-TIMEOUT']);
         $order = app(TransactionService::class)->create($this->user, $this->input);
         $processor = app(TransactionProcessor::class);
         $processor->process($order->id);
@@ -367,7 +370,7 @@ class H2hTest extends TestCase
         $this->fund();
         $product = Product::where('sku', 'ML86')->sole();
         $seller = $product->sellers()->sole();
-        $seller->update(['buyer_sku_code' => 'TEST-FAILED', 'priority' => 1]);
+        $seller->update(['buyer_sku_code' => 'DEV-FAILED', 'priority' => 1]);
         $order = app(TransactionService::class)->create($this->user, $this->input);
         $processor = app(TransactionProcessor::class);
         $processor->process($order->id);
@@ -387,7 +390,7 @@ class H2hTest extends TestCase
     {
         $this->fund();
         $product = Product::where('sku', 'ML86')->firstOrFail();
-        $product->sellers()->firstOrFail()->update(['buyer_sku_code' => 'TEST-FAILED', 'priority' => 1]);
+        $product->sellers()->firstOrFail()->update(['buyer_sku_code' => 'DEV-FAILED', 'priority' => 1]);
         $product->sellers()->create(['buyer_sku_code' => 'TOO-EXPENSIVE', 'priority' => 2, 'cost' => 19001]);
         $product->sellers()->create(['buyer_sku_code' => 'BACKUP', 'priority' => 3, 'cost' => 18500]);
         $order = app(TransactionService::class)->create($this->user, $this->input);
@@ -408,7 +411,7 @@ class H2hTest extends TestCase
         $this->api('transactions', $this->input)->assertJsonPath('code', '21');
         $processor = app(TransactionProcessor::class);
         foreach (['success', 'failed', 'pending', 'timeout'] as $status) {
-            $input = ['ref_id' => $status, 'sku' => 'TEST-'.strtoupper($status), 'destination' => '00123'];
+            $input = ['ref_id' => $status, 'sku' => 'DEV-'.strtoupper($status), 'destination' => '00123'];
             $this->api('transactions', $input)->assertOk();
             $order = Transaction::where('ref_id', $status)->firstOrFail();
             $processor->process($order->id);
@@ -417,7 +420,7 @@ class H2hTest extends TestCase
         }
         $this->travel(16)->minutes();
         $processor->poll();
-        // Poller hanya memulihkan pesanan produksi. Skenario sandbox TEST-PENDING/TEST-TIMEOUT
+        // Poller hanya memulihkan pesanan produksi. Skenario sandbox DEV-PENDING/DEV-TIMEOUT
         // tetap pending tanpa menambah antrean tinjauan admin.
         $this->assertEquals(0, Transaction::where('needs_review', true)->count());
         $this->assertEquals(2, Transaction::where('mode', 'sandbox')->where('status', 'pending')->count());
@@ -465,7 +468,7 @@ class H2hTest extends TestCase
         $this->api('transactions', $this->input)->assertStatus(409);
         $this->assertDatabaseCount('transactions', 1);
         DB::table('transactions')->where('id', $order->id)->update(['created_at' => now()->subHour()]);
-        $this->assertSame(0, app(\App\Actions\OperationsMonitor::class)->summary()['stale']);
+        $this->assertSame(0, app(OperationsMonitor::class)->summary()['stale']);
     }
 
     public function test_revocation_preserves_one_delivery_for_an_already_accepted_order(): void
@@ -490,7 +493,7 @@ class H2hTest extends TestCase
     {
         app(CredentialService::class)->issue($this->user, 'sandbox', [], 'https://1.1.1.1/receive');
         $order = app(TransactionService::class)->create($this->user, [
-            'ref_id' => 'sandbox-only', 'sku' => 'TEST-SUCCESS', 'destination' => '00123',
+            'ref_id' => 'sandbox-only', 'sku' => 'DEV-SUCCESS', 'destination' => '00123',
         ], 'sandbox');
         app(TransactionProcessor::class)->process($order->id);
         $this->assertSame('success', $order->fresh()->status);

@@ -47,14 +47,14 @@ Setiap produk punya satu SKU, satu harga untuk level dan kanal yang dipilih, ser
 | Modul           | Cakupan versi pertama                                                                                        |
 | --------------- | ------------------------------------------------------------------------------------------------------------ |
 | Akun            | Daftar, verifikasi email, login, reset sandi, 2FA TOTP opsional, rate limit login, notifikasi perangkat baru |
-| Deposit         | TriPay (QRIS, VA), riwayat, voucher internal, minimum dan tarif diatur admin, metode manual terbatas                                   |
+| Deposit         | TriPay (QRIS, VA), riwayat, voucher internal, minimum dan tarif diatur admin, metode manual terbatas         |
 | Transaksi panel | Pilih produk, isi tujuan, cek nickname, beli, riwayat, cek status, ekspor CSV                                |
 | API H2H         | Cek saldo, daftar harga, cek ID, transaksi, cek status, webhook                                              |
 | Developer       | API key, IP whitelist, URL webhook, log request, sandbox, dokumentasi                                        |
 | Engine          | Antrean, router seller, failover, poller, refund otomatis                                                    |
 | Kurasi seller   | Sinkron daftar harga Digiflazz, skor seller, seller cadangan, pembaruan urutan berkala                       |
 | Admin           | Produk, mapping seller, harga, member, transaksi, refund manual, rekonsiliasi, audit log                     |
-| Harga           | Basic dan Spesial dihitung dari modal serta margin SakuStok yang bisa diatur per merek                          |
+| Harga           | Basic dan Spesial dihitung dari modal serta margin SakuStok yang bisa diatur per merek                       |
 | Publik (SEO)    | Landing, katalog tanpa harga, dokumentasi API publik                                                         |
 
 ## 5. Aturan bisnis kritis (wajib, jangan dilanggar)
@@ -86,18 +86,18 @@ Bagian ini paling penting. Kesalahan di sini langsung menyebabkan rugi uang.
 
 Gunakan kelas di `tests/Feature` berikut saat mengubah alur terkait. Jalankan pengujian konkurensi pada basis data InnoDB khusus pengujian yang boleh dihapus. SQLite melewati pengujian yang memerlukan penguncian baris.
 
-| Aturan | Perilaku yang diperiksa | Kelas pengujian utama |
-| --- | --- | --- |
-| 1–3 | Saldo, urutan mutasi dan pesanan dengan referensi sama | `H2hTest`, `LedgerInspectionTest`, `WalletRaceTest` |
-| 4–6 | Respons terlambat, pergantian seller dan pengembalian saldo satu kali | `SupplierRaceTest`, `DigiflazzBoundaryTest`, `TransactionConcurrencyTest`, `RefundAuthorizationTest` |
-| 7–8 | Respons aman, validasi callback dan pemberitahuan berulang | `H2hTest`, `SupplierRaceTest`, `TripayReconcileTest`, `TripayRaceTest` |
-| 9–10 | Tenggat, kuota dan audit koreksi saldo | `DepositExpiryTest`, `DepositQuotaAndActivationTest`, `WalletRaceTest`, `LedgerInspectionTest` |
-| 11–13 | Level, harga dan pemisahan transaksi dengan akun Digiflazz bersama | `H2hMemberLevelTest`, `SharedCatalogExportTest`, `SharedDigiflazzAccountTest` |
-| 14 | Rincian biaya, konfirmasi dan pembaruan status deposit | `DepositBreakdownTest`, `TripayRaceTest`, `MemberBrowserTest` |
-| 15 | Kurs, bukti pembayaran dan verifikasi ganda | `BinanceDepositTest`, `BinanceDepositRaceTest`, `MemberBrowserTest` |
-| 16 | Hak Premium, penerima dan pengembalian voucher | `MemberTransfersTest`, `WalletRaceTest`, `LedgerInspectionTest` |
-| 17 | Urutan pemasok, perpindahan dan kode yang berganti paket | `VipSupplierTest`, `ProductMonitorTest` |
-| 18 | Pesanan, pengembalian modal dan kerahasiaan data produk digital | `OmnisakuDigitalTest`, `ResellerApiTest` |
+| Aturan | Perilaku yang diperiksa                                               | Kelas pengujian utama                                                                                |
+| ------ | --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| 1–3    | Saldo, urutan mutasi dan pesanan dengan referensi sama                | `H2hTest`, `LedgerInspectionTest`, `WalletRaceTest`                                                  |
+| 4–6    | Respons terlambat, pergantian seller dan pengembalian saldo satu kali | `SupplierRaceTest`, `DigiflazzBoundaryTest`, `TransactionConcurrencyTest`, `RefundAuthorizationTest` |
+| 7–8    | Respons aman, validasi callback dan pemberitahuan berulang            | `H2hTest`, `SupplierRaceTest`, `TripayReconcileTest`, `TripayRaceTest`                               |
+| 9–10   | Tenggat, kuota dan audit koreksi saldo                                | `DepositExpiryTest`, `DepositQuotaAndActivationTest`, `WalletRaceTest`, `LedgerInspectionTest`       |
+| 11–13  | Level, harga dan pemisahan transaksi dengan akun Digiflazz bersama    | `H2hMemberLevelTest`, `SharedCatalogExportTest`, `SharedDigiflazzAccountTest`                        |
+| 14     | Rincian biaya, konfirmasi dan pembaruan status deposit                | `DepositBreakdownTest`, `TripayRaceTest`, `MemberBrowserTest`                                        |
+| 15     | Kurs, bukti pembayaran dan verifikasi ganda                           | `BinanceDepositTest`, `BinanceDepositRaceTest`, `MemberBrowserTest`                                  |
+| 16     | Hak Premium, penerima dan pengembalian voucher                        | `MemberTransfersTest`, `WalletRaceTest`, `LedgerInspectionTest`                                      |
+| 17     | Urutan pemasok, perpindahan dan kode yang berganti paket              | `VipSupplierTest`, `ProductMonitorTest`                                                              |
+| 18     | Pesanan, pengembalian modal dan kerahasiaan data produk digital       | `OmnisakuDigitalTest`, `ResellerApiTest`                                                             |
 
 ## 6. Kebutuhan fungsional
 
@@ -169,22 +169,22 @@ Header wajib:
 - `X-Timestamp`: Unix epoch detik. Ditolak jika selisih lebih dari 300 detik.
 - `X-Signature`: `hex(HMAC_SHA256(secret, timestamp + "." + raw_body))`. Untuk GET, raw_body string kosong.
 
-Mode `production` hanya menerima IP yang terdaftar di whitelist. Mode `sandbox` memakai key terpisah, tidak memotong saldo sungguhan, dan punya produk uji yang menghasilkan sukses, gagal, atau pending sesuai SKU uji. Rate limit per API key dan per IP. Semua request dan respons dicatat di `api_logs` (tanpa secret).
+Mode `production` hanya menerima IP yang terdaftar di whitelist. Mode `sandbox` tampil sebagai Development di panel dan dokumentasi, memakai key terpisah, tidak memotong saldo deposit, dan punya SKU `DEV-*` yang menghasilkan sukses, gagal, pending, atau koneksi terputus. Rate limit per API key dan per IP. Semua request dan respons dicatat di `api_logs` (tanpa secret).
 
 ### Endpoint
 
-| Metode | Endpoint                        | Fungsi                              |
-| ------ | ------------------------------- | ----------------------------------- |
-| GET    | `/api/v1/balance`               | Cek saldo                           |
-| GET    | `/api/v1/products`              | Daftar harga dan status produk      |
-| POST   | `/api/v1/check-id`              | Cek nickname atau ID tujuan game    |
-| POST   | `/api/v1/transactions`          | Buat transaksi dengan `ref_id` unik |
-| GET    | `/api/v1/transactions/{ref_id}` | Cek status transaksi                |
-| GET    | `/api/v1/products/{sku}`        | Harga dan format tujuan satu produk |
-| GET    | `/api/v1/categories`            | Kategori dan merek yang dapat dipesan |
-| POST   | `/api/v1/transactions/search`   | Riwayat pesanan dengan filter       |
+| Metode | Endpoint                        | Fungsi                                 |
+| ------ | ------------------------------- | -------------------------------------- |
+| GET    | `/api/v1/balance`               | Cek saldo                              |
+| GET    | `/api/v1/products`              | Daftar harga dan status produk         |
+| POST   | `/api/v1/check-id`              | Cek nickname atau ID tujuan game       |
+| POST   | `/api/v1/transactions`          | Buat transaksi dengan `ref_id` unik    |
+| GET    | `/api/v1/transactions/{ref_id}` | Cek status transaksi                   |
+| GET    | `/api/v1/products/{sku}`        | Harga dan format tujuan satu produk    |
+| GET    | `/api/v1/categories`            | Kategori dan merek yang dapat dipesan  |
+| POST   | `/api/v1/transactions/search`   | Riwayat pesanan dengan filter          |
 | POST   | `/api/v1/transactions/delivery` | Buka data produk digital milik sendiri |
-| POST   | `/api/v1/mutations/search`      | Riwayat mutasi saldo dengan filter  |
+| POST   | `/api/v1/mutations/search`      | Riwayat mutasi saldo dengan filter     |
 
 Filter dan referensi pada endpoint baru dikirim lewat body `POST` karena tanda tangan hanya mengikat body, bukan URL.
 
@@ -216,11 +216,11 @@ Contoh respons:
 
 ### Status transaksi
 
-| Status  | Arti                  | Saldo                 |
-| ------- | --------------------- | --------------------- |
-| pending | Sedang diproses       | Sudah terpotong       |
-| success | Berhasil. SN kosong bila layanannya tidak memberi nomor seri | Tetap terpotong |
-| failed  | Gagal dengan alasan   | Dikembalikan otomatis |
+| Status  | Arti                                                         | Saldo                 |
+| ------- | ------------------------------------------------------------ | --------------------- |
+| pending | Sedang diproses                                              | Sudah terpotong       |
+| success | Berhasil. SN kosong bila layanannya tidak memberi nomor seri | Tetap terpotong       |
+| failed  | Gagal dengan alasan                                          | Dikembalikan otomatis |
 
 ### Kode respons platform (usulan awal)
 
@@ -259,7 +259,7 @@ Verifikasi ulang detail berikut dengan dokumentasi resmi: https://developer.my.d
 - Callback webhook Digiflazz: verifikasi header `X-Hub-Signature` berisi `sha1=` + `HMAC_SHA1(secret, raw_body)`.
 - `ref_id` ke Digiflazz dibuat per percobaan (per attempt), bukan ref_id member, supaya failover ke seller lain tidak bentrok.
 - Kredensial Digiflazz disimpan terenkripsi atau di `.env`, tidak pernah di repository.
-- Sediakan driver `mock` (`DIGIFLAZZ_DRIVER=mock`) untuk pengembangan lokal tanpa kredensial, dengan SKU uji yang menghasilkan sukses, gagal, pending, dan timeout.
+- Sediakan driver `mock` (`DIGIFLAZZ_DRIVER=mock`) untuk pengembangan lokal tanpa kredensial, dengan SKU `DEV-*` yang menghasilkan sukses, gagal, pending, dan timeout.
 
 ### Pemasok lain
 
@@ -269,28 +269,28 @@ Verifikasi ulang detail berikut dengan dokumentasi resmi: https://developer.my.d
 
 ## 9. Model data
 
-| Tabel                | Fungsi                           | Kolom utama                                                                                                                                                                                              |
-| -------------------- | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| users                | Akun member dan admin            | name, email, phone, role (member, admin), h2h_level, status (active, frozen), two_factor_secret                                                                                                                     |
-| api_credentials      | Kunci API                        | user_id, mode (production, sandbox), api_key_hash, api_key_prefix, secret (encrypted), ip_whitelist (json), webhook_url, last_used_at                                                                                         |
-| balances             | Saldo terkini (cache)            | user_id (unique), amount (bigint, rupiah)                                                                                                                                                                |
-| balance_mutations    | Jejak saldo                      | user_id, type (deposit, purchase, refund, adjustment, transfer dan voucher), amount (signed), balance_after, reference_type, reference_id, note                                                                                |
+| Tabel                | Fungsi                           | Kolom utama                                                                                                                                                                                                                             |
+| -------------------- | -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| users                | Akun member dan admin            | name, email, phone, role (member, admin), h2h_level, status (active, frozen), two_factor_secret                                                                                                                                         |
+| api_credentials      | Kunci API                        | user_id, mode (production, sandbox), api_key_hash, api_key_prefix, secret (encrypted), ip_whitelist (json), webhook_url, last_used_at                                                                                                   |
+| balances             | Saldo terkini (cache)            | user_id (unique), amount (bigint, rupiah)                                                                                                                                                                                               |
+| balance_mutations    | Jejak saldo                      | user_id, type (deposit, purchase, refund, adjustment, transfer dan voucher), amount (signed), balance_after, reference_type, reference_id, note                                                                                         |
 | deposits             | Tagihan deposit                  | user_id, amount (saldo bersih), fee, admin_fee, unique_code, deduction, merchant_fee, quote_id, terms_accepted_at, method, gateway_ref, invoice_mac, payment_data, manual_submitted_at, manual_approval_id, status, paid_at, expired_at |
-| member_transfers     | Pengiriman saldo dan voucher     | sender_id, recipient_id, request_id, amount, kind, status, code_hash, source_mac, expires_at, completed_at |
-| categories           | Kategori produk                  | name, slug, type (game, pulsa, data, voucher, ppob)                                                                                                                                                      |
-| products             | SKU internal                     | sku (unique), name, brand, region, category_id, status (active, inactive, disturbed), locked, needs_zone                                                                                                         |
-| product_prices       | Harga jual per tier              | product_id, tier (default `public`), price, min_margin, markup_bps, special_bps, special_price                                                                                                                                                   |
-| h2h_brand_markups    | Tarif H2H per merek              | environment, brand, basic_bps, special_bps |
-| catalog_changes      | Perubahan harga dan layanan      | product_id, previous_price, price, previous_special_price, special_price, previous_status, status, created_at |
-| supplier_products    | SKU ke kode Digiflazz per seller | product_id, supplier (digiflazz, vip, omnisaku), buyer_sku_code, seller_name, cost, priority, is_active, is_blocked                                                                                                     |
-| seller_scores        | Skor seller                      | supplier_product_id, success_rate, avg_final_seconds, rating, scored_at                                                                                                                                  |
-| seller_order_logs    | Riwayat perubahan urutan seller  | product_id, before (json), after (json), actor                                                                                                                                                           |
-| transactions         | Transaksi member                 | trx_id (unique), user_id, ref_id, product_id, destination, zone, price, cost, status, sn, message, channel (panel, api), mode, supplier_product_id, needs_review, finalized_at. Unique (user_id, ref_id) |
-| transaction_attempts | Percobaan ke pemasok             | transaction_id, supplier_product_id, supplier_ref_id, request (json), raw_response (json), result                                                                                                        |
-| webhook_deliveries   | Log webhook                      | transaction_id, url, attempt, http_status, response_body, next_retry_at, delivered_at                                                                                                                    |
-| api_logs             | Log request API                  | user_id, method, path, ip, status_code, request (json), response (json), duration_ms                                                                                                                     |
-| audit_logs           | Jejak aksi admin                 | actor_id, action, subject_type, subject_id, before (json), after (json), ip. Tidak bisa diubah atau dihapus dari panel                                                                                   |
-| settings             | Konfigurasi                      | key, value (misalnya min_deposit, default_margin)                                                                                                                                                        |
+| member_transfers     | Pengiriman saldo dan voucher     | sender_id, recipient_id, request_id, amount, kind, status, code_hash, source_mac, expires_at, completed_at                                                                                                                              |
+| categories           | Kategori produk                  | name, slug, type (game, pulsa, data, voucher, ppob)                                                                                                                                                                                     |
+| products             | SKU internal                     | sku (unique), name, brand, region, category_id, status (active, inactive, disturbed), locked, needs_zone                                                                                                                                |
+| product_prices       | Harga jual per tier              | product_id, tier (default `public`), price, min_margin, markup_bps, special_bps, special_price                                                                                                                                          |
+| h2h_brand_markups    | Tarif H2H per merek              | environment, brand, basic_bps, special_bps                                                                                                                                                                                              |
+| catalog_changes      | Perubahan harga dan layanan      | product_id, previous_price, price, previous_special_price, special_price, previous_status, status, created_at                                                                                                                           |
+| supplier_products    | SKU ke kode Digiflazz per seller | product_id, supplier (digiflazz, vip, omnisaku), buyer_sku_code, seller_name, cost, priority, is_active, is_blocked                                                                                                                     |
+| seller_scores        | Skor seller                      | supplier_product_id, success_rate, avg_final_seconds, rating, scored_at                                                                                                                                                                 |
+| seller_order_logs    | Riwayat perubahan urutan seller  | product_id, before (json), after (json), actor                                                                                                                                                                                          |
+| transactions         | Transaksi member                 | trx_id (unique), user_id, ref_id, product_id, destination, zone, price, cost, status, sn, message, channel (panel, api), mode, supplier_product_id, needs_review, finalized_at. Unique (user_id, ref_id)                                |
+| transaction_attempts | Percobaan ke pemasok             | transaction_id, supplier_product_id, supplier_ref_id, request (json), raw_response (json), result                                                                                                                                       |
+| webhook_deliveries   | Log webhook                      | transaction_id, url, attempt, http_status, response_body, next_retry_at, delivered_at                                                                                                                                                   |
+| api_logs             | Log request API                  | user_id, method, path, ip, status_code, request (json), response (json), duration_ms                                                                                                                                                    |
+| audit_logs           | Jejak aksi admin                 | actor_id, action, subject_type, subject_id, before (json), after (json), ip. Tidak bisa diubah atau dihapus dari panel                                                                                                                  |
+| settings             | Konfigurasi                      | key, value (misalnya min_deposit, default_margin)                                                                                                                                                                                       |
 
 Semua nominal uang disimpan sebagai integer rupiah (bigint), bukan float.
 

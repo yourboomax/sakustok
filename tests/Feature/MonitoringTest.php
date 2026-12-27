@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Actions\AdminPanel;
 use App\Actions\OperationsMonitor;
 use App\Models\Balance;
 use App\Models\Deposit;
@@ -47,7 +48,7 @@ class MonitoringTest extends TestCase
         $summary = app(OperationsMonitor::class)->summary();
         $this->assertTrue($summary['overdue']);
         $this->assertNull($summary['lastScan']);
-        $this->assertNull(app(\App\Actions\AdminPanel::class)->dashboard()['lastScan']);
+        $this->assertNull(app(AdminPanel::class)->dashboard()['lastScan']);
     }
 
     public function test_all_logs_require_admin_and_never_show_payloads_or_exceptions(): void
@@ -166,7 +167,7 @@ class MonitoringTest extends TestCase
             foreach (range(1, $index === 0 ? 10 : 1) as $i) {
                 $orders->create($user, ['sku' => 'FF70', 'ref_id' => 'ORDER-'.$i, 'destination' => '0012345678']);
             }
-            $orders->create($user, ['sku' => 'TEST-SUCCESS', 'ref_id' => 'SANDBOX', 'destination' => '88776655'], 'sandbox');
+            $orders->create($user, ['sku' => 'DEV-SUCCESS', 'ref_id' => 'SANDBOX', 'destination' => '88776655'], 'sandbox');
         }
         Balance::where('user_id', $this->member->id)->increment('amount', 1);
         Deposit::create(['user_id' => $this->member->id, 'merchant_ref' => 'SAMPLE', 'amount' => 10000,

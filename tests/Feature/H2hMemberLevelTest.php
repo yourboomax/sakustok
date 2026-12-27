@@ -123,7 +123,7 @@ class H2hMemberLevelTest extends TestCase
     public function test_no_balance_rejects_manual_without_losing_level_and_sandbox_does_not_promote(): void
     {
         $test = app(TransactionService::class)->create($this->user, [
-            'ref_id' => 'sandbox', 'sku' => 'TEST-SUCCESS', 'destination' => '123456',
+            'ref_id' => 'sandbox', 'sku' => 'DEV-SUCCESS', 'destination' => '123456',
         ], 'sandbox');
         $this->process($test);
         $this->assertSame('basic', $this->user->refresh()->h2h_level);

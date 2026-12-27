@@ -175,7 +175,7 @@
                     @empty
                         <a class="board-news-item" href="{{ route('docs') }}#autentikasi">
                             <x-sks-icon name="api" />
-                            <div><h3>Panduan API H2H</h3><p>Pelajari autentikasi dan coba transaksi pertama di sandbox.</p></div>
+                            <div><h3>Panduan API H2H</h3><p>Pelajari autentikasi, format transaksi, dan callback.</p></div>
                         </a>
                     @endforelse
                     <a class="board-news-item" href="{{ route('company.page', 'kontak') }}">

@@ -3,9 +3,9 @@ info:
     title: API H2H SakuStok
     version: 1.0.0
     description: |
-        Gunakan kunci sandbox untuk pengujian. Tanpa query string. Semua nominal integer rupiah.
+        Kunci Development memakai mode sandbox, kunci Production memakai mode production. Tanpa query string. Semua nominal integer rupiah.
         ref_id unik per akun lintas mode. Kirim ulang data yang sama bila hasil belum jelas.
-        Webhook produksi transaction.updated memakai POST dengan skema Webhook, tanpa pembungkus success/code.
+        Callback Production transaction.updated memakai POST dengan skema Webhook, tanpa pembungkus success/code.
         V2 mengirim X-SakuStok-Version (v2), X-SakuStok-Event (transaction.updated), X-SakuStok-Event-Id,
         X-SakuStok-Sequence (desimal naik per event) dan X-SakuStok-Signature-V2 (HMAC-SHA256 hex).
         Input persis v2.EVENT_ID.transaction.updated.SEQUENCE.BODY_MENTAH. Tolak downgrade setelah migrasi.
@@ -78,7 +78,7 @@ paths:
                 - name: sku
                   in: path
                   required: true
-                  schema: { type: string, pattern: '^[A-Za-z0-9_-]{1,64}$', example: TEST-SUCCESS }
+                  schema: { type: string, pattern: '^[A-Za-z0-9_-]{1,64}$', example: DEV-SUCCESS }
             responses:
                 '200':
                     description: Periksa satu produk sebelum memesan
@@ -114,7 +114,7 @@ paths:
             summary: Cek nama pemain
             operationId: postPlayer
             description: |
-                Sandbox mengembalikan nama simulasi. Produksi tersedia untuk game yang didukung dan tidak
+                Development mengembalikan nama contoh. Production tersedia untuk game yang didukung dan tidak
                 membuat transaksi. Kode 22 berarti pengecekan game ini belum tersedia.
             requestBody:
                 required: true
@@ -139,9 +139,9 @@ paths:
             summary: Buat atau ulangi pesanan
             operationId: postOrder
             description: |
-                Pesanan produksi membutuhkan saldo deposit yang cukup. Kirim max_price untuk
+                Pesanan Production membutuhkan saldo deposit yang cukup. Kirim max_price untuk
                 membatasi harga. Pesanan ulang dengan ref_id dan rincian yang sama mengembalikan
-                hasil sebelumnya. Transaksi sandbox tidak dapat mengubah level member.
+                hasil sebelumnya. Transaksi Development tidak mengubah level member.
             requestBody:
                 required: true
                 content:
@@ -192,7 +192,7 @@ paths:
             description: |
                 Untuk produk dengan category digital setelah status success. Data dibaca langsung dan tidak disimpan
                 di SakuStok, tidak pernah dikirim lewat webhook atau sn. Daftar kosong berarti produk dikirim langsung
-                ke tujuan, misalnya undangan email. Jangan mencatat respons ini. Sandbox mengembalikan data contoh
+                ke tujuan, misalnya undangan email. Jangan mencatat respons ini. Development mengembalikan data contoh
                 untuk setiap pesanan sukses.
             requestBody:
                 required: true
@@ -216,7 +216,7 @@ paths:
         post:
             summary: Riwayat mutasi saldo
             operationId: searchMutations
-            description: Khusus produksi. Sandbox tidak mempunyai mutasi, jadi daftarnya selalu kosong.
+            description: Khusus Production. Development tidak mempunyai mutasi, jadi daftarnya selalu kosong.
             requestBody:
                 required: true
                 content:
@@ -328,7 +328,7 @@ components:
             type: object
             required: [sku, destination]
             properties:
-                sku: { type: string, pattern: '^[A-Za-z0-9_-]{1,64}$', example: TEST-SUCCESS }
+                sku: { type: string, pattern: '^[A-Za-z0-9_-]{1,64}$', example: DEV-SUCCESS }
                 destination:
                     {
                         type: string,
@@ -582,7 +582,7 @@ components:
                                 required: [nickname, simulated]
                                 properties:
                                     nickname: { type: string }
-                                    simulated: { type: boolean, description: true hanya di sandbox }
+                                    simulated: { type: boolean, description: true hanya untuk kunci Development }
         Order:
             type: object
             required: [success, code, data]
@@ -601,7 +601,12 @@ components:
                 zone: { type: string, nullable: true }
                 price: { type: integer, format: int64 }
                 status: { type: string, enum: [pending, success, failed] }
-                sn: { type: string, nullable: true, description: 'null sebelum sukses, dan bila layanannya tidak memberi nomor seri' }
+                sn:
+                    {
+                        type: string,
+                        nullable: true,
+                        description: 'null sebelum sukses, dan bila layanannya tidak memberi nomor seri',
+                    }
                 message: { type: string }
                 created_at: { type: string, format: date-time }
         Webhook:

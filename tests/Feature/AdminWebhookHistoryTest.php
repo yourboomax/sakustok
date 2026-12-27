@@ -44,7 +44,7 @@ class AdminWebhookHistoryTest extends TestCase
     private function order(string $reference): Transaction
     {
         return app(TransactionService::class)->create($this->member, [
-            'ref_id' => $reference, 'sku' => 'TEST-SUCCESS', 'destination' => '00123',
+            'ref_id' => $reference, 'sku' => 'DEV-SUCCESS', 'destination' => '00123',
         ], 'sandbox');
     }
 
@@ -97,7 +97,7 @@ class AdminWebhookHistoryTest extends TestCase
 
     public function test_earlier_acceptance_protects_against_later_stale_failures_including_legacy_rows(): void
     {
-        $this->actingAs($this->admin)->get($this->url)->assertSee('Belum ada percobaan webhook.');
+        $this->actingAs($this->admin)->get($this->url)->assertSee('Belum ada pengiriman webhook.');
         $this->attempt(1, ['http_status' => 204]);
         $this->attempt(2, ['http_status' => 502]);
         $this->get($this->url.'?retry_only=1')->assertDontSee('HTTP 502')->assertSee('Tidak ada kegagalan yang sesuai filter.');

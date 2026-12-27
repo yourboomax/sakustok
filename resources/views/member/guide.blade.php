@@ -38,13 +38,13 @@
             <section class="member-card reseller-stack">
                 <x-tool-heading icon="api" title="Hubungkan toko via API" />
                 <ol class="website-steps">
-                    <li><strong>{{ $sandbox ? 'Kunci sandbox tersedia' : 'Buat kunci sandbox' }}</strong><p>Buka Pengaturan API, pilih Development, lalu buat kunci sandbox. Simpan API key dan secret di server saat keduanya ditampilkan.</p></li>
-                    <li><strong>Uji di Playground</strong><p>Simulasikan pesanan dan periksa callback. Uji coba tidak memotong saldo dan tidak mengubah level.</p></li>
-                    <li><strong>{{ $production ? 'Periksa pengaturan produksi' : 'Siapkan akses produksi' }}</strong><p>Atur IP server dan alamat callback. Saat layanan aktif, pakai kunci produksi dan satu referensi unik per pesanan.</p></li>
+                    <li><strong>{{ $sandbox ? 'Kunci Development tersedia' : 'Buat kunci Development' }}</strong><p>Buka Pengaturan API, pilih Development, lalu buat kunci. Simpan API key dan secret di server saat keduanya ditampilkan.</p></li>
+                    <li><strong>Cocokkan format di Playground API</strong><p>Bandingkan request, response, dan callback dengan keluaran server Anda. Saldo dan level tidak berubah.</p></li>
+                    <li><strong>{{ $production ? 'Periksa pengaturan Production' : 'Siapkan akses Production' }}</strong><p>Atur IP server dan alamat callback. Saat layanan aktif, pakai kunci Production dan satu referensi unik per pesanan.</p></li>
                 </ol>
                 <div class="reseller-choices mt-auto">
                     <a class="sks-primary" href="{{ route('credentials.index', ['mode' => 'sandbox']) }}">Pengaturan API</a>
-                    <a class="sks-secondary" href="{{ route('integration.playground') }}">Playground</a>
+                    <a class="sks-secondary" href="{{ route('integration.playground') }}">Playground API</a>
                 </div>
             </section>
         </div>
@@ -53,7 +53,7 @@
             @if ($member->h2h_level === 'revoked')
                 <p class="reseller-note">Spesial telah dicabut karena pembelian manual. Hanya admin yang dapat memulihkannya. Transaksi API berikutnya tetap menggunakan harga Basic sampai ada pemulihan.</p>
             @else
-                <p class="reseller-note">Setelah satu transaksi API produksi berhasil, pesanan API berikutnya memakai harga Spesial. Jika Anda berbelanja manual lewat panel saat Spesial, level dicabut saat saldo dipotong. Hanya admin yang dapat memulihkannya.</p>
+                <p class="reseller-note">Setelah satu transaksi API Production berhasil, pesanan API berikutnya memakai harga Spesial. Jika Anda berbelanja manual lewat panel saat Spesial, level dicabut saat saldo dipotong. Hanya admin yang dapat memulihkannya.</p>
             @endif
             <div class="reseller-bar">
                 <p class="reseller-note">Akses Premium untuk transfer dan voucher diberikan terpisah oleh admin.</p>

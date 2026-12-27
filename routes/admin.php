@@ -46,7 +46,7 @@ Route::prefix('admin')->name('admin.')->controller(AdminController::class)
             Route::get('/{offer}', 'show')->whereNumber('offer')->name('show');
             Route::post('/{offer}', 'store')->whereNumber('offer')->middleware('throttle:5,1,admin-sensitive')->name('store');
         });
-        Route::match(['get', 'post'], '/simulasi-harga/{product?}', [PriceSimulationController::class, '__invoke'])->whereNumber('product')->name('simulation');
+        Route::match(['get', 'post'], '/kalkulator-harga/{product?}', [PriceSimulationController::class, '__invoke'])->whereNumber('product')->name('simulation');
         Route::get('/produk', 'products')->name('products.index');
         Route::get('/produk/massal', 'bulkProducts')->name('products.bulk');
         Route::get('/produk/baru', 'product')->name('products.create');

@@ -1,41 +1,19 @@
-<!DOCTYPE html>
-<html lang="id">
-<head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Status layanan · SakuStok H2H</title>
-    <meta name="description" content="Periksa kesiapan layanan pembelian dan deposit SakuStok.">
-    <x-site-icons />
-    @vite(['resources/css/app.css', 'resources/js/app.js'])
-</head>
-<body class="portal-home min-h-screen font-sans antialiased">
-    <x-site-header />
-    <header class="site-section-title">
-        <div class="mx-auto max-w-3xl px-5 pb-16 pt-10 sm:px-8 sm:pb-20">
-            <h1 class="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">Status layanan</h1>
-            <p class="mt-3 text-sm font-medium text-indigo-800">Diperbarui {{ $asOf }} WIB</p>
-        </div>
-    </header>
-    <main class="relative mx-auto -mt-9 max-w-3xl px-5 pb-12 sm:px-8">
-        <dl class="divide-y divide-slate-100 rounded-2xl bg-white px-5 shadow-lg shadow-indigo-950/5 ring-1 ring-slate-200 sm:px-7">
+<x-public-layout title="Status Layanan – SakuStok H2H" description="Status pembelian dan deposit SakuStok H2H, diperbarui otomatis dari pemeriksaan sistem."
+    heading="Status layanan" :lead="'Diperbarui '.$asOf.' WIB'">
+    <x-slot:actions><a class="sks-secondary" href="{{ route('status') }}">Perbarui status</a></x-slot:actions>
+    <main class="site-width page-body">
+        <dl class="status-list">
             @foreach ($services as $name => $state)
-                <div class="flex flex-wrap items-center justify-between gap-3 py-6">
-                    <dt class="text-lg font-bold">{{ $name }}</dt>
+                <div>
+                    <dt>{{ $name }}<span>{{ $name === 'Deposit' ? 'Pembuatan tagihan dan penambahan saldo' : 'Pesanan lewat web dan API' }}</span></dt>
                     <dd @class([
-                        'inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-sm font-semibold',
-                        'bg-teal-50 text-teal-800' => $state === 'Siap',
-                        'bg-rose-50 text-rose-800' => $state === 'Terhambat',
-                        'bg-amber-50 text-amber-900' => $state === 'Belum terverifikasi',
-                        'bg-slate-100 text-slate-700' => $state === 'Belum tersedia',
-                    ])><span aria-hidden="true" class="h-2 w-2 rounded-full bg-current"></span>{{ $state }}</dd>
+                        'is-ready' => $state === 'Siap',
+                        'is-blocked' => $state === 'Terhambat',
+                        'is-unknown' => $state === 'Belum terverifikasi',
+                    ])>{{ $state }}</dd>
                 </div>
             @endforeach
         </dl>
-        <p class="mt-6 text-sm leading-6 text-slate-600">Status umum ini berdasarkan catatan terakhir dan dapat tertunda hingga 30 detik. Jika Anda sudah mengirim pesanan atau melakukan pembayaran, periksa riwayat di panel member sebelum mencoba lagi.</p>
-        <div class="mt-5 flex flex-wrap items-center justify-between gap-3">
-            <a class="inline-flex min-h-11 items-center rounded-xl bg-indigo-700 px-5 font-semibold text-white hover:bg-indigo-800" href="{{ route('status') }}">Perbarui status</a>
-            <a class="inline-flex min-h-11 items-center font-semibold text-indigo-800 underline" href="{{ route('home') }}">Kembali ke beranda</a>
-        </div>
+        <p class="status-note">Status dapat tertunda hingga 30 detik. Jika Anda sudah mengirim pesanan atau membayar tagihan, periksa riwayat akun sebelum mencoba lagi. Untuk bantuan, <a href="{{ route('company.page', 'kontak') }}">hubungi kami</a> dengan menyertakan nomor referensi.</p>
     </main>
-</body>
-</html>
+</x-public-layout>

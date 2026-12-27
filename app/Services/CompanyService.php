@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\User;
 use App\Services\Suppliers\SupplierRegistry;
+use App\Support\CategoryLabel;
 use App\Support\GameRegion;
 use App\Support\Seo;
 use App\Support\ServiceBrand;
@@ -44,11 +45,7 @@ class CompanyService
     /** Kumpulan merek untuk pencarian beranda. Harga dan identitas pemasok tetap privat. */
     public function directory(): array
     {
-        $categories = [
-            'game' => 'Top up game', 'pulsa' => 'Pulsa', 'data' => 'Paket data',
-            'ppob' => 'PPOB', 'voucher' => 'Voucher', 'streaming' => 'Streaming', 'social' => 'Sosial Media',
-            'digital' => 'Produk digital',
-        ];
+        $categories = CategoryLabel::TYPES;
         $directory = [];
         $totals = array_fill_keys(array_keys($categories), 0);
         try {
@@ -64,7 +61,7 @@ class CompanyService
                 : route('company.page', 'produk').'#'.$row->type;
             $totals[$row->type] += (int) $row->total;
             $directory[] = [
-                'type' => $row->type, 'slug' => $row->slug, 'category' => $row->category,
+                'type' => $row->type, 'slug' => $row->slug, 'category' => CategoryLabel::for($row->slug, $row->category),
                 'name' => $row->brand, 'total' => (int) $row->total, 'url' => $url,
                 'label' => ServiceBrand::label($row->brand),
                 'logo' => ($logo = ServiceBrand::logo($row->brand)) === null ? null : asset($logo),
@@ -90,7 +87,7 @@ class CompanyService
             ->get(['c.slug', 'c.name', 'c.type', 'p.brand', DB::raw('COUNT(*) AS total')]);
 
         return $rows->isEmpty() ? null : [
-            'slug' => $rows[0]->slug, 'name' => $rows[0]->name, 'type' => $rows[0]->type, 'brands' => $rows,
+            'slug' => $rows[0]->slug, 'name' => CategoryLabel::for($rows[0]->slug, $rows[0]->name), 'type' => $rows[0]->type, 'brands' => $rows,
         ];
     }
 
@@ -134,10 +131,11 @@ class CompanyService
     {
         $rows = $this->sellable()->groupBy('c.slug', 'c.name', 'c.type')->orderBy('c.name')
             ->get(['c.slug', 'c.name', 'c.type', DB::raw('COUNT(*) AS total')]);
+        $place = array_flip(array_keys(CategoryLabel::TYPES));
 
         $index = [];
-        foreach ($rows as $row) {
-            $index[$row->slug] = ['name' => $row->name, 'type' => $row->type, 'total' => (int) $row->total];
+        foreach ($rows->sortBy(fn ($row) => [$place[$row->type] ?? 99, -$row->total]) as $row) {
+            $index[$row->slug] = ['name' => CategoryLabel::for($row->slug, $row->name), 'type' => $row->type, 'total' => (int) $row->total];
         }
 
         return $index;

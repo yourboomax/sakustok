@@ -28,34 +28,6 @@
         linear-gradient(114deg, #222059, #30348d 48%, #174c87);
 }
 
-.portal-home #layanan {
-    background: linear-gradient(120deg, #e6eafd, #e3f3f4);
-}
-
-.portal-api {
-    background: linear-gradient(110deg, #121e47, #253e7b 62%, #0d636d);
-}
-
-.phone-preview {
-    width: min(100%, 304px);
-    justify-self: center;
-    position: relative;
-    border: 7px solid #101323;
-    border-radius: 2.5rem;
-    box-shadow:
-        0 0 0 1px #c8d5ed,
-        0 0 0 3px #464964,
-        0 25px 36px -14px #13103977;
-    background: white;
-}
-
-@media (max-width: 767px) {
-    .phone-preview {
-        width: min(100%, 272px);
-        margin: 12px 0 20px;
-    }
-}
-
 [x-cloak] {
     display: none !important;
 }
@@ -100,7 +72,21 @@
     outline: none;
 }
 
-:is(.portal-account, .portal-panel) form :is(input[type="text"], input:not([type]), input[type="number"], input[type="email"], input[type="password"], input[type="url"], input[type="tel"], input[type="search"], input[type="date"], textarea, select) {
+:is(.portal-account, .portal-panel)
+    form
+    :is(
+        input[type='text'],
+        input:not([type]),
+        input[type='number'],
+        input[type='email'],
+        input[type='password'],
+        input[type='url'],
+        input[type='tel'],
+        input[type='search'],
+        input[type='date'],
+        textarea,
+        select
+    ) {
     min-height: 48px;
     background-color: #fff;
     border: 1px solid #c3ccde;
@@ -110,7 +96,7 @@
     font-weight: 400;
 }
 
-:is(.portal-account, .portal-panel) form :is(input:not([type="checkbox"], [type="radio"]), textarea, select):focus {
+:is(.portal-account, .portal-panel) form :is(input:not([type='checkbox'], [type='radio']), textarea, select):focus {
     background-color: white;
     border-color: #5145eb;
     box-shadow: 0 0 0 4px #5145eb1f;
@@ -123,7 +109,7 @@
 .portal-panel > nav button {
     color: #292c80;
     background-color: #edf0fc;
-    border-radius: .75rem;
+    border-radius: 0.75rem;
     min-height: 44px;
 }
 
@@ -131,14 +117,14 @@
     background-color: #dce5fa;
 }
 
-.portal-panel #pesan button[aria-pressed="true"] {
+.portal-panel #pesan button[aria-pressed='true'] {
     color: white;
     background: linear-gradient(#4b42bd, #35368e);
     border-color: #34348b;
     box-shadow: inset 0 -2px 0 #252571;
 }
 
-.portal-panel #pesan input[type="radio"] {
+.portal-panel #pesan input[type='radio'] {
     color: #08766f;
 }
 

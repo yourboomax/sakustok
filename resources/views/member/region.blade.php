@@ -32,7 +32,7 @@
                 @if ($result)
                     <x-tool-heading icon="check" :title="$result['simulated'] ? 'Contoh hasil' : 'Akun ditemukan'" />
                     @if ($result['simulated'])
-                        <p class="reseller-note">Data simulasi ini hanya untuk panduan.</p>
+                        <p class="reseller-note">Contoh hasil pemeriksaan. Ini bukan data akun Anda.</p>
                     @endif
                     <dl class="reseller-summary">
                         <div><dt>Nama pemain</dt><dd>{{ $result['nickname'] }}</dd></div>

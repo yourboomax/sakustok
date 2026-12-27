@@ -1,5 +1,5 @@
-<x-guest-layout title="Masuk ke panel">
-    <h1 class="mb-5 text-2xl font-bold tracking-tight">{{ $private ? 'Masuk sebagai administrator' : 'Masuk ke panel' }}</h1>
+<x-guest-layout title="Masuk ke akun" :showcase="! $private">
+    <h1 class="mb-5 text-2xl font-bold tracking-tight">{{ $private ? 'Masuk sebagai administrator' : 'Masuk ke akun Anda' }}</h1>
     <x-auth-session-status class="mb-4" :status="session('status')" />
     @if($private)
         <form method="POST" class="space-y-4">

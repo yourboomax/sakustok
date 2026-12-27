@@ -1,19 +1,19 @@
-<x-admin.layout title="Simulasi harga">
+<x-admin.layout title="Kalkulator harga">
     @php
         $rp = fn ($value) => $value === null ? 'Tidak tersedia' : ($value < 0 ? '−' : '').'Rp'.number_format(abs($value), 0, ',', '.');
         $field = fn ($name) => is_scalar(old($name, $input[$name] ?? null)) ? old($name, $input[$name] ?? null) : '';
     @endphp
     <section class="portal-hero space-y-3 rounded-3xl p-6">
-        <p class="text-sm font-semibold text-teal-100">Hanya simulasi · Tidak disimpan atau diterapkan</p>
+        <p class="text-sm font-semibold text-teal-100">Hasil perhitungan tidak mengubah harga jual</p>
         @if ($product)
             <h2 class="break-words text-xl font-bold">{{ $product->sku }} · {{ $product->name }}</h2>
             <p>{{ $product->environment }} · {{ $product->status }} · {{ $product->locked ? 'Dikunci' : 'Otomatis' }}</p>
             <p>{{ $product->status === 'active' ? 'Harga publik aktif' : 'Harga publik tercatat' }} {{ $rp($current) }} · Minimum katalog {{ $rp($catalogMinimum) }} · Modal pemasok prioritas {{ $rp($reference) }}</p>
-            @if (!$reference)<p class="font-bold text-amber-100">Modal tidak diketahui. Isi asumsi manual untuk mencoba skenario hipotetis.</p>@endif
-            <a class="inline-block underline" href="{{ route('admin.simulation') }}">Gunakan contoh terpisah</a>
+            @if (!$reference)<p class="font-bold text-amber-100">Modal tidak diketahui. Isi modal secara manual untuk menghitung.</p>@endif
+            <a class="inline-block underline" href="{{ route('admin.simulation') }}">Hitung tanpa SKU</a>
         @else
-            <h2 class="text-xl font-bold">Data contoh · Tanpa SKU</h2>
-            <p>Angka awal hanya ilustrasi. Untuk memakai katalog, buka detail produk lalu pilih Simulasi harga SKU ini.</p>
+            <h2 class="text-xl font-bold">Tanpa SKU</h2>
+            <p>Ganti angka awal dengan modal dan biaya Anda. Untuk memakai data katalog, buka detail produk lalu pilih Hitung harga SKU ini.</p>
         @endif
         <a class="inline-block underline" href="{{ route('admin.products.index') }}">Pilih produk</a>
     </section>
@@ -33,7 +33,7 @@
                 @endforeach
             </div>
             <p class="text-sm text-slate-600">Usulan = modal + markup. Gunakan rupiah bulat tanpa pemisah atau 0–100% (maksimal dua desimal, hasil dibulatkan ke atas). Ganti angka saat berganti satuan.</p>
-            <button class="rounded-xl bg-indigo-700 px-5 py-3 font-bold text-white">Hitung simulasi</button>
+            <button class="rounded-xl bg-indigo-700 px-5 py-3 font-bold text-white">Hitung harga</button>
             <a class="ml-3 text-sm font-semibold text-indigo-700" href="{{ url()->current() }}">Atur ulang</a>
         </x-admin.card>
     </form>
@@ -49,13 +49,13 @@
                             @php($profit = $row[$key])
                             <div @class(['rounded-xl p-3 text-sm', 'bg-rose-50 text-rose-900' => $profit < $result['minimum'], 'bg-teal-50 text-teal-900' => $profit >= $result['minimum']])>
                                 {{ $caption }} · {{ $rp($profit) }}
-                                <strong class="block">{{ $profit < 0 ? 'Tidak layak · Rugi' : ($profit < $result['minimum'] ? 'Tidak layak · Di bawah minimum' : 'Memenuhi batas simulasi') }}</strong>
+                                <strong class="block">{{ $profit < 0 ? 'Tidak layak · Rugi' : ($profit < $result['minimum'] ? 'Tidak layak · Di bawah minimum' : 'Memenuhi margin minimum') }}</strong>
                             </div>
                         @endforeach
                     </article>
                 @endforeach
             </div>
-            <p class="text-sm text-slate-600">Hasil hanya menguji margin dari masukan terakhir. Status penjualan dan kesegaran data pemasok perlu diperiksa terpisah.</p>
+            <p class="text-sm text-slate-600">Hasil dihitung dari masukan terakhir. Status penjualan dan kesegaran data pemasok perlu diperiksa terpisah.</p>
         </x-admin.card>
     @endif
 </x-admin.layout>

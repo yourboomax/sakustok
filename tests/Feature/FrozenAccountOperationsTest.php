@@ -88,7 +88,7 @@ class FrozenAccountOperationsTest extends TestCase
     public function test_uncertain_order_stays_pending_and_signed_failure_refunds_once_even_when_frozen(): void
     {
         config(['h2h.callback_secret' => 'freeze-test-only']);
-        Product::where('sku', 'FF70')->sole()->sellers()->firstOrFail()->update(['buyer_sku_code' => 'TEST-TIMEOUT']);
+        Product::where('sku', 'FF70')->sole()->sellers()->firstOrFail()->update(['buyer_sku_code' => 'DEV-TIMEOUT']);
         $order = app(TransactionService::class)->create($this->member, self::ORDER);
         app(TransactionProcessor::class)->process($order->id);
         $attempt = $order->attempts()->sole();
@@ -180,7 +180,7 @@ class FrozenAccountOperationsTest extends TestCase
         };
         $this->changeStatus('freeze');
         foreach (array_keys($keys) as $mode) {
-            $order = [...self::ORDER, 'sku' => $mode === 'sandbox' ? 'TEST-SUCCESS' : 'FF70'];
+            $order = [...self::ORDER, 'sku' => $mode === 'sandbox' ? 'DEV-SUCCESS' : 'FF70'];
             foreach (['balance' => null, 'products' => null, 'check-id' => $order, 'transactions' => $order, 'transactions/ACCOUNT-1' => null] as $path => $input) {
                 $request($mode, $path, $input)->assertUnauthorized()->assertJsonPath('code', '13');
             }
@@ -222,7 +222,7 @@ class FrozenAccountOperationsTest extends TestCase
         try {
             match ($operation) {
                 'order' => app(TransactionService::class)->create($snapshot, self::ORDER),
-                'sandbox' => app(TransactionService::class)->create($snapshot, [...self::ORDER, 'sku' => 'TEST-SUCCESS'], 'sandbox'),
+                'sandbox' => app(TransactionService::class)->create($snapshot, [...self::ORDER, 'sku' => 'DEV-SUCCESS'], 'sandbox'),
                 'deposit' => app(DepositService::class)->create($snapshot, $this->reviewedDeposit($snapshot)),
                 'issue' => app(CredentialService::class)->issue($snapshot, 'sandbox', [], null),
                 'testimonial' => app(CompanyService::class)->testimonial($snapshot, ['display_name' => 'Ayu', 'quote' => 'Contoh ulasan member']),

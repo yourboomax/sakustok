@@ -38,7 +38,7 @@ class PublicCatalogTest extends TestCase
     public function test_category_page_lists_brands_with_item_list(): void
     {
         config(['app.url' => 'https://sakustok.id']);
-        $html = $this->get('/katalog/game')->assertOk()->assertSeeText('Layanan Game')->getContent();
+        $html = $this->get('/katalog/game')->assertOk()->assertSeeText('Top up game')->getContent();
         $this->assertStringContainsString('Mobile Legends', $html);
         $this->assertStringContainsString('href="https://sakustok.id/katalog/game/mobile-legends"', $html);
 
@@ -73,7 +73,7 @@ class PublicCatalogTest extends TestCase
     {
         config(['app.url' => 'https://sakustok.id']);
         $html = $this->get('/katalog/game/mobile-legends')->assertOk()->getContent();
-        $this->assertStringContainsString('Harga dan pembelian hanya tersedia setelah masuk', $html);
+        $this->assertStringContainsString('Harga reseller tampil setelah masuk.', $html);
         $this->assertSame(1, substr_count(strtolower($html), '<h1'));
 
         // Harga jual dan kode seller tidak boleh bocor ke halaman publik.
@@ -142,6 +142,6 @@ class PublicCatalogTest extends TestCase
 
     public function test_company_page_links_to_public_catalog(): void
     {
-        $this->get('/produk')->assertOk()->assertSee('Jelajahi katalog publik');
+        $this->get('/produk')->assertOk()->assertSee('Produk dan Layanan');
     }
 }

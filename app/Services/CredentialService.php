@@ -15,7 +15,7 @@ class CredentialService
             throw new H2hException('13', 'Akun tidak dapat mengakses API.', 403);
         }
         $this->validateWebhook($webhookUrl);
-        $key = 'sks_'.($mode === 'sandbox' ? 'test_' : 'prod_').bin2hex(random_bytes(24));
+        $key = 'sks_'.($mode === 'sandbox' ? 'dev_' : 'prod_').bin2hex(random_bytes(24));
         $secret = bin2hex(random_bytes(32));
 
         DB::transaction(function () use ($user, $mode, $whitelist, $webhookUrl, $key, $secret, $ip, $version): void {

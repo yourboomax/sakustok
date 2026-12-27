@@ -20,7 +20,7 @@ final class SupplierRegistry
     public const TRACKED = [self::VIP, self::OMNISAKU];
 
     public const LABELS = [
-        'digiflazz' => 'Digiflazz', 'mock' => 'Simulasi', self::VIP => 'VIP Payment', self::OMNISAKU => 'Omnisaku',
+        'digiflazz' => 'Digiflazz', 'mock' => 'Pengembangan', self::VIP => 'VIP Payment', self::OMNISAKU => 'Omnisaku',
     ];
 
     /** Pemasok ini tidak menerima batas harga, jadi modal lama tidak boleh dipakai untuk pesanan baru. */

@@ -16,12 +16,17 @@ class PublicCatalogController extends Controller
 {
     public function index(CompanyService $company): View
     {
+        $categories = $company->categoryIndex();
+
         return view('catalog', [
-            'heading' => 'Katalog produk digital',
+            'heading' => 'Katalog produk',
+            'lead' => $categories
+                ? number_format(array_sum(array_column($categories, 'total')), 0, ',', '.').' produk aktif untuk dijual lewat web atau API H2H.'
+                : null,
             'seo' => Seo::catalogIndex(),
             'canonical' => Seo::url('katalog'),
             'trail' => [['name' => 'Beranda', 'url' => Seo::url('/')], ['name' => 'Katalog', 'url' => Seo::url('katalog')]],
-            'categories' => $company->categoryIndex(),
+            'categories' => $categories,
         ]);
     }
 
@@ -31,7 +36,8 @@ class PublicCatalogController extends Controller
         abort_if($found === null, 404);
 
         return view('catalog', [
-            'heading' => 'Produk '.$found['name'],
+            'heading' => $found['name'],
+            'lead' => number_format($found['brands']->sum('total'), 0, ',', '.').' produk aktif. Pilih layanan untuk melihat nominalnya.',
             'seo' => Seo::catalogCategory($found['name']),
             'canonical' => Seo::url('katalog/'.$found['slug']),
             'trail' => [
@@ -60,6 +66,7 @@ class PublicCatalogController extends Controller
 
         return view('catalog', [
             'heading' => $label,
+            'lead' => $found['name'].' · '.number_format($found['total'], 0, ',', '.').' produk aktif. Harga reseller tampil setelah masuk.',
             'seo' => Seo::catalogBrand($label, $found['name']),
             'canonical' => $brandUrl,
             'trail' => [
@@ -70,7 +77,7 @@ class PublicCatalogController extends Controller
             ],
             'products' => $company->brandProducts($found['slug'], $found['brand'], $region),
             'regions' => $regions, 'region' => $region,
-            'brand' => ['name' => $label, 'key' => $found['brand'], 'total' => $found['total'], 'category' => $found['name'], 'type' => $found['type'], 'url' => $brandUrl],
+            'brand' => ['key' => $found['brand'], 'type' => $found['type'], 'url' => $brandUrl],
         ]);
     }
 }

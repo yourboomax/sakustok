@@ -35,14 +35,14 @@
             <label class="block font-bold">Whitelist IP
                 @if ($production)
                     <textarea name="ip_whitelist" rows="2" required class="mt-2 block w-full rounded-xl border-slate-300 font-mono text-sm font-normal" placeholder="203.0.113.10" aria-describedby="ip-help">{{ $ips }}</textarea>
-                    <span id="ip-help" class="mt-2 block text-xs font-normal leading-5 text-slate-600">IP server produksi wajib diisi. Pisahkan dengan koma atau baris baru. Maksimal 20 IP.</span>
+                    <span id="ip-help" class="mt-2 block text-xs font-normal leading-5 text-slate-600">IP server Production wajib diisi. Pisahkan dengan koma atau baris baru. Maksimal 20 IP.</span>
                 @else
-                    <span class="api-readonly mt-2 font-normal">Tidak diperlukan untuk Sandbox</span>
+                    <span class="api-readonly mt-2 font-normal">Tidak diperlukan untuk Development</span>
                 @endif
             </label>
             <label class="block font-bold">Callback URL <span class="font-normal text-slate-600">(opsional)</span>
                 <x-text-input name="webhook_url" type="url" maxlength="255" :value="$address" placeholder="https://contoh.id/callback" class="mt-2 block min-h-11 w-full font-normal" />
-                <span class="mt-2 block text-xs font-normal leading-5 text-slate-600">{{ $production ? 'Alamat HTTPS publik untuk menerima webhook status akhir. Tanpa port atau parameter tambahan.' : 'Sandbox tidak mengirim webhook. Uji contoh di Callback Tester.' }}</span>
+                <span class="mt-2 block text-xs font-normal leading-5 text-slate-600">{{ $production ? 'Alamat HTTPS publik untuk menerima status akhir. Tanpa port atau parameter tambahan.' : 'Development tidak mengirim callback. Isi callback dapat dilihat di menu Contoh callback.' }}</span>
             </label>
             <label class="block font-bold">API Status
                 <select class="mt-2 block min-h-11 w-full rounded-xl border-slate-300 text-sm font-normal"

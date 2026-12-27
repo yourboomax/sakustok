@@ -78,7 +78,7 @@ class LogRetentionTest extends TestCase
 
         DB::enableQueryLog();
         $this->artisan('h2h:prune-logs --dry-run')
-            ->expectsTable(['Tabel', 'Hari', 'Akan dihapus (simulasi)'], $expected)->assertSuccessful();
+            ->expectsTable(['Tabel', 'Hari', 'Akan dihapus'], $expected)->assertSuccessful();
         $writes = collect(DB::getQueryLog())->reject(fn ($q) => str_starts_with($q['query'], 'select'));
         DB::disableQueryLog();
         $this->assertCount(0, $writes);

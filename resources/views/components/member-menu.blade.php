@@ -50,7 +50,7 @@
         ]],
         ['Monitoring', 'pulse', [
             ...$series('member.monitoring'),
-            'Webhook' => [route('integration.monitor'), request()->routeIs('integration.monitor')],
+            'Callback' => [route('integration.monitor'), request()->routeIs('integration.monitor')],
         ]],
         ['Dokumentasi API', 'api', [
             'Profile' => [route('docs').'#profile', false],
@@ -59,8 +59,8 @@
             'Game & Streaming' => [route('docs').'#game', false],
             'Callback' => [route('docs').'#callback', false],
             ...($canOperate ? [
-                'Callback Tester' => [route('integration.callback'), request()->routeIs('integration.callback')],
-                'Playground sandbox' => [route('integration.playground'), request()->routeIs('integration.playground')],
+                'Contoh callback' => [route('integration.callback'), request()->routeIs('integration.callback')],
+                'Playground' => [route('integration.playground'), request()->routeIs('integration.playground')],
             ] : []),
         ]],
         ...($reseller ? [

@@ -72,7 +72,7 @@
                     <div class="fund-information">
                         <p class="fund-caption">
                             @if (\App\Services\TradingMode::current() === 'mock')
-                                <strong>Simulasi deposit.</strong>
+                                <strong>Mode pengembangan.</strong>
                             @else
                                 <strong x-show="method !== 'BINANCE'">{{ app(\App\Services\ServiceReadiness::class)->message('Deposit') }}</strong>
                                 @isset($methods['BINANCE'])

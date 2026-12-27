@@ -59,7 +59,7 @@
                         @click="admin = '0'; percent = '0'; unique = false">Nolkan tarif</button>
             </div>
             <div x-cloak class="rounded-2xl bg-slate-50 p-4 text-sm leading-6 text-slate-700" role="status">
-                <p class="font-semibold">Simulasi nominal Rp100.000<span x-show="unique"> dengan contoh kode unik Rp458</span></p>
+                <p class="font-semibold">Contoh untuk nominal Rp100.000<span x-show="unique"> dengan contoh kode unik Rp458</span></p>
                 <p x-show="!example">Isi biaya Rp0–Rp10.000 dan potongan 0–10% dengan maksimal dua angka desimal.</p>
                 <div x-show="example" class="mt-2 grid gap-3 sm:grid-cols-3">
                     <p>Total bayar <strong class="block text-lg tabular-nums text-indigo-800" x-text="example?.total"></strong></p>

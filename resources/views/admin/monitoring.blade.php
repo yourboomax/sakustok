@@ -19,7 +19,7 @@
         @foreach ([
             ['Permintaan API', $apiCount, '24 jam terakhir', route('admin.monitor.logs', ['source' => 'api', 'recent' => 1])],
             ['Galat API', $apiErrors, 'HTTP 4xx dan 5xx · 24 jam', route('admin.monitor.logs', ['source' => 'api', 'recent' => 1, 'errors' => 1])],
-            ['Webhook tak terkirim', $webhookErrors, 'Percobaan gagal · 24 jam', route('admin.monitor.logs', ['source' => 'webhooks', 'recent' => 1, 'errors' => 1])],
+            ['Webhook tak terkirim', $webhookErrors, 'Pengiriman gagal · 24 jam', route('admin.monitor.logs', ['source' => 'webhooks', 'recent' => 1, 'errors' => 1])],
             ['Job gagal', $failedJobs, '24 jam terakhir', route('admin.monitor.logs', ['source' => 'jobs', 'recent' => 1])],
             ['Transaksi tertahan', $stale, 'Lebih dari 15 menit'.($awaiting ? ' · '.$awaiting.' di antaranya menunggu dikirim Omnisaku' : ''), route('admin.transactions.index', ['stale' => 1, 'mode' => 'production'])],
             ['Deposit ditandai', $deposits, 'Perlu verifikasi', route('admin.deposits.index', ['review' => 1])],

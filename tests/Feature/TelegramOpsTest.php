@@ -78,10 +78,10 @@ class TelegramOpsTest extends TestCase
     {
         $this->app->forgetInstance(TelegramTransport::class);
         $this->fake->append($this->success());
-        $this->assertSame('Simulasi tanpa pengiriman', $this->check());
+        $this->assertSame('Tanpa pengiriman', $this->check());
         config(['h2h.driver' => 'digiflazz', 'h2h.testing' => false]);
-        $this->assertSame('Simulasi tanpa pengiriman', $this->check());
-        $this->artisan('h2h:telegram --status')->expectsOutputToContain('Simulasi tanpa pengiriman')->assertSuccessful();
+        $this->assertSame('Tanpa pengiriman', $this->check());
+        $this->artisan('h2h:telegram --status')->expectsOutputToContain('Tanpa pengiriman')->assertSuccessful();
         $this->assertEmpty($this->history);
         $this->assertDatabaseMissing('telegram_ops', ['revision' => 1]);
     }
