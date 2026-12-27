@@ -34,6 +34,7 @@
             <section class="member-card buy-main">
                 <nav aria-label="Kategori layanan" class="buy-categories" data-live-links>
                     @foreach ($categories as $type => $label)
+                        @continue(empty($counts[$type]) && $initialCategory !== $type)
                         <a href="{{ route('orders.create', ['layanan' => $type]) }}" @if ($initialCategory === $type) aria-current="page" @endif class="buy-category" data-kind="{{ $type }}">
                             <x-category-icon :type="\App\Services\MemberServices::icon($type)" :size="30" />
                             <span>{{ $label }}</span>

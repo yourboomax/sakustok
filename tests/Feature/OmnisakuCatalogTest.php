@@ -196,6 +196,11 @@ class OmnisakuCatalogTest extends TestCase
         $this->assertEqualsCanonicalizing(['GAME-3', 'GAME-11'], array_column($page->viewData('products'), 'sku'));
         $page = $this->get('/beli?layanan=game&brand=Free%20Fire&region=my')->assertOk()->assertDontSee('Omnisaku');
         $this->assertSame(['GAME-4'], array_column($page->viewData('products'), 'sku'));
+        // Kategori tanpa produk tidak ditawarkan, tetapi tautannya tetap dapat dibuka.
+        foreach (['/beli', '/dashboard', '/daftar-harga'] as $path) {
+            $this->get($path)->assertOk()->assertSee('digital')->assertDontSee('layanan=social')->assertDontSee('value="social"', false);
+        }
+        $this->get('/beli?layanan=social')->assertOk()->assertSee('Belum ada produk di kategori ini.');
         $this->get('/beli?layanan=pulsa&brand=Telkomsel')->assertOk()->assertViewHas('regions', [])->assertSee('Nomor HP');
         $this->get('/daftar-harga?kategori=game&brand=Free%20Fire')->assertOk()->assertSee('Reguler (2)')->assertDontSee('Wilayah lain')->assertDontSee('Omnisaku');
     }

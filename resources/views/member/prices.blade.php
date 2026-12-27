@@ -15,7 +15,7 @@
             @endunless
         </x-slot:actions>
         <x-member-level />
-        <x-member-groups route="prices.index" :group="request('grup')" />
+        <x-member-groups route="prices.index" :group="request('grup')" :counts="$counts" />
         @if (request('grup') === 'social')
             <p class="text-sm text-slate-600">Harga berlaku per paket. Cek nominal dan format ID tujuan di detail produk sebelum memesan.</p>
         @endif
@@ -28,6 +28,7 @@
                     <select name="kategori" class="select-control">
                         <option value="">Semua</option>
                         @foreach ($categories as $type => $label)
+                            @continue(empty($counts[$type]) && request('kategori') !== $type)
                             <option value="{{ $type }}" @selected(request('kategori') === $type)>{{ $label }} ({{ number_format($counts[$type] ?? 0, 0, ',', '.') }})</option>
                         @endforeach
                     </select>
