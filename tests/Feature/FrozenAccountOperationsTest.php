@@ -223,7 +223,7 @@ class FrozenAccountOperationsTest extends TestCase
             match ($operation) {
                 'order' => app(TransactionService::class)->create($snapshot, self::ORDER),
                 'sandbox' => app(TransactionService::class)->create($snapshot, [...self::ORDER, 'sku' => 'TEST-SUCCESS'], 'sandbox'),
-                'deposit' => app(DepositService::class)->create($snapshot, ['method' => 'QRIS', 'amount' => 50000]),
+                'deposit' => app(DepositService::class)->create($snapshot, $this->reviewedDeposit($snapshot)),
                 'issue' => app(CredentialService::class)->issue($snapshot, 'sandbox', [], null),
                 'testimonial' => app(CompanyService::class)->testimonial($snapshot, ['display_name' => 'Ayu', 'quote' => 'Contoh ulasan member']),
             };
@@ -273,7 +273,7 @@ class FrozenAccountOperationsTest extends TestCase
         $this->changeStatus('unfreeze');
         Auth::forgetGuards();
         $this->get($history)->assertOk()->assertSee($continue);
-        $this->get($continue)->assertRedirect($bill->checkout_url);
+        $this->get($continue)->assertRedirect(route('deposits.show', $bill));
         $this->assertFunds(50000);
     }
 
@@ -285,21 +285,21 @@ class FrozenAccountOperationsTest extends TestCase
             'checkout_url' => 'https://tripay.co.id/checkout/REOPEN',
         ]);
         $snapshot = $this->member->fresh();
-        $this->assertSame($bill->checkout_url, $service->checkoutUrl($snapshot, $bill));
+        $this->assertTrue($bill->is($service->reopen($snapshot, $bill)));
         $this->changeStatus('freeze');
         try {
-            $service->checkoutUrl($snapshot, $bill);
+            $service->reopen($snapshot, $bill);
             $this->fail('Tautan pembayaran masih diberikan setelah pembekuan.');
         } catch (H2hException $error) {
             $this->assertSame('13', $error->reason);
             $this->assertSame(403, $error->http);
         }
         $this->changeStatus('unfreeze');
-        $this->assertSame($bill->checkout_url, $service->checkoutUrl($this->member->fresh(), $bill));
+        $this->assertTrue($bill->is($service->reopen($this->member->fresh(), $bill)));
         // Tagihan bisa masuk tinjauan setelah dimuat oleh route.
         $bill->fresh()->update(['needs_review' => true]);
         try {
-            $service->checkoutUrl($this->member->fresh(), $bill);
+            $service->reopen($this->member->fresh(), $bill);
             $this->fail('Tagihan yang perlu ditinjau masih dapat dibuka.');
         } catch (H2hException $error) {
             $this->assertSame('23', $error->reason);

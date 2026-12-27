@@ -2,12 +2,13 @@
 @php
     $menu = [
         'index' => ['Ringkasan', 'panel'], 'monitor.index' => ['Monitoring', 'sandi'],
-        'monitor.alerts' => ['Anti-fraud', 'kunci'], 'monitor.logs' => ['Semua log', 'panduan'],
+        'monitor.products' => ['Monitoring produk', 'panel'], 'monitor.alerts' => ['Anti-fraud', 'kunci'], 'monitor.logs' => ['Semua log', 'panduan'],
         'transactions.index' => ['Transaksi', 'panel'], 'approvals.index' => ['Persetujuan', 'kunci'],
         'deposits.index' => ['Deposit', 'saldo'], 'members.index' => ['Member', 'daftar'],
         'products.index' => ['Produk dan harga', 'panduan'], 'catalog.index' => ['Katalog pemasok', 'panel'],
         'reconciliation' => ['Rekonsiliasi', 'saldo'],
         'announcements.index' => ['Pengumuman', 'panduan'],
+        'transfers.index' => ['Transfer & voucher', 'saldo'], 'tickets.index' => ['Tiket bantuan', 'panduan'],
         'inbox' => ['Company', 'panduan'], 'settings' => ['Pengaturan', 'kunci'], 'audit' => ['Log audit', 'panduan'],
     ];
 @endphp

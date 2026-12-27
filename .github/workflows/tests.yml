@@ -21,6 +21,7 @@ jobs:
             matrix:
                 php: ['8.2', '8.4']
         name: Laravel 12, PHP ${{ matrix.php }} dan frontend
+        # Jangan diganti ke runner sendiri: di repo publik, PR dari luar dapat menjalankan kode di mesin itu.
         runs-on: ubuntu-latest
         timeout-minutes: 12
         steps:

@@ -59,9 +59,14 @@ class Transaction extends Model
      */
     public function inspectSerial(mixed $sn): array
     {
-        $type = is_string($sn) && preg_match('/[^\x00-\x7F]|^ADMIN-/i', $sn)
-            ? DB::table('categories')->join('products', 'products.category_id', '=', 'categories.id')
-                ->where('products.id', $this->product_id)->value('categories.type') : null;
+        $type = null;
+        if (is_string($sn) && preg_match('/[^\x00-\x7F]|^ADMIN-/i', $sn)) {
+            // Daftar pesanan memuat relasinya lebih dahulu, jadi tidak ada kueri per baris.
+            $type = $this->relationLoaded('product') && $this->product?->relationLoaded('category')
+                ? $this->product->category?->type
+                : DB::table('categories')->join('products', 'products.category_id', '=', 'categories.id')
+                    ->where('products.id', $this->product_id)->value('categories.type');
+        }
 
         return SerialNumber::inspect($sn, $type);
     }

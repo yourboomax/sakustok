@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 256 256">
+  <title>Sosial Media</title>
+  <defs>
+    <linearGradient id="face" x1="22%" y1="2%" x2="75%" y2="100%">
+      <stop stop-color="#ea7b74"/><stop offset=".5" stop-color="#d64d77"/><stop offset="1" stop-color="#a83876"/>
+    </linearGradient>
+  </defs>
+  <circle cx="128" cy="135" r="104" fill="#852c64"/>
+  <circle cx="128" cy="122" r="104" fill="url(#face)"/>
+  <circle cx="128" cy="122" r="91" stroke="#fff" stroke-opacity=".45" stroke-width="7" fill="none"/>
+  <path fill="#fff" d="M69 92q0-21 22-21h74q22 0 22 21v47q0 21-22 21h-19l-33 25v-25H91q-22 0-22-21z"/>
+  <path fill="#c9396d" d="M128 146c-9-8-34-24-34-39 0-21 24-25 34-9 10-16 34-12 34 9 0 15-25 31-34 39z"/>
+</svg>

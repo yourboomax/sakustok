@@ -13,6 +13,8 @@ use InvalidArgumentException;
 
 class WalletService
 {
+    use MemberTransfers;
+
     public function amount(int $userId): int
     {
         return (int) Balance::where('user_id', $userId)->value('amount');

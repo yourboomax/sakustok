@@ -3,8 +3,12 @@
 namespace App\Services;
 
 use App\Models\Product;
+use App\Services\Suppliers\SupplierRegistry;
+use App\Services\Suppliers\VipDriver;
+use App\Support\ProductInputProfile;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Query\Builder;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 class CatalogService
@@ -29,14 +33,43 @@ class CatalogService
     }
 
     /** Ringkasan layanan per kategori: [kategori => [[brand, jumlah produk], ...]]. */
-    public function brands(string $mode): array
+    public function brands(string $mode, array $slugs = []): array
     {
         return DB::table('products as p')->whereNull('p.deleted_at')->join('categories as c', 'c.id', '=', 'p.category_id')
             ->where('p.environment', $this->environment($mode))->whereNotNull('p.brand')
+            ->when($slugs, fn ($query) => $query->whereIn('c.slug', $slugs))
             ->groupBy('c.type', 'p.brand')->orderBy('c.type')->orderBy('p.brand')
             ->get(['c.type', 'p.brand', DB::raw('COUNT(*) AS total')])
             ->groupBy('type')->map(fn ($rows) => $rows->map(fn ($row) => ['brand' => $row->brand, 'total' => (int) $row->total])->values()->all())
             ->all();
+    }
+
+    /** Satu produk beserta format tujuannya, untuk diperiksa reseller sebelum memesan. */
+    public function detail(string $sku, string $mode, bool $special): array
+    {
+        $row = $this->products($mode, ['sku' => $sku, 'special' => $special])[0] ?? null;
+        // Kolasi MySQL tidak membedakan huruf besar dan kecil, sedangkan pemesanan membedakannya.
+        if ($row === null || $row['sku'] !== $sku) {
+            throw new H2hException('21', 'Produk tidak ditemukan.', 404);
+        }
+        $profile = ProductInputProfile::forProduct(Product::with('category:id,type')->where('sku', $sku)->firstOrFail());
+        $field = fn (string $key) => [
+            'format' => $profile[$key === 'zone' ? 'zone_profile' : 'input_profile'], 'pattern' => '^'.$profile[$key]['pattern'].'$',
+        ];
+
+        return [...$row, 'destination' => $field('destination'),
+            'zone' => $row['needs_zone'] ? [...$field('zone'), 'label' => $profile['zone_label']] : null];
+    }
+
+    /** Kategori dan merek yang saat ini benar-benar dapat dipesan. */
+    public function categories(string $mode, bool $special): array
+    {
+        return DB::query()->fromSub($this->query($mode, ['available' => true, 'special' => $special])->reorder(), 'items')
+            ->groupBy('category', 'brand')->orderBy('category')->orderBy('brand')->get(['category', 'brand', DB::raw('COUNT(*) AS total')])
+            ->groupBy('category')->map(fn ($rows, $category) => [
+                'category' => $category ?: null, 'products' => (int) $rows->sum('total'),
+                'brands' => $rows->map(fn ($row) => ['brand' => $row->brand, 'products' => (int) $row->total])->values()->all(),
+            ])->values()->all();
     }
 
     public function setFavorite(int $userId, string $sku, bool $save): void
@@ -56,15 +89,21 @@ class CatalogService
     private function query(string $mode, array $filters): Builder
     {
         // Seller harus menutup harga modal plus margin minimum; sama dengan aturan saat pesanan dibuat.
-        $supplier = $mode === 'sandbox' ? "s.supplier = 'sandbox'" : "s.supplier <> 'sandbox'";
+        // Nama pemasok hanya berasal dari konstanta kode.
+        $supplier = $mode === 'sandbox' ? "s.supplier = 'sandbox'"
+            : "s.supplier NOT IN ('".implode("', '", ['sandbox', ...SupplierRegistry::closed()])."')";
+        $special = $mode === 'production' && ($filters['special'] ?? false) === true;
         $covered = "EXISTS (SELECT 1 FROM supplier_products s WHERE s.product_id = p.id AND $supplier AND s.is_active = ? AND s.is_blocked = ?"
-            .' AND s.cost > 0 AND s.cost <= pp.price - CASE WHEN pp.min_margin > 0 THEN pp.min_margin ELSE 0 END)';
+            .' AND s.cost > 0 AND '.H2hPricing::coveredSql('pp', $special).')';
         $query = DB::table('products as p')->whereNull('p.deleted_at')
             ->leftJoin('categories as c', 'c.id', '=', 'p.category_id')
             ->leftJoin('product_prices as pp', fn ($join) => $join->on('pp.product_id', '=', 'p.id')->where('pp.tier', 'public'))
             ->where('p.environment', $this->environment($mode))
-            ->select('p.sku', 'p.name', 'p.description', 'p.process_estimate', 'p.notes', 'p.brand', 'p.needs_zone', 'p.status', 'c.type as category', 'pp.price')
+            ->select('p.sku', 'p.name', 'p.description', 'p.process_estimate', 'p.notes', 'p.brand', 'p.needs_zone', 'p.status', 'c.type as category')
+            ->selectRaw(H2hPricing::priceSql('pp', $special).' AS price')
             ->selectRaw($covered.' AS covered', [true, false])
+            ->when($filters['slugs'] ?? null, fn ($query, $slugs) => $query->whereIn('c.slug', $slugs))
+            ->when($filters['categories'] ?? null, fn ($query, $types) => $query->whereIn('c.type', $types))
             ->when($filters['category'] ?? null, fn ($query, $type) => $query->where('c.type', $type))
             ->when($filters['brand'] ?? null, fn ($query, $brand) => $query->where('p.brand', $brand))
             ->when(isset($filters['sku']), fn ($query) => $query->where('p.sku', $filters['sku']))
@@ -74,6 +113,7 @@ class CatalogService
             })
             ->orderBy('p.brand')->orderBy('p.sku');
         if (isset($filters['member'])) {
+            $query->selectRaw(H2hPricing::priceSql('pp', true).' AS special_price');
             $query->leftJoin('product_favorites as f', fn ($join) => $join->on('f.product_id', '=', 'p.id')->where('f.user_id', $filters['member']))
                 ->addSelect('f.product_id as favorite_id')
                 ->when($filters['favorites'], fn ($query) => $query->whereNotNull('f.product_id'));
@@ -91,7 +131,7 @@ class CatalogService
         $available = $sellable && $row->status === 'active' && (bool) $row->covered;
 
         return [
-            ...(property_exists($row, 'favorite_id') ? ['favorite' => $row->favorite_id !== null] : []),
+            ...(property_exists($row, 'favorite_id') ? ['favorite' => $row->favorite_id !== null, 'special_price' => (int) $row->special_price] : []),
             'sku' => $row->sku, 'name' => $row->name, 'brand' => $row->brand, 'needs_zone' => (bool) $row->needs_zone,
             'description' => $row->description, 'notes' => $row->notes,
             'process_estimate' => $row->process_estimate === null ? null : (int) $row->process_estimate,
@@ -155,7 +195,18 @@ class CatalogService
             throw new H2hException('23', 'Periksa User ID dan Zone ID.');
         }
         if ($product->environment !== 'sandbox' && ! ($product->environment === 'mock' && app()->runningUnitTests())) {
-            throw new H2hException('22', 'Verifikasi nama pemain belum tersedia.', 503);
+            $game = config('partners.vip.nickname.'.H2hPricing::brand((string) $product->brand));
+            if (! VipDriver::enabled() || ! is_string($game)) {
+                throw new H2hException('22', 'Verifikasi nama pemain belum tersedia.', 503);
+            }
+            $zone = $input['zone'] ?? null;
+            $nickname = Cache::remember('nickname:'.hash('sha256', json_encode([$game, $input['destination'], $zone], JSON_THROW_ON_ERROR)), 600,
+                fn () => app(VipDriver::class)->nickname($game, $input['destination'], $zone));
+            if ($nickname === null) {
+                throw new H2hException('23', 'Nama pemain tidak ditemukan. Periksa ID dan zona.');
+            }
+
+            return [...$input, 'nickname' => $nickname, 'simulated' => false];
         }
 
         return [...$input, 'nickname' => 'Sandbox-'.substr($input['destination'], -4), 'simulated' => true];

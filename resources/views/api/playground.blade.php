@@ -1,13 +1,13 @@
-<x-app-layout title="Playground sandbox">
+<x-app-layout :title="$callback ? 'Callback Tester' : 'Playground sandbox'">
     <div class="mx-auto max-w-6xl space-y-5 px-4 py-6 text-sm sm:px-6">
         <a href="{{ route('credentials.index') }}" class="font-semibold text-indigo-700">← Integrasi API H2H</a>
         <header class="portal-hero rounded-3xl p-6 sm:p-8">
             <p class="font-bold uppercase tracking-widest text-indigo-100">Sandbox · Simulasi lokal</p>
-            <h1 class="my-2 text-2xl font-bold sm:text-3xl">Playground API H2H</h1>
+            <h1 class="my-2 text-2xl font-bold sm:text-3xl">{{ $callback ? 'Callback Tester' : 'Playground API H2H' }}</h1>
             <p>Tanpa kunci asli, pesanan, perubahan saldo atau pengiriman keluar. Semua tujuan dan data transaksi bersifat fiktif.</p>
         </header>
         <div class="grid items-start gap-5 lg:grid-cols-3">
-            <form method="POST" action="{{ route('integration.playground') }}" class="member-card space-y-4" x-data="{ action: @js($action) }">
+            <form method="POST" action="{{ route($callback ? 'integration.callback' : 'integration.playground') }}" class="member-card space-y-4" x-data="{ action: @js($action) }">
                 @csrf
                 <label class="block font-semibold">Pilih aksi
                     <select name="action" x-model="action" class="mt-2 block w-full rounded-xl border-slate-300 text-sm">
@@ -27,7 +27,7 @@
                 </label>
                 <p class="leading-6 text-slate-600">Setiap transaksi membuat referensi baru. Lima referensi terakhir tersedia selama sesi ini.</p>
                 <button class="w-full rounded-xl bg-indigo-700 p-3 font-bold text-white hover:bg-indigo-800">Jalankan simulasi</button>
-                <a class="block text-center font-semibold text-indigo-700" href="{{ route('docs') }}">Panduan tanda tangan API ↗</a>
+                <a class="block text-center font-semibold text-indigo-700" href="{{ route('docs') }}#autentikasi">Panduan tanda tangan API</a>
             </form>
             <section class="min-w-0 space-y-4 lg:col-span-2">
                 @if (isset($result['error']))
@@ -59,9 +59,15 @@
                     @endforeach
                 @else
                     <div class="member-card space-y-3 leading-6">
+                        @if ($callback)
+                            <h2 class="text-lg font-bold">Simulasikan callback ke toko</h2>
+                            <p>Pilih transaksi sukses atau gagal, lalu jalankan simulasi. Salin contoh webhook ke lingkungan uji toko Anda. Nilai tanda tangan pada contoh hanya penanda.</p>
+                            <a class="inline-block font-semibold text-indigo-800 underline" href="{{ route('docs') }}#callback">Panduan memeriksa tanda tangan</a>
+                        @else
                         <h2 class="text-lg font-bold">Mulai dari cek saldo</h2>
                         <p>Jalankan simulasi untuk melihat permintaan dan respons. Lalu pilih produk dan coba transaksi sukses, gagal atau pending.</p>
                         <p>Gunakan tombol cek status untuk menelusuri transaksi yang sama. Transaksi final juga menampilkan contoh webhook.</p>
+                        @endif
                     </div>
                 @endif
             </section>

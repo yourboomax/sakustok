@@ -45,6 +45,14 @@ class SecurityHeaders
             "base-uri 'self'",
             "object-src 'none'",
         ]));
+        if ($request->routeIs('tools.authenticator')) {
+            $headers->set('Referrer-Policy', 'no-referrer');
+            $headers->set('Content-Security-Policy', implode('; ', [
+                "default-src 'none'", "script-src 'self'", "style-src 'self'", "font-src 'self'",
+                "img-src 'self'", "connect-src 'none'", "form-action 'none'", "frame-ancestors 'none'",
+                "base-uri 'none'", "object-src 'none'",
+            ]));
+        }
         $headers->remove('X-Powered-By');
 
         return $response;

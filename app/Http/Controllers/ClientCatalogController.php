@@ -21,7 +21,7 @@ class ClientCatalogController
     public function csv(Request $request, CatalogService $catalog): StreamedResponse
     {
         abort_if($request->user()->isFrozen(), 403);
-        $products = $catalog->products('production');
+        $products = $catalog->products('production', ['special' => $request->user()->isSpecial()]);
 
         return response()->streamDownload(function () use ($products) {
             $stream = fopen('php://output', 'w');

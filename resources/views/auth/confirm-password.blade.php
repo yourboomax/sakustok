@@ -1,6 +1,7 @@
-<x-guest-layout>
+<x-guest-layout title="Konfirmasi kata sandi">
+    <h1 class="mb-2 text-2xl font-bold tracking-tight">Konfirmasi kata sandi</h1>
     <div class="mb-4 text-sm text-gray-600">
-        {{ __('This is a secure area of the application. Please confirm your password before continuing.') }}
+        Masukkan kata sandi akun untuk melanjutkan.
     </div>
 
     <form method="POST" action="{{ route('password.confirm') }}">
@@ -8,7 +9,7 @@
 
         <!-- Password -->
         <div>
-            <x-input-label for="password" :value="__('Password')" />
+            <x-input-label for="password" value="Kata sandi" />
 
             <x-text-input id="password" class="block mt-1 w-full"
                             type="password"
@@ -19,9 +20,7 @@
         </div>
 
         <div class="flex justify-end mt-4">
-            <x-primary-button>
-                {{ __('Confirm') }}
-            </x-primary-button>
+            <button type="submit" class="sks-primary w-full">Konfirmasi</button>
         </div>
     </form>
 </x-guest-layout>

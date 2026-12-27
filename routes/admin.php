@@ -1,10 +1,15 @@
 <?php
 
 use App\Http\Controllers\Admin\ApprovalController;
+use App\Http\Controllers\Admin\BinanceController;
+use App\Http\Controllers\Admin\ProductMonitorController;
 use App\Http\Controllers\AdminController;
 use App\Http\Controllers\MonitoringController;
+use App\Http\Controllers\NetworkController;
+use App\Http\Controllers\PriceSimulationController;
 use App\Http\Controllers\SellerComparisonController;
 use App\Http\Controllers\SupplierCatalogController;
+use App\Http\Controllers\TicketController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('admin')->name('admin.')->controller(AdminController::class)
@@ -13,20 +18,23 @@ Route::prefix('admin')->name('admin.')->controller(AdminController::class)
         Route::get('/pemasok/{id?}', [SellerComparisonController::class, '__invoke'])->whereNumber('id')->name('sellers');
         Route::prefix('monitoring')->name('monitor.')->controller(MonitoringController::class)->group(function () {
             Route::get('/', 'index')->name('index');
+            Route::get('/produk', [ProductMonitorController::class, '__invoke'])->name('products');
             Route::get('/log', 'logs')->name('logs');
             Route::get('/anti-fraud', 'alerts')->name('alerts');
             Route::get('/anti-fraud/{alert}', 'alert')->whereNumber('alert')->name('alerts.show');
             Route::post('/scan', 'scan')->middleware('throttle:3,1,admin-scan')->name('scan');
             Route::post('/anti-fraud/{alert}', 'review')->whereNumber('alert')->middleware('throttle:30,1,admin-review')->name('review');
         });
+        Route::get('/premium', 'transfers')->name('transfers.index');
         Route::get('/member', 'members')->name('members.index');
         Route::get('/member/baru', 'memberForm')->name('members.create');
         Route::get('/member/{member}/edit', 'memberForm')->whereNumber('member')->name('members.edit');
         Route::get('/member/{member}', 'member')->name('members.show');
         Route::get('/transaksi', 'transactions')->name('transactions.index');
-    Route::get('/transaksi/unduh', 'exportTransactions')->middleware('throttle:10,1,admin-csv')->name('transactions.export');
+        Route::get('/transaksi/unduh', 'exportTransactions')->middleware('throttle:10,1,admin-csv')->name('transactions.export');
         Route::get('/transaksi/{transaction}', 'transaction')->name('transactions.show');
         Route::get('/deposit', 'deposits')->name('deposits.index');
+        Route::get('/deposit/binance', [BinanceController::class, 'index'])->name('binance.index');
         Route::get('/deposit/unduh', 'exportDeposits')->middleware('throttle:10,1,admin-deposit-csv')->name('deposits.export');
         Route::get('/deposit/aktivasi', 'depositActivation')->name('deposits.activation');
         Route::prefix('katalog')->name('catalog.')->controller(SupplierCatalogController::class)->group(function () {
@@ -38,22 +46,26 @@ Route::prefix('admin')->name('admin.')->controller(AdminController::class)
             Route::get('/{offer}', 'show')->whereNumber('offer')->name('show');
             Route::post('/{offer}', 'store')->whereNumber('offer')->middleware('throttle:5,1,admin-sensitive')->name('store');
         });
-        Route::match(['get', 'post'], '/simulasi-harga/{product?}', [\App\Http\Controllers\PriceSimulationController::class, '__invoke'])->whereNumber('product')->name('simulation');
+        Route::match(['get', 'post'], '/simulasi-harga/{product?}', [PriceSimulationController::class, '__invoke'])->whereNumber('product')->name('simulation');
         Route::get('/produk', 'products')->name('products.index');
         Route::get('/produk/massal', 'bulkProducts')->name('products.bulk');
         Route::get('/produk/baru', 'product')->name('products.create');
         Route::get('/produk/{product}', 'product')->name('products.show');
         Route::get('/rekonsiliasi', 'reconciliation')->middleware('throttle:30,1,admin-finance')->name('reconciliation');
         Route::get('/pengumuman', 'announcements')->name('announcements.index');
-    Route::post('/pengumuman/{announcement?}', 'saveAnnouncement')->whereNumber('announcement')->middleware('throttle:5,1,admin-sensitive')->name('announcements.save');
+        Route::post('/pengumuman/{announcement?}', 'saveAnnouncement')->whereNumber('announcement')->middleware('throttle:5,1,admin-sensitive')->name('announcements.save');
         Route::get('/pengaturan', 'settings')->name('settings');
         Route::get('/pengaturan/retensi-log', 'logRetention')->name('retention');
+        Route::get('/tiket', [TicketController::class, 'index'])->name('tickets.index');
+        Route::get('/tiket/{ticket}', [TicketController::class, 'show'])->whereNumber('ticket')->name('tickets.show');
         Route::get('/company', 'inbox')->name('inbox');
         Route::get('/audit', 'audit')->name('audit');
         Route::get('/persetujuan', [ApprovalController::class, 'index'])->name('approvals.index');
         Route::get('/persetujuan/{approval}/artefak', [ApprovalController::class, 'artifact'])->whereNumber('approval')->middleware('throttle:30,1,admin-artifact')->name('approvals.artifact');
 
         Route::middleware('throttle:30,1,admin-actions')->group(function () {
+            Route::post('/tiket/{ticket}', [TicketController::class, 'reply'])->whereNumber('ticket')->name('tickets.reply');
+            Route::patch('/tiket/{ticket}/selesai', [TicketController::class, 'close'])->whereNumber('ticket')->name('tickets.close');
             Route::post('/saldo', 'refresh')->middleware('throttle:5,1,admin-sensitive')->name('balance');
             Route::post('/member', 'storeMember')->middleware('throttle:5,1,admin-sensitive')->name('members.store');
             Route::post('/member/{member}/edit', 'saveMemberProfile')->whereNumber('member')->middleware('throttle:5,1,admin-sensitive')->name('members.profile');
@@ -62,6 +74,12 @@ Route::prefix('admin')->name('admin.')->controller(AdminController::class)
             Route::post('/persetujuan/{approval}', [ApprovalController::class, 'decide'])->whereNumber('approval')->middleware('throttle:5,1,admin-sensitive')->name('approvals.decide');
             Route::post('/transaksi/{transaction}/webhook', [ApprovalController::class, 'resendWebhook'])->middleware('throttle:5,1,admin-sensitive')->name('transactions.webhook');
             Route::post('/transaksi/{transaction}', 'updateTransaction')->middleware('throttle:5,1,admin-sensitive')->name('transactions.update');
+            Route::put('/deposit/binance/pengaturan', [BinanceController::class, 'settings'])
+                ->middleware('throttle:5,1,admin-sensitive')->name('binance.settings');
+            Route::post('/deposit/binance/kurs', [BinanceController::class, 'refresh'])
+                ->middleware('throttle:2,1,binance-rate')->name('binance.rate');
+            Route::post('/deposit/binance/{deposit}', [BinanceController::class, 'propose'])->whereNumber('deposit')
+                ->middleware('throttle:5,1,admin-sensitive')->name('binance.propose');
             Route::post('/deposit/aktivasi', 'updateDepositActivation')->middleware('throttle:5,1,admin-sensitive')->name('deposits.activation.update');
             Route::post('/deposit/{deposit}', 'updateDeposit')->whereNumber('deposit')->middleware('throttle:5,1,admin-sensitive')->name('deposits.update');
             // Didaftarkan sebelum /produk/{product?} agar "massal" tidak terbaca sebagai ID produk.
@@ -74,7 +92,11 @@ Route::prefix('admin')->name('admin.')->controller(AdminController::class)
             Route::post('/produk/{product}/seller/{seller?}', 'saveSeller')->name('sellers.save');
             Route::post('/kategori/{category?}', 'saveCategory')->name('categories.save');
             Route::post('/rekonsiliasi', 'report')->name('report');
+            Route::post('/pengaturan/harga-h2h', 'configureBrand')->middleware('throttle:5,1,admin-sensitive')->name('pricing.brand');
+            Route::post('/member/{member}/premium', [NetworkController::class, 'premium'])->whereNumber('member')->middleware('throttle:5,1,admin-sensitive')->name('members.premium');
+            Route::post('/member/{member}/pulihkan-spesial', 'restoreSpecial')->whereNumber('member')->middleware('throttle:5,1,admin-sensitive')->name('members.restore-special');
             Route::post('/pengaturan', 'configure')->middleware('throttle:5,1,admin-sensitive')->name('configure');
+            Route::post('/pengaturan/tarif-deposit', 'updateDepositTariff')->middleware('throttle:5,1,admin-sensitive')->name('deposit-tariff.update');
             Route::post('/pengaturan/metode-deposit', 'updateDepositMethods')->middleware('throttle:5,1,admin-sensitive')->name('deposit-methods.update');
             Route::post('/pengaturan/retensi-log', 'updateLogRetention')->middleware('throttle:5,1,admin-sensitive')->name('retention.update');
             Route::post('/company', 'company')->name('company');

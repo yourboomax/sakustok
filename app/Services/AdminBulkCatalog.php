@@ -68,6 +68,7 @@ class AdminBulkCatalog
                 if ($priceChanged) {
                     $product->price()->updateOrCreate(['tier' => 'public'], [
                         'price' => $row['new_price'], 'min_margin' => $row['min_margin'],
+                        'special_price' => null, 'special_bps' => 0,
                     ]);
                 }
                 if ($statusChanged) {
@@ -130,7 +131,7 @@ class AdminBulkCatalog
             $status = $input['status'] ?? null;
             $newStatus = $status ?? $product->status;
             $cost = $this->lowestCost($product);
-            $floor = $cost === null ? null : $cost + $margin;
+            $floor = $cost === null ? null : H2hPricing::price($cost, $margin, $product->price?->markup_bps ?? 0);
             $priceChanged = $newPrice !== $oldPrice;
             $activating = $newStatus === 'active' && $product->status !== 'active';
             // Harga yang akan disimpan harus tetap dalam batas yang diterima form produk biasa.

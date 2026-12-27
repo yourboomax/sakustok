@@ -6,16 +6,14 @@
     <title>Status layanan · SakuStok H2H</title>
     <meta name="description" content="Periksa kesiapan layanan pembelian dan deposit SakuStok.">
     <x-site-icons />
-    @vite('resources/css/app.css')
+    @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
 <body class="portal-home min-h-screen font-sans antialiased">
-    <header class="portal-hero">
-        <div class="mx-auto max-w-3xl px-5 pb-16 pt-6 sm:px-8 sm:pb-20">
-            <a class="inline-flex min-h-11 items-center" href="{{ route('home') }}">
-                <img width="182" height="32" src="{{ asset('images/sakustok/sakustok-h2h-dark.svg') }}" alt="SakuStok H2H">
-            </a>
-            <h1 class="mt-8 text-3xl font-bold tracking-tight sm:text-4xl">Status layanan</h1>
-            <p class="mt-3 text-sm text-teal-100">Diperbarui {{ $asOf }} WIB</p>
+    <x-site-header />
+    <header class="site-section-title">
+        <div class="mx-auto max-w-3xl px-5 pb-16 pt-10 sm:px-8 sm:pb-20">
+            <h1 class="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">Status layanan</h1>
+            <p class="mt-3 text-sm font-medium text-indigo-800">Diperbarui {{ $asOf }} WIB</p>
         </div>
     </header>
     <main class="relative mx-auto -mt-9 max-w-3xl px-5 pb-12 sm:px-8">

@@ -61,10 +61,10 @@ final class SerialNumber
     private const SCRIPT = '\p{Thai}\p{Lao}\p{Khmer}\p{Myanmar}\p{Javanese}\p{Balinese}\p{Sundanese}\p{Devanagari}\p{Tamil}\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}';
 
     // Kata kunci kuat: cukup muncul di mana saja. "Bestseller" adalah nama produk, bukan kontak.
-    private const STRONG = '~digiflazz|whatsapp|telegram|(?<!best)seller|hubungi|kontak~i';
+    private const STRONG = '~digiflazz|omnisaku|vip[\s._-]*payment|whatsapp|telegram|(?<!best)seller|hubungi|kontak~i';
 
     // Setelah pemisah dibuang dan angka pengganti huruf dilipat: "tele-gram", "wh4tsapp".
-    private const DISGUISED = '~digiflazz|whatsapp|telegram|hubungi|(?<!best)seller|kontak~i';
+    private const DISGUISED = '~digiflazz|omnisaku|vippayment|whatsapp|telegram|hubungi|(?<!best)seller|kontak~i';
 
     private const URL = '~https?:|www\.|(?<!:)//~i';
 

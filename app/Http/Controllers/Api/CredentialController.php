@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Actions\MemberPanel;
 use App\Http\Requests\CreateCredentialRequest;
 use App\Http\Requests\RevokeCredentialRequest;
+use App\Http\Requests\UpdateCredentialRequest;
 use App\Services\CredentialService;
 use App\Services\WebhookService;
 use Illuminate\Http\RedirectResponse;
@@ -22,9 +23,18 @@ class CredentialController
     public function store(CreateCredentialRequest $request, CredentialService $service, MemberPanel $panel): Response
     {
         $issued = $service->issue($request->user(), $request->validated('mode'),
-            $request->validated('ip_whitelist') ?? [], $request->validated('webhook_url'), $request->ip());
+            $request->validated('ip_whitelist') ?? [], $request->validated('webhook_url'), $request->ip(), $request->validated('version'));
 
         return response()->view('api.credentials', ['issued' => $issued, ...$panel->integration($request->user())])
+            ->header('Cache-Control', 'no-store');
+    }
+
+    public function update(UpdateCredentialRequest $request, CredentialService $service, string $mode): RedirectResponse
+    {
+        $service->updateConnection($request->user(), $mode, $request->validated('ip_whitelist') ?? [],
+            $request->validated('webhook_url'), $request->validated('version'), $request->ip());
+
+        return redirect()->route('credentials.index', ['mode' => $mode])->with('status', 'Pengaturan tersimpan. API key dan secret tetap sama.')
             ->header('Cache-Control', 'no-store');
     }
 
@@ -51,7 +61,7 @@ class CredentialController
             : "API key {$label} sudah dicabut sebelumnya.";
 
         return redirect()->route('credentials.index')
-            ->with('status', $message)
+            ->with('status', $message)->with('credential_mode', $mode)
             ->header('Cache-Control', 'no-store');
     }
 }

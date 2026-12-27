@@ -64,9 +64,14 @@ class ServiceReadinessTest extends TestCase
         $this->actingAs($member)->get('/deposit')->assertOk()->assertViewHas('depositsEnabled', true);
         Http::assertNothingSent();
         $this->assertDatabaseMissing('settings', ['key' => 'trading_mode']);
-        Http::fake(['*' => Http::response([], 503)]);
-        $this->post('/deposit', ['method' => 'QRIS', 'amount' => 50000])->assertSessionHasErrors('h2h');
-        Http::assertSentCount(1);
+        Http::fake([
+            'https://tripay.co.id/api/merchant/fee-calculator*' => Http::response(['success' => true, 'data' => [
+                ['code' => 'QRIS', 'total_fee' => ['merchant' => 350, 'customer' => 0]],
+            ]]),
+            'https://tripay.co.id/api/transaction/create' => Http::response([], 503),
+        ]);
+        $this->confirmDeposit(['method' => 'QRIS', 'amount' => 50000])->assertSessionHasErrors('h2h');
+        Http::assertSentCount(2);
         $this->assertTrue(Deposit::sole()->needs_review);
     }
 

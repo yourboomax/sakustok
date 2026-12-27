@@ -3,6 +3,8 @@
 namespace App\Providers;
 
 use App\Models\User;
+use App\Services\Games\MimihRegionLookup;
+use App\Services\Games\RegionLookup;
 use App\Services\SecurityEvents;
 use App\Services\Suppliers\DigiflazzDriver;
 use App\Services\Suppliers\MockDriver;
@@ -28,6 +30,7 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         Gate::define('access-panel', fn (User $user) => $user->role !== 'admin' || ! $user->isFrozen());
+        Gate::define('reseller', fn (User $user) => $user->role === 'member' && $user->hasVerifiedEmail() && ! $user->isFrozen());
         Gate::define('active-account', fn (User $user) => ! $user->isFrozen());
         Gate::define('admin', fn (User $user) => $user->isAdmin());
         Paginator::defaultView('components.pagination');
@@ -57,6 +60,7 @@ class AppServiceProvider extends ServiceProvider
 
     public function register(): void
     {
+        $this->app->bind(RegionLookup::class, MimihRegionLookup::class);
         $this->app->bind(SupplierDriver::class, fn () => TradingMode::current() === 'mock'
             ? new MockDriver : new DigiflazzDriver);
     }

@@ -29,7 +29,7 @@
             </label>
             <x-input-error :messages="$errors->get('terms')" class="mt-1" />
         </div>
-        <x-portal-action icon="daftar" class="w-full">Daftar gratis</x-portal-action>
+        <button type="submit" class="sks-primary w-full"><img src="{{ asset('images/sakustok/services/tombol/ikon-daftar.svg') }}" width="19" height="19" alt="">Daftar gratis</button>
     </form>
     <p class="mt-5 text-center text-sm">Sudah punya akun? <a class="font-bold text-indigo-700 hover:underline" href="{{ route('login') }}">Masuk</a></p>
 </x-guest-layout>

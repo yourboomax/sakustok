@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Http\Middleware\AuthenticateH2h;
 use App\Services\Deposits\DepositMethods;
+use App\Services\Suppliers\SupplierRegistry;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
@@ -62,7 +63,8 @@ final class ReleaseInspection
             return false;
         }
         $entries = json_decode(file_get_contents($manifest), true, flags: JSON_THROW_ON_ERROR);
-        foreach (['resources/css/app.css' => '.css', 'resources/js/app.js' => '.js'] as $key => $extension) {
+        foreach (['resources/css/app.css' => '.css', 'resources/js/app.js' => '.js',
+            'resources/js/authenticator.js' => '.js'] as $key => $extension) {
             if (($entries[$key]['isEntry'] ?? false) !== true || ! str_ends_with($entries[$key]['file'] ?? '', $extension)) {
                 return false;
             }
@@ -104,7 +106,9 @@ final class ReleaseInspection
                 return false;
             }
         }
-        foreach (['balance' => 'GET', 'products' => 'GET', 'check-id' => 'POST', 'transactions' => 'POST', 'transactions/probe' => 'GET'] as $path => $method) {
+        foreach (['balance' => 'GET', 'products' => 'GET', 'products/probe' => 'GET', 'categories' => 'GET', 'check-id' => 'POST',
+            'transactions' => 'POST', 'transactions/probe' => 'GET', 'transactions/search' => 'POST', 'transactions/delivery' => 'POST',
+            'mutations/search' => 'POST'] as $path => $method) {
             $route = $routes->match(Request::create('/api/v1/'.$path, $method));
             if (! in_array(AuthenticateH2h::class, $route->middleware(), true)) {
                 return false;
@@ -129,19 +133,27 @@ final class ReleaseInspection
     {
         foreach ([
             'products' => ['description', 'process_estimate', 'notes', 'deleted_at', 'resume_on_sync'],
-            'deposits' => ['invoice_mac', 'checked_at', 'check_count', 'check_result', 'needs_review'],
+            'deposits' => ['manual_submitted_at', 'manual_proof', 'manual_proof_hash', 'manual_receipt_hash', 'manual_approval_id', 'unique_code', 'reserved_total', 'payment_data', 'quote_id', 'terms_accepted_at', 'admin_fee', 'deduction_bps', 'deduction', 'merchant_fee', 'invoice_mac', 'checked_at', 'check_count', 'check_result', 'needs_review'],
             'transactions' => ['send_token', 'buyer_hash', 'needs_review', 'max_cost'],
             'api_credentials' => ['revoked_at', 'revoked_reason'],
             'balance_mutations' => ['amount', 'balance_after'],
+            'member_transfers' => ['sender_id', 'recipient_id', 'kind', 'amount', 'status', 'expires_at', 'source_mac'],
+            'users' => ['partner_code', 'security_pin_hash', 'low_balance_threshold'],
+            'member_tickets' => ['user_id', 'status', 'transaction_id', 'deposit_id', 'subject', 'topic'],
+            'ticket_replies' => ['ticket_id', 'actor_id', 'by_admin', 'body'],
         ] as $table => $columns) {
             if (! Schema::hasColumns($table, $columns)) {
                 return false;
             }
         }
         foreach ([
+            ['member_tickets', ['user_id', 'request_id']], ['ticket_replies', ['actor_id', 'request_id']],
+            ['member_transfers', ['sender_id', 'request_id']], ['member_transfers', ['code_hash']],
+            ['reseller_links', ['member_id']], ['users', ['partner_code']],
             ['balances', ['user_id']], ['transactions', ['user_id', 'ref_id']],
             ['balance_mutations', ['reference_type', 'reference_id', 'type']],
-            ['deposits', ['merchant_ref']], ['deposits', ['gateway_ref']],
+            ['deposits', ['manual_proof_hash']], ['deposits', ['manual_receipt_hash']], ['deposits', ['manual_approval_id']],
+            ['deposits', ['merchant_ref']], ['deposits', ['gateway_ref']], ['deposits', ['quote_id']], ['deposits', ['reserved_total', 'method', 'environment']],
             ['api_credentials', ['api_key_hash']], ['api_credentials', ['user_id', 'mode']],
         ] as [$table, $columns]) {
             if (! Schema::hasIndex($table, $columns, 'unique')) {
@@ -152,7 +164,8 @@ final class ReleaseInspection
         if (in_array($connection->getDriverName(), ['mysql', 'mariadb'], true)) {
             $engines = array_column(Schema::getTables($connection->getDatabaseName()), 'engine', 'name');
             foreach (['users', 'settings', 'api_credentials', 'products', 'product_prices', 'supplier_products',
-                'transactions', 'transaction_attempts', 'balances', 'balance_mutations', 'deposits'] as $table) {
+                'transactions', 'transaction_attempts', 'balances', 'balance_mutations', 'deposits', 'member_transfers', 'reseller_links',
+                'member_tickets', 'ticket_replies'] as $table) {
                 if (strtolower($engines[$connection->getTablePrefix().$table] ?? '') !== 'innodb') {
                     return false;
                 }
@@ -175,10 +188,10 @@ final class ReleaseInspection
             'resume_on_sync' => (clone $products)->where('resume_on_sync', true)->count(),
             'production_keys' => DB::table('api_credentials')->where('mode', 'production')->whereNull('revoked_at')->count(),
             'orders_review' => (clone $orders)->where('needs_review', true)->count(),
-            'pending_over_15m' => (clone $orders)->where('status', 'pending')->where('created_at', '<', now()->subMinutes(15))->count(),
+            'pending_over_15m' => SupplierRegistry::overdue(clone $orders)->count(),
             'pending_claims' => (clone $orders)->where('status', 'pending')->whereNotNull('send_token')->count(),
             'deposits_review' => (clone $deposits)->where('needs_review', true)->count(),
-            'unpaid_overdue' => (clone $deposits)->where('status', 'unpaid')->where('expired_at', '<=', now())->count(),
+            'unpaid_overdue' => (clone $deposits)->where('status', 'unpaid')->whereNull('manual_submitted_at')->where('expired_at', '<=', now())->count(),
             'active_methods' => count(DepositMethods::active()),
             'failed_jobs_24h' => DB::table('failed_jobs')->where('failed_at', '>=', now()->subDay())->count(),
             'jobs_over_10m' => DB::table('jobs')->where('available_at', '<', now()->subMinutes(10)->timestamp)->count(),

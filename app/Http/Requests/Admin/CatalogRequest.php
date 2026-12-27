@@ -14,7 +14,7 @@ class CatalogRequest extends FormRequest
             return [
                 'name' => ['required', 'string', 'max:80'],
                 'slug' => ['required', 'alpha_dash:ascii', 'max:80', Rule::unique('categories')->ignore($this->route('category'))],
-                'type' => ['required', 'in:game,pulsa,data,voucher,ppob,streaming'],
+                'type' => ['required', 'in:game,pulsa,data,voucher,ppob,streaming,social,digital'],
             ];
         }
 

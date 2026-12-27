@@ -8,6 +8,7 @@ use App\Http\Requests\Member\FavoriteRequest;
 use App\Http\Requests\Member\HistoryRequest;
 use App\Http\Requests\OrderRequest;
 use App\Services\CatalogService;
+use App\Services\DigitalDelivery;
 use App\Services\TransactionService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -27,7 +28,16 @@ class MemberController
 
     public function buy(CatalogFilterRequest $request): View
     {
-        return view('member.buy', $this->panel->buy($request->user(), $request->validated()));
+        $data = $this->panel->buy($request->user(), $request->validated());
+        $target = $request->session()->get('mlbb_target');
+        // Hanya pengalihan dari hasil yang dipilih di tab ini yang boleh mengisi ID.
+        if (($target['owner'] ?? null) === $request->user()->id && ($target['until'] ?? 0) > now()->timestamp
+            && isset($target['selection']) && $target['selection'] === $request->query('pilihan')
+            && $target['brand'] === ($data['initialBrand'] ?? null)) {
+            $data['verifiedTarget'] = $target;
+        }
+
+        return view('member.buy', $data);
     }
 
     public function reorder(Request $request, int $order): Response
@@ -64,7 +74,8 @@ class MemberController
         $found = $this->panel->orderDetail($request->user(), $order);
         abort_if($found === null, 404);
 
-        return view('member.order', ['order' => $found]);
+        return view('member.order', ['order' => $found, 'digital' => DigitalDelivery::available($found),
+            'preparing' => DigitalDelivery::preparing($found)]);
     }
 
     /** Dipakai polling JS halaman riwayat; dibatasi throttle di route dan hanya milik user. */
@@ -105,6 +116,6 @@ class MemberController
 
     public function report(CatalogFilterRequest $request): View
     {
-        return view('member.report', $this->panel->report($request->user(), $request->validated('periode') ?? 'today'));
+        return view('member.report', $this->panel->report($request->user(), $request->validated('periode') ?? 'today', $request->validated('grup')));
     }
 }

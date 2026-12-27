@@ -58,7 +58,7 @@ class DepositQuotaAndActivationTest extends TestCase
             $this->makeDeposit(['user_id' => $this->member->id, 'merchant_ref' => 'INV-'.$i, 'gateway_ref' => 'REF-'.$i]);
         }
         try {
-            app(DepositService::class)->create($this->member, ['method' => 'QRIS', 'amount' => 50000]);
+            app(DepositService::class)->create($this->member, $this->reviewedDeposit($this->member));
             $this->fail('Tagihan keempat harus ditolak saat kuota penuh.');
         } catch (H2hException $error) {
             $this->assertSame('29', $error->reason);
@@ -69,12 +69,12 @@ class DepositQuotaAndActivationTest extends TestCase
 
         // Tagihan yang sudah dibayar tidak memakai kuota.
         Deposit::where('merchant_ref', 'INV-1')->update(['status' => 'paid', 'paid_at' => now()]);
-        app(DepositService::class)->create($this->member, ['method' => 'QRIS', 'amount' => 50000]);
+        app(DepositService::class)->create($this->member, $this->reviewedDeposit($this->member));
         $this->assertSame(4, Deposit::where('user_id', $this->member->id)->count());
 
         // Kuota 0 berarti tanpa batas; konfigurasi lewat env terbaca di config.
         config(['h2h.tripay.max_active_invoices' => 0]);
-        app(DepositService::class)->create($this->member, ['method' => 'QRIS', 'amount' => 50000]);
+        app(DepositService::class)->create($this->member, $this->reviewedDeposit($this->member));
         $this->assertSame(5, Deposit::where('user_id', $this->member->id)->count());
         $this->assertSame(0, app(DepositService::class)->quota());
     }
@@ -142,12 +142,12 @@ class DepositQuotaAndActivationTest extends TestCase
         $this->makeDeposit(['user_id' => $this->member->id, 'merchant_ref' => 'PAID', 'gateway_ref' => 'R-PAID', 'status' => 'paid']);
 
         // Member lain punya kuota sendiri dan tetap bisa membuat tagihan.
-        app(DepositService::class)->create($other, ['method' => 'QRIS', 'amount' => 50000]);
+        app(DepositService::class)->create($other, $this->reviewedDeposit($other));
         $this->assertSame(2, Deposit::where('user_id', $other->id)->count());
 
         // Member ini masih punya satu tagihan aktif, jadi ditolak dengan kode kuota.
         try {
-            app(DepositService::class)->create($this->member, ['method' => 'QRIS', 'amount' => 50000]);
+            app(DepositService::class)->create($this->member, $this->reviewedDeposit($this->member));
             $this->fail('Kuota member ini penuh.');
         } catch (H2hException $error) {
             $this->assertSame('29', $error->reason);
@@ -182,7 +182,7 @@ class DepositQuotaAndActivationTest extends TestCase
     {
         config(['h2h.tripay.max_active_invoices' => 1]);
         $stale = $this->makeDeposit(['user_id' => $this->member->id, 'merchant_ref' => 'STALE', 'gateway_ref' => 'R-STALE', 'expired_at' => now()->subMinute()]);
-        app(DepositService::class)->create($this->member, ['method' => 'QRIS', 'amount' => 50000]);
+        app(DepositService::class)->create($this->member, $this->reviewedDeposit($this->member));
         // Tagihan kedaluwarsa ditutup lebih dulu; tagihan baru langsung lunas di mode mock.
         $this->assertSame('expired', $stale->refresh()->status);
         $this->assertSame(0, Deposit::where('user_id', $this->member->id)->where('status', 'unpaid')->count());
@@ -193,7 +193,7 @@ class DepositQuotaAndActivationTest extends TestCase
     {
         config(['h2h.tripay.max_active_invoices' => 1]);
         $stale = $this->makeDeposit(['user_id' => $this->member->id, 'merchant_ref' => 'STALE', 'gateway_ref' => 'R-STALE', 'expired_at' => now()->subMinute()]);
-        app(DepositService::class)->create($this->member, ['method' => 'QRIS', 'amount' => 50000]);
+        app(DepositService::class)->create($this->member, $this->reviewedDeposit($this->member));
         $this->assertSame('expired', $stale->refresh()->status);
         // Satu-satunya kredit adalah tagihan baru yang lunas di mode mock, bukan tagihan tertutup.
         $this->assertDatabaseCount('balance_mutations', 1);
@@ -226,10 +226,10 @@ class DepositQuotaAndActivationTest extends TestCase
             'h2h.driver' => 'digiflazz', 'h2h.testing' => false, 'h2h.username' => 'u', 'h2h.key' => 'k',
             'h2h.callback_secret' => 's', 'h2h.tripay.live' => true, 'h2h.tripay.merchant' => 'm',
             'h2h.tripay.key' => 'k', 'h2h.tripay.private_key' => 'p']);
-        \Illuminate\Support\Facades\Http::preventStrayRequests();
-        \Illuminate\Support\Facades\Http::fake(['*' => \Illuminate\Support\Facades\Http::failedConnection()]);
+        Http::preventStrayRequests();
+        Http::fake(['*' => Http::failedConnection()]);
         try {
-            app(DepositService::class)->create($this->member, ['method' => 'QRIS', 'amount' => 50000]);
+            app(DepositService::class)->create($this->member, $this->reviewedDeposit($this->member));
             $this->fail('Timeout harus melempar error.');
         } catch (H2hException) {
             $this->assertDatabaseHas('deposits', ['user_id' => $this->member->id, 'needs_review' => true, 'gateway_ref' => null]);
@@ -238,7 +238,7 @@ class DepositQuotaAndActivationTest extends TestCase
 
         // Kuota sudah terpakai oleh tagihan tertahan itu, jadi percobaan baru ditolak.
         $this->expectException(H2hException::class);
-        app(DepositService::class)->create($this->member, ['method' => 'QRIS', 'amount' => 50000]);
+        app(DepositService::class)->create($this->member, $this->reviewedDeposit($this->member));
     }
 
     public function test_deposit_activation_is_admin_only_audited_and_hidden_from_members(): void

@@ -44,19 +44,21 @@ class SupplierCatalogController
         return redirect()->route('admin.products.show', $product)->with('notice', 'Produk nonaktif dan terkunci. Periksa kategori dan format tujuan sebelum mengaktifkan.');
     }
 
-    public function sync(Request $request, CatalogSyncService $sync): RedirectResponse
+    public function sync(OffersRequest $request, CatalogSyncService $sync): RedirectResponse
     {
-        $summary = $sync->run($request->user());
+        $source = $request->validated('source') ?? CatalogSyncService::source();
+        $summary = $sync->run($request->user(), $source);
 
-        return redirect()->route('admin.catalog.index')->with('notice', "Sinkronisasi selesai. {$summary['received']} penawaran diterima, {$summary['mapped']} terpetakan, {$summary['repriced']} harga jual berubah.");
+        return redirect()->route('admin.catalog.index', ['source' => $source])->with('notice', "Sinkronisasi selesai. {$summary['received']} penawaran diterima, {$summary['mapped']} terpetakan, {$summary['repriced']} harga jual berubah.");
     }
 
     public function importAll(ImportAllOffersRequest $request, ImportAllCatalogOffers $service): RedirectResponse
     {
-        $result = $service->import($request->user(), (int) $request->validated('margin'));
+        $source = $request->validated('source') ?? CatalogSyncService::source();
+        $result = $service->import($request->user(), (int) $request->validated('margin'), $source);
         $notice = "{$result['created']} produk diimpor ({$result['curated']} aktif, {$result['pending_curation']} menunggu kurasi). {$result['skipped']} kode dilewati.";
 
-        return redirect()->route('admin.catalog.index')->with('notice', $notice);
+        return redirect()->route('admin.catalog.index', ['source' => $source])->with('notice', $notice);
     }
 
     public function show(int $offer, SupplierCatalog $catalog, AdminOperations $operations): View

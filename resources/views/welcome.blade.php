@@ -14,90 +14,105 @@
     <x-site-icons />
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
-<body class="portal-home font-sans antialiased">
+<body class="portal-home landing font-sans antialiased">
     @if ($maintenance)
         <div role="alert" class="bg-amber-100 px-5 py-3 text-center text-sm font-semibold text-amber-950">Pemeliharaan: {{ $maintenance }}</div>
     @endif
-    <div class="portal-hero">
-        <header class="relative z-20 mx-auto max-w-6xl px-5 sm:px-8" x-data="{ open: false }"
-                @keydown.escape.window="if (open) { open = false; $refs.toggle.focus() }">
-            <nav aria-label="Navigasi utama" class="flex h-20 items-center justify-between gap-4"
-                 @click.outside="open = false" @focusin.window="if (!$el.contains($event.target)) open = false">
-                <a href="{{ route('home') }}" aria-label="Beranda SakuStok"><img src="{{ asset('images/sakustok/sakustok-h2h-dark.svg') }}" alt="{{ $siteName ?? 'SakuStok H2H' }}" class="h-auto w-44 sm:w-52" width="560" height="100"></a>
-                <button type="button" class="grid h-11 w-11 place-items-center rounded-xl border border-white/40 bg-white/10 shadow-sm hover:bg-white/20 active:bg-white/30 lg:hidden" @click="open = !open" :aria-expanded="open" aria-label="Menu navigasi" aria-controls="menu" x-ref="toggle">
-                    <svg viewBox="0 0 24 24" class="h-6 w-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-                        <path d="M4 6h16M4 12h16M4 18h16" :d="open ? 'M5 5L19 19M19 5L5 19' : 'M4 6h16M4 12h16M4 18h16'" />
-                    </svg>
-                </button>
-                <div id="menu" class="absolute inset-x-5 top-[72px] hidden flex-col rounded-2xl bg-white p-5 font-semibold text-slate-900 shadow-xl lg:static lg:flex lg:flex-row lg:items-center lg:gap-6 lg:bg-transparent lg:p-0 lg:text-white lg:shadow-none" :class="{ hidden: !open, flex: open }" @click="open = false">
-                    @foreach ([route('home') => 'Beranda', route('company.page', 'tentang') => 'Tentang', '#faq' => 'FAQ', '#layanan' => 'Produk', '#kontak' => 'Kontak', route('docs') => 'API H2H'] as $url => $label)
-                        <a class="py-3 hover:underline hover:underline-offset-8" href="{{ $url }}">{{ $label }}</a>
+    <x-site-header :site-name="$siteName" />
+    <main>
+        <section class="shop-banner" aria-labelledby="shop-title">
+            <div class="site-width shop-intro">
+                <div class="shop-copy">
+                    <a class="shop-kicker" href="{{ route('company.page', 'tentang') }}"><span></span> Platform H2H dari Omnisaku</a>
+                    <h1 id="shop-title">Jual produk digital<br><em>dari satu saldo.</em></h1>
+                    <p>Isi saldo SakuStok, lalu jual pulsa, paket data, dan top up game lewat panel reseller atau API toko Anda.</p>
+                    <div class="shop-actions">
+                        @auth
+                            <a href="{{ route('dashboard') }}" class="sks-primary">Buka panel <x-sks-icon name="arrow" size="19" /></a>
+                        @else
+                            <a href="{{ route('register') }}" class="sks-primary">Daftar gratis <x-sks-icon name="arrow" size="19" /></a>
+                        @endauth
+                        <a href="{{ route('docs') }}" class="sks-secondary"><x-sks-icon name="api" size="19" /> Pelajari API</a>
+                    </div>
+                    <a href="{{ route('status') }}" class="shop-state"><x-sks-icon name="pulse" size="17" />
+                        @if ($availability['Pembelian'] === 'Belum tersedia' && $availability['Deposit'] === 'Belum tersedia')
+                            Pembelian dan deposit belum tersedia
+                        @else
+                            Lihat status pembelian dan deposit
+                        @endif
+                    </a>
+                </div>
+                <div class="shop-art" aria-hidden="true">
+                    <img width="960" height="960" fetchpriority="high" alt=""
+                         src="{{ asset('images/sakustok/dompet-digital-960.webp') }}"
+                         srcset="{{ asset('images/sakustok/dompet-digital-512.webp') }} 512w, {{ asset('images/sakustok/dompet-digital-960.webp') }} 960w"
+                         sizes="(max-width: 720px) 246px, (max-width: 1120px) 42vw, 478px">
+                </div>
+            </div>
+        </section>
+        <x-public-products :categories="$categories" :totals="$totals" :directory="$directory" />
+        <div class="site-width shop-lower">
+            <section id="cara-kerja">
+                <div class="shop-heading">
+                    <div>
+                        <p class="site-label">Cara kerja</p>
+                        <h2>Mulai berjualan dalam tiga langkah</h2>
+                    </div>
+                    <a class="site-text-link" href="{{ route('company.page', 'tentang') }}">Tentang SakuStok <x-sks-icon name="arrow" size="17" /></a>
+                </div>
+                <ol class="shop-steps">
+                    @foreach ([
+                        ['user', 'Buat akun', 'Daftar dan verifikasi email untuk membuka panel reseller. Akun baru otomatis mendapat harga Basic.', auth()->check() ? route('profile.edit') : route('register'), auth()->check() ? 'Buka profil' : 'Buat akun'],
+                        ['wallet', 'Isi saldo', 'Pilih metode deposit dan nominal mulai Rp'.number_format($minimum, 0, ',', '.').'. Saldo masuk setelah pembayaran terverifikasi.', route('status'), 'Cek status deposit'],
+                        ['order', 'Terima pesanan', 'Pilih produk dan masukkan tujuan di panel atau kirim pesanan lewat API. Biaya langsung dipotong dari saldo.', route('catalog.index'), 'Jelajahi produk'],
+                    ] as [$icon, $title, $text, $url, $link])
+                        <li>
+                            <div class="step-heading"><x-sks-icon :name="$icon" size="24" /><span>0{{ $loop->iteration }}</span></div>
+                            <h3>{{ $title }}</h3>
+                            <p>{{ $text }}</p>
+                            <a class="site-text-link" href="{{ $url }}">{{ $link }} <x-sks-icon name="arrow" size="16" /></a>
+                        </li>
                     @endforeach
-                    @auth
-                        <x-portal-action :href="route('dashboard')" icon="panel">Panel member</x-portal-action>
-                    @else
-                        <div class="flex flex-wrap gap-2 max-lg:mt-3">
-                            <x-portal-action :href="route('login')" icon="masuk" tone="putih">Masuk</x-portal-action>
-                            <x-portal-action :href="route('register')" icon="daftar">Daftar</x-portal-action>
-                        </div>
-                    @endauth
+                </ol>
+            </section>
+            <section class="shop-integration" id="tentang">
+                <div>
+                    <p class="site-label">Integrasi API H2H</p>
+                    <h2>Hubungkan toko Anda</h2>
+                    <p>Uji alur pesanan di sandbox tanpa memotong saldo. Setelah siap, gunakan kunci produksi untuk memproses pesanan dari toko Anda.</p>
+                    <a class="sks-primary" href="{{ route('docs') }}#autentikasi">Baca panduan API <x-sks-icon name="arrow" size="18" /></a>
                 </div>
-            </nav>
-        </header>
-        <section class="relative z-10 mx-auto grid max-w-6xl items-center gap-6 px-5 pb-3 pt-6 sm:px-8 md:grid-cols-[1.4fr_1fr] md:pb-10 md:pt-8">
-            <div class="text-center md:pb-20 md:text-left">
-                <p class="mb-4 text-xs font-bold uppercase tracking-[.2em] text-teal-100">Pulsa &nbsp; / &nbsp; Game &nbsp; / &nbsp; API H2H</p>
-                <h1 class="text-balance text-4xl font-bold leading-[1.12] tracking-tight sm:text-5xl lg:text-[3.75rem]">Pusat reseller pulsa dan <span class="text-[color:var(--portal-mint)]">top up game</span></h1>
-                <p class="mx-auto mt-5 max-w-lg text-base leading-7 text-indigo-50 md:mx-0 lg:text-xl lg:leading-8">Layani pelanggan langsung dari panel SakuStok atau sambungkan toko Anda lewat API H2H. Keduanya memakai satu saldo.</p>
-                <div class="mt-7 flex flex-wrap justify-center gap-3 md:justify-start">
-                    <x-portal-action :href="route('docs')" icon="panduan">Pelajari API H2H</x-portal-action>
-                    @auth
-                        <x-portal-action :href="route('dashboard')" icon="panel" tone="putih">Buka panel</x-portal-action>
-                    @else
-                        <x-portal-action :href="route('register')" icon="daftar" tone="putih">Buat akun</x-portal-action>
-                    @endauth
+                <div class="shop-requests">
+                    @foreach ([
+                        ['GET', '/balance', 'Cek saldo', 'profile'],
+                        ['GET', '/products', 'Ambil harga', 'prepaid'],
+                        ['POST', '/transactions', 'Buat pesanan', 'prepaid'],
+                        ['GET', '/transactions/{ref_id}', 'Cek status', 'callback'],
+                    ] as [$method, $path, $action, $anchor])
+                        <a href="{{ route('docs') }}#{{ $anchor }}"><code>{{ $method }}</code><code>{{ $path }}</code><span>{{ $action }}</span></a>
+                    @endforeach
                 </div>
-            </div>
-            <x-phone-preview />
-        </section>
-        <svg aria-hidden="true" class="pointer-events-none absolute inset-x-0 bottom-0 h-28 w-full md:h-40" viewBox="0 0 1440 180" preserveAspectRatio="none">
-            <path d="M0 68 Q190 0 560 65 T1120 60 T1440 38V180H0Z" fill="var(--portal-mint)" opacity=".28"/>
-            <path d="M0 46 Q260 126 630 60 T1440 70V180H0Z" fill="var(--portal-paper)"/>
-        </svg>
-    </div>
-    <main class="mx-auto max-w-6xl space-y-16 px-5 pb-16 pt-6 sm:px-8">
-        <section id="tentang" class="scroll-mt-8">
-            <h2 class="text-center text-2xl font-bold tracking-tight sm:text-3xl">Tiga langkah untuk mulai berjualan</h2>
-            <ol class="mt-8 grid gap-6 md:grid-cols-3">
-                @foreach ([['01', 'Daftar akun', 'Buat akun dan verifikasi alamat email Anda.', route('register')], ['02', 'Hubungkan toko', 'Pelajari API H2H dan siapkan integrasi toko Anda.', route('docs')], ['03', 'Kelola katalog', 'Sinkronkan harga dan pantau status produk melalui API.', route('docs')]] as [$number, $title, $text, $link])
-                    <li class="flex items-start gap-4">
-                        <span class="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-[#e5e9fb] font-bold text-[#39369c] shadow-[inset_0_-3px_0_#cad4f2]">{{ $number }}</span>
-                        <div>
-                            <a class="inline-flex items-center gap-2 pb-1 text-lg font-bold hover:text-indigo-700" href="{{ $link }}">
-                                {{ $title }}
-                            </a>
-                            <p class="leading-6 text-slate-600">{{ $text }}</p>
-                        </div>
-                    </li>
-                @endforeach
-            </ol>
-        </section>
-        <section>
-            <h2 class="text-center text-2xl font-bold tracking-tight sm:text-3xl">Mengapa memilih SakuStok?</h2>
-            <div class="mt-8 grid gap-6 md:grid-cols-3">
-                @foreach ([['dompet', 'Satu saldo', 'Satu pencatatan saldo untuk pesanan panel dan integrasi toko setelah layanan transaksi diaktifkan.'], ['pulsa', 'Riwayat yang jelas', 'Cocokkan setiap pembelian dan pengembalian saldo dengan catatan mutasi.'], ['api', 'Integrasi API H2H', 'Sambungkan toko melalui katalog, transaksi, dan webhook terverifikasi.']] as [$icon, $title, $description])
-                    <article class="border-t border-indigo-100 pt-5"><x-category-icon :type="$icon" :size="40" /><h3 class="mt-3 text-lg font-bold">{{ $title }}</h3><p class="mt-2 leading-7 text-slate-600">{{ $description }}</p></article>
-                @endforeach
-            </div>
-        </section>
-        <section class="portal-api flex flex-wrap items-center justify-between gap-5 rounded-3xl p-7 text-white sm:p-10">
-            <div><h2 class="text-2xl font-bold tracking-tight">Sudah punya toko sendiri?</h2><p class="mt-2 text-slate-200">Kirim pesanan lewat API dan terima hasilnya melalui webhook.</p></div>
-            <x-portal-action :href="route('docs')" icon="panduan">Baca panduan API</x-portal-action>
-        </section>
-        <x-company-faq :items="$faq" :minimum="$minimum" />
-        <x-company-testimonials :testimonials="$testimonials" />
-        <x-company-products :services="$services" />
-        <x-company-contact :company="$company" />
+            </section>
+            <section class="shop-levels" aria-labelledby="level-heading">
+                <p class="site-label">Level member</p>
+                <h2 id="level-heading">Harga sesuai cara Anda berjualan</h2>
+                <div>
+                    <article>
+                        <h3><x-sks-icon name="user" /> Basic</h3>
+                        <p>Harga awal untuk pesanan di panel dan API. Anda bisa membandingkan harga kedua level di Daftar Harga setelah masuk.</p>
+                        <a href="{{ route('prices.index') }}" class="site-text-link">Lihat daftar harga <x-sks-icon name="arrow" size="16" /></a>
+                    </article>
+                    <article>
+                        <h3><x-sks-icon name="award" /> Spesial</h3>
+                        <p>Satu pesanan API produksi yang sukses membuka harga Spesial untuk pesanan API berikutnya. Order manual yang memotong saldo mencabut level ini. Hanya admin yang bisa memulihkannya.</p>
+                        <a href="{{ route('credentials.index') }}" class="site-text-link">Buka pengaturan API <x-sks-icon name="arrow" size="16" /></a>
+                    </article>
+                </div>
+            </section>
+            <x-company-faq :items="$faq" :minimum="$minimum" />
+            <x-company-testimonials :testimonials="$testimonials" />
+            <x-company-contact :company="$company" />
+        </div>
     </main>
     <x-company-footer />
 </body>

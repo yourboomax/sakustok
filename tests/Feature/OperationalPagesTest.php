@@ -73,7 +73,10 @@ class OperationalPagesTest extends TestCase
         $frames = '';
         $product = Product::where('sku', 'ML86')->sole();
         $product->update(['status' => 'inactive', 'resume_on_sync' => true]);
-        $pages = ['/admin', '/admin/rekonsiliasi', '/admin/transaksi', '/admin/deposit', '/admin/deposit/aktivasi', '/admin/produk/'.$product->id, '/admin/produk/massal'];
+        // Nomor transaksi adalah satu kata panjang tanpa spasi. W huruf terlebar yang dapat muncul di ULID.
+        DB::table('transactions')->update(['trx_id' => 'SKS'.str_repeat('W', 26)]);
+        $order = DB::table('transactions')->value('id');
+        $pages = ['/admin', '/admin/rekonsiliasi', '/admin/transaksi', '/admin/transaksi/'.$order, '/admin/deposit', '/admin/deposit/aktivasi', '/admin/produk/'.$product->id, '/admin/produk/massal'];
         app(CatalogSyncService::class)->run();
         $id = DB::table('catalog_offers')->where('buyer_sku_code', 'DEMO-TSEL20')->value('id');
         DB::table('catalog_offers')->where('id', $id)->update(['category' => 'eSIM']);

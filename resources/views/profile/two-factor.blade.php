@@ -1,5 +1,6 @@
 <x-app-layout title="Verifikasi dua langkah">
     <x-member-page heading="Verifikasi dua langkah" description="Lindungi akun dengan kode dari aplikasi autentikator (TOTP).">
+        <x-profile-tabs />
         @if (isset($codes))
             <div class="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950" role="alert">
                 <p class="font-bold">Kode pemulihan (simpan di tempat aman)</p>

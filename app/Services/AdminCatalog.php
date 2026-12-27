@@ -6,6 +6,7 @@ use App\Models\Category;
 use App\Models\Product;
 use App\Models\SupplierProduct;
 use App\Models\User;
+use App\Services\Suppliers\SupplierRegistry;
 use Illuminate\Support\Facades\DB;
 
 class AdminCatalog
@@ -31,9 +32,10 @@ class AdminCatalog
             $before = $product->toArray();
             $price = (int) $input['price'];
             $margin = (int) $input['min_margin'];
+            $ceiling = H2hPricing::ceiling($price, $margin, $product->price?->markup_bps ?? 0);
             if ($input['status'] === 'active' && ! $product->sellers->contains(
                 fn ($seller) => $seller->supplier !== 'sandbox' && $seller->is_active && ! $seller->is_blocked
-                    && $seller->cost > 0 && $seller->cost <= $price - max(0, $margin)
+                    && $seller->cost > 0 && $seller->cost <= $ceiling
             )) {
                 throw new H2hException('22', 'Aktifkan setelah ada seller di bawah harga dan margin.');
             }
@@ -47,7 +49,10 @@ class AdminCatalog
                 'zone_label' => array_key_exists('zone_label', $input) ? $input['zone_label'] : $product->zone_label,
                 'status' => $input['status'], 'locked' => $input['locked'], 'resume_on_sync' => false,
             ])->save();
-            $product->price()->updateOrCreate(['tier' => 'public'], ['price' => $price, 'min_margin' => $margin]);
+            $manual = $product->wasChanged('brand') || $price !== $product->price?->price || $margin !== $product->price?->min_margin;
+            $product->price()->updateOrCreate(['tier' => 'public'], [
+                'price' => $price, 'min_margin' => $margin, ...($manual ? ['special_price' => null, 'special_bps' => 0] : []),
+            ]);
             AdminAudit::record($admin, 'product.saved', 'product', $product->id, $before, [...$input, 'resume_on_sync' => false]);
 
             return $product;
@@ -126,15 +131,24 @@ class AdminCatalog
             $product = Product::where('environment', TradingMode::guard())->lockForUpdate()->findOrFail($product->id);
             $seller = $seller ? $product->sellers()->lockForUpdate()->findOrFail($seller->id)
                 : $product->sellers()->make(['supplier' => $source ?? CatalogSyncService::source(), 'buyer_sku_code' => $input['buyer_sku_code']]);
+            // Kode manual tidak membawa pernyataan kesetaraan. SKU VIP atau Omnisaku hanya dipetakan dari katalog.
+            if (! $seller->exists && $source === null && $product->sellers()->whereIn('supplier', SupplierRegistry::TRACKED)->exists()) {
+                throw new H2hException('22', 'SKU ini memakai pemasok lain. Tambahkan seller lewat Katalog pemasok.');
+            }
+            // Modal menjadi batas harga pesanan. Untuk pemasok ini nilainya hanya boleh berasal dari katalognya.
+            if ($seller->exists && in_array($seller->supplier, SupplierRegistry::TRACKED, true)) {
+                $input = array_intersect_key($input, array_flip(['priority', 'is_blocked']));
+            }
             abort_if($product->sellers()->where('priority', $input['priority'])->where('id', '!=', $seller->id)->exists(), 422,
                 'Nomor prioritas sudah dipakai seller lain pada SKU ini.');
             $priorities = $this->priorities($product);
             $before = $seller->getAttributes();
             $product->load('price');
             $seller->fill($input)->save();
-            if ($product->status === 'active' && $seller->is_active && ! $seller->is_blocked) {
+            // Cadangan VIP boleh lebih mahal. Pembelian tetap menolaknya sampai harga jual menutup modalnya.
+            if ($product->status === 'active' && $seller->is_active && ! $seller->is_blocked && SupplierRegistry::rank($seller->supplier) === 0) {
                 $margin = max(0, $product->price?->min_margin ?? 0);
-                if ($product->price && $product->price->price < $seller->cost + $margin) {
+                if ($product->price && $seller->cost > H2hPricing::ceiling($product->price->price, $margin, $product->price->markup_bps)) {
                     throw new H2hException('22', 'Harga jual tidak mencakup modal seller dan margin minimum.');
                 }
             }
@@ -142,7 +156,7 @@ class AdminCatalog
             if ($priorities !== $result) {
                 $this->logPriority($admin, $seller, $priorities, $result);
             }
-            $ceiling = $product->price ? $product->price->price - max(0, $product->price->min_margin) : 0;
+            $ceiling = $product->price ? H2hPricing::ceiling($product->price->price, $product->price->min_margin, $product->price->markup_bps) : 0;
             $before['product_status'] = $product->status;
             if ($product->status === 'active' && ! $product->sellers()->available()->where('supplier', '!=', 'sandbox')->where('cost', '<=', $ceiling)->exists()) {
                 $product->update(['status' => 'inactive']);

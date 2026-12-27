@@ -12,13 +12,13 @@ Scheduler menghitung ulang tanpa mengisi atau mengganti nominal laporan pemasok.
 
 ## Sebelum mengaktifkan penulisan
 
-Jalankan `php artisan h2h:check-ledger` pada salinan konsisten yang terisolasi sebelum dan sesudah latihan pemulihan. Perintah ini membaca seluruh jurnal dalam satu pernyataan dengan fungsi jendela dan dapat membebani basis data besar. Tidak ada panggilan penyedia, perubahan data atau isi transaksi dalam keluaran. Kode keluar 0 berarti pemeriksaan lokal tidak menemukan selisih, 1 berarti ada selisih dan 2 berarti pemeriksaan tidak tuntas. Tunda bila hasil tidak lengkap.
+Jalankan `php artisan h2h:check-ledger` pada salinan konsisten yang terisolasi sebelum dan sesudah latihan pemulihan. Perintah membaca jurnal dengan fungsi jendela, lalu memeriksa asal transfer, voucher, tagihan Binance dan persetujuan per kelompok hingga 500 baris. Pemeriksaan dapat membebani basis data besar. Gunakan salinan konsisten tanpa penulisan paralel. Tidak ada panggilan penyedia, perubahan data atau isi transaksi dalam keluaran. Kode keluar 0 berarti pemeriksaan lokal tidak menemukan selisih, 1 berarti ada selisih dan 2 berarti pemeriksaan tidak tuntas. Tunda bila hasil tidak lengkap.
 
 | Hasil | Yang dihitung |
 | --- | --- |
 | `saldo_berjalan` | Baris dengan saldo sesudah mutasi berbeda dari total bertanda menurut urutan ID, kosong atau negatif |
 | `saldo_cache` | Akun dengan saldo tersimpan berbeda dari total jurnal |
-| `referensi` | Kelompok jenis dan referensi tanpa pasangan tunggal yang cocok pada akun dan rupiah. Satu kredit pokok per deposit paid, satu debit harga jual per order produksi, satu refund penuh per order produksi gagal. Order sandbox tidak boleh memiliki mutasi. |
+| `referensi` | Kelompok jenis dan referensi tanpa pasangan tunggal yang cocok pada akun dan rupiah. Satu kredit pokok per deposit paid, satu debit harga jual per order produksi, satu refund penuh per order produksi gagal. Order sandbox tidak boleh memiliki mutasi. Termasuk pemeriksaan transfer, voucher, bukti manual dan keputusan admin yang dijelaskan di bawah. |
 | `koreksi` | Koreksi tanpa audit yang sesuai atau audit koreksi tanpa mutasi, nominal dan alasan yang cocok |
 
 Satu penyebab bisa memicu beberapa indikator. Jangan jumlahkan sebagai jumlah insiden. Hasil nol tidak membuktikan kecocokan rekening eksternal, keberhasilan callback, kelengkapan cadangan atau ketersediaan layanan. Cocokkan dengan bukti pembayaran serta pemasok secara terpisah.
@@ -48,6 +48,19 @@ LEFT JOIN balances b ON b.user_id = a.user_id
 LEFT JOIN jurnal j ON j.user_id = a.user_id
 WHERE COALESCE(b.amount, 0) <> COALESCE(j.total, 0);
 ```
+
+## Transfer dan voucher internal
+
+- Pada `member_transfers`, pembuktian asal `source_mac` mengikat identitas pengirim, penerima, jenis pengiriman, nominal, referensi permintaan, hash kode dan waktu kedaluwarsa. Satu sumber dana hanya boleh menghasilkan mutasi yang sesuai dengan jenis dan statusnya.
+- Transfer langsung menghasilkan satu `transfer_out` dan satu `transfer_in` dengan nominal sama dan tanda berlawanan.
+- Voucher `held` menghasilkan satu `voucher_hold` negatif di akun pengirim. Jumlah voucher tertahan masih merupakan kewajiban kepada member. Pisahkan dari pendapatan saat mencocokkan total saldo beredar.
+- Penukaran menghasilkan satu `voucher_in` untuk penerima. Pembatalan atau kedaluwarsa menghasilkan satu `voucher_return` untuk pengirim. Keduanya tidak boleh terjadi bersamaan. Bila jumlah tertahan tidak turun setelah tenggat, periksa jadwal `h2h:expire-vouchers` serta integritas akun dan jurnal.
+
+## Deposit
+
+Mutasi kredit deposit harus sama dengan saldo bersih di `deposits.amount`. Cocokkan total bayar dan nilai bersih merchant secara terpisah sesuai [rincian TriPay](rekonsiliasi-tripay.md). Pergantian tarif tidak mengubah perhitungan lama. Pembayaran terlambat atau bertentangan tetap memerlukan bukti eksternal dan peninjauan.
+
+Pada [Binance Pay](binance-pay.md), `LedgerInspection` memeriksa integritas tagihan dan bukti yang terikat ke tagihan tersebut. Penyelesaian manual juga memerlukan persetujuan yang telah dieksekusi, keputusan yang sesuai dan, untuk pembayaran sah, identitas penerimaan yang unik. Bukti yang belum disetujui tidak boleh memiliki mutasi. Simpan material enkripsi dan kunci pemeriksaan integritas untuk pemulihan. Keterangan operator atau status di peramban tidak dapat menggantikan riwayat penerimaan eksternal.
 
 ## Jika ada selisih
 

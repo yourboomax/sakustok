@@ -28,6 +28,7 @@ class DepositActivationService
             'activated' => TradingMode::depositActivated(),
             'gateway_ready' => TradingMode::depositGatewayReady(),
             'enabled' => $issue === null,
+            'binance_enabled' => BinancePay::accepting(),
             'issue' => $issue,
             'mode' => TradingMode::current(),
             'quota' => DepositQuota::limit(config('h2h.tripay.max_active_invoices')),

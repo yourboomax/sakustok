@@ -14,7 +14,7 @@ final class ActiveAccount
     {
         $query = User::whereKey($userId);
         $user = ($exclusive ? $query->lockForUpdate() : $query->sharedLock())
-            ->first(['id', 'role', 'status', 'email_verified_at']);
+            ->first(['id', 'role', 'status', 'email_verified_at', 'h2h_level']);
         if (! $user || $user->isFrozen() || ! $user->hasVerifiedEmail()) {
             throw new H2hException('13', 'Akun tidak dapat melakukan tindakan ini.', 403);
         }

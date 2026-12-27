@@ -1,66 +1,133 @@
 @php
+    $reseller = auth()->user()->can('reseller');
     $canOperate = auth()->user()->can('active-account');
+    $series = static function (string $page) {
+        $result = [];
+        foreach (\App\Services\MemberInsights::GROUPS as $key => $name) {
+            $parameter = str_starts_with($page, 'member.') ? 'group' : 'grup';
+            $result[$name] = [route($page, [$parameter => $key]), request()->routeIs($page) && (request()->route('group') ?? request()->query('grup')) === $key];
+        }
+        return $result;
+    };
     $groups = [
-        ['Beranda', 'panel', route('dashboard'), 'dashboard'],
-        ...($canOperate ? [['Beli produk', 'saldo', route('orders.create'), 'orders.create']] : []),
-        ['Riwayat', 'panduan', [
-            'Transaksi' => [route('orders.history'), 'orders.history'],
-            'Deposit' => [route('deposits.history'), 'deposits.history'],
-        ], null],
-        ...($canOperate ? [['Deposit', 'saldo', [
-            'Isi saldo' => [route('deposits.create'), 'deposits.create'],
-            'Riwayat deposit' => [route('deposits.history'), 'deposits.history'],
-        ], null]] : []),
-        ['Mutasi saldo', 'simpan', route('mutations.index'), 'mutations.index'],
-        ['Daftar harga', 'daftar', route('prices.index'), 'prices.index'],
-        ['Laporan transaksi', 'panel', route('reports.index'), 'reports.index'],
-        ['Dokumentasi API', 'kunci', [
-            'Kunci & webhook' => [route('credentials.index'), 'credentials.*'],
-            'Panduan API' => [route('docs'), 'docs'],
-        ], null],
-        ['Halaman', 'panduan', [
-            'Pertanyaan umum' => [route('company.page', 'faq'), null],
-            'Ketentuan layanan' => [route('company.page', 'ketentuan'), null],
-            'Kebijakan privasi' => [route('company.page', 'privasi'), null],
-            'Hubungi admin' => [route('company.page', 'kontak'), null],
-        ], null],
+        ['Home', 'home', route('dashboard'), request()->routeIs('dashboard')],
+        ...($canOperate ? [['Beli produk', 'order', route('orders.create'), request()->routeIs('orders.create', 'orders.repeat')]] : []),
+        ...($reseller ? [['Premium', 'premium', [
+            'Transfer Saldo' => [route('transfers.index'), request()->routeIs('transfers.*')],
+            'Buat Voucher' => [route('vouchers.create'), request()->routeIs('vouchers.create')],
+            'Downline' => [route('network.index'), request()->routeIs('network.*')],
+        ]]] : []),
+        ['Papan Peringkat', 'award', $series('member.ranking')],
+        ['Riwayat', 'history', [
+            'Semua transaksi' => [route('orders.history'), request()->routeIs('orders.show') || (request()->routeIs('orders.history') && !request('grup'))],
+            ...$series('orders.history'),
+        ]],
+        ['Deposit', 'wallet', [
+            ...($canOperate ? ['Baru' => [route('deposits.create'), request()->routeIs('deposits.create')]] : []),
+            ...($reseller ? ['Voucher' => [route('vouchers.index'), request()->routeIs('vouchers.index')]] : []),
+            'Riwayat' => [route('deposits.history'), request()->routeIs('deposits.history', 'deposits.show')],
+            'Mutasi saldo' => [route('mutations.index'), request()->routeIs('mutations.index')],
+        ]],
+        ['Update Layanan', 'bell', $series('member.updates')],
+        ['Daftar Harga', 'prices', [
+            'Semua produk' => [route('prices.index'), request()->routeIs('prices.index') && ! request('grup') && ! request()->boolean('favorit')],
+            ...$series('prices.index'),
+            'Favorit saya' => [route('prices.index', ['favorit' => 1]), request()->routeIs('prices.index') && request()->boolean('favorit')],
+        ]],
+        ['Laporan transaksi', 'chart', route('reports.index'), request()->routeIs('reports.index')],
+        ...($reseller ? [['2FA Live', 'shield', route('tools.authenticator'), request()->routeIs('tools.authenticator')]] : []),
+        ...($reseller ? [['Alat Reseller', 'calculator', [
+            'Kalkulator harga jual' => [route('tools.calculator'), request()->routeIs('tools.calculator')],
+            'Pengingat saldo' => [route('tools.balance'), request()->routeIs('tools.balance')],
+        ]]] : []),
+        ['Halaman', 'pages', [
+            'Pusat Informasi' => [route('member.information'), request()->routeIs('member.information')],
+            'Cara Jadi Reseller' => [$reseller ? route('tools.guide') : route('home').'#cara-kerja', request()->routeIs('tools.guide')],
+            'Cara Pakai Printer' => [route('tools.printer'), request()->routeIs('tools.printer')],
+            'Persyaratan Layanan' => [route('company.page', 'ketentuan'), false],
+            'Pertanyaan Umum' => [route('company.page', 'faq'), false],
+            'Hubungi Admin' => [$reseller ? route('tickets.create') : route('company.page', 'kontak'), request()->routeIs('tickets.create')],
+        ]],
+        ['Monitoring', 'pulse', [
+            ...$series('member.monitoring'),
+            'Webhook' => [route('integration.monitor'), request()->routeIs('integration.monitor')],
+        ]],
+        ['Dokumentasi API', 'api', [
+            'Profile' => [route('docs').'#profile', false],
+            'Prepaid' => [route('docs').'#prepaid', false],
+            'Sosial Media' => [route('docs').'#social', false],
+            'Game & Streaming' => [route('docs').'#game', false],
+            'Callback' => [route('docs').'#callback', false],
+            ...($canOperate ? [
+                'Callback Tester' => [route('integration.callback'), request()->routeIs('integration.callback')],
+                'Playground sandbox' => [route('integration.playground'), request()->routeIs('integration.playground')],
+            ] : []),
+        ]],
+        ...($reseller ? [
+            ['Cek Region MLBB', 'globe', route('tools.region'), request()->routeIs('tools.region*')],
+            ['Pembuatan Website', 'devices', route('website.index'), request()->routeIs('website.*')],
+            ['Tiket bantuan', 'chat', route('tickets.index'), request()->routeIs('tickets.index', 'tickets.show')],
+        ] : []),
     ];
-    $active = fn (?string $pattern) => $pattern && request()->routeIs($pattern);
 @endphp
-<nav aria-label="Menu reseller" class="space-y-1 text-sm font-semibold">
-    @foreach ($groups as [$label, $icon, $target, $pattern])
+<div x-data="menuFinder" x-id="['menu-results']" class="menu-finder" @keydown.escape="if (query) { $event.stopPropagation(); clear() }">
+    <div class="menu-search" x-cloak>
+        <x-sks-icon name="search" size="17" />
+        <input x-ref="filter" type="search" aria-label="Cari menu" placeholder="Cari menu" x-model="query" :aria-controls="$id('menu-results')"
+               maxlength="60" autocomplete="off" spellcheck="false" @keydown.enter.prevent="follow" @keydown.down.prevent="first">
+        <button type="button" aria-label="Hapus pencarian menu" x-show="query" @click="clear">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+        </button>
+    </div>
+    <nav x-cloak :hidden="!query.trim()" :id="$id('menu-results')" aria-label="Hasil pencarian menu" class="menu-results" x-ref="results"
+         @keydown.down.prevent="step(1)" @keydown.up.prevent="step(-1)">
+        <p x-text="matches.length ? matches.length + ' menu ditemukan' : 'Menu tidak ditemukan. Coba kata lain.'" role="status"></p>
+        <template x-for="entry in matches" :key="entry.href">
+            <a :href="entry.href"><small x-text="entry.parent"></small><span x-text="entry.label"></span></a>
+        </template>
+    </nav>
+    <nav aria-label="Menu reseller" class="sks-nav" x-ref="navigation" :hidden="Boolean(query.trim())">
+    @foreach ($groups as $group)
+        @php([$label, $icon, $target] = $group)
         @if (is_array($target))
-            @php($open = collect($target)->contains(fn ($item) => $active($item[1])))
-            <details @if ($open) open @endif class="group">
-                <summary class="flex min-h-11 cursor-pointer list-none items-center gap-3 rounded-xl px-3 text-slate-700 hover:bg-indigo-50 hover:text-indigo-800 [&::-webkit-details-marker]:hidden">
-                    <img src="{{ asset('images/sakustok/services/tombol/ikon-'.$icon.'.svg') }}" alt="" width="18" height="18">
-                    <span class="flex-1">{{ $label }}</span>
-                    <svg class="h-4 w-4 text-slate-500 transition-transform group-open:rotate-180" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M5.2 7.2a.75.75 0 0 1 1.06.02L10 11.1l3.74-3.88a.75.75 0 1 1 1.08 1.04l-4.28 4.44a.75.75 0 0 1-1.08 0L5.18 8.26a.75.75 0 0 1 .02-1.06Z" clip-rule="evenodd"/></svg>
+            @php($current = collect($target)->contains(fn ($item) => $item[1]))
+            <details @if ($current) open @endif>
+                <summary>
+                    <x-sks-icon :name="$icon" />
+                    <span>{{ $label }}</span>
+                    <x-sks-icon name="down" size="15" class="sks-caret" />
                 </summary>
-                <div class="ml-6 mt-1 space-y-1 border-l border-indigo-100 pl-3">
-                    @foreach ($target as $name => [$url, $route])
-                        <a href="{{ $url }}" @class(['flex min-h-10 items-center rounded-lg px-3 hover:bg-indigo-50 hover:text-indigo-800', 'bg-indigo-100 text-indigo-900' => $active($route), 'text-slate-600' => ! $active($route)]) @if ($active($route)) aria-current="page" @endif>{{ $name }}</a>
+                <div class="sks-subnav">
+                    @foreach ($target as $name => [$url, $selected])
+                        <a href="{{ $url }}" @if ($selected) aria-current="page" @endif>{{ $name }}</a>
                     @endforeach
                 </div>
             </details>
         @else
-            <a href="{{ $target }}" @class(['flex min-h-11 items-center gap-3 rounded-xl px-3 hover:bg-indigo-50 hover:text-indigo-800', 'bg-indigo-100 text-indigo-900' => $active($pattern), 'text-slate-700' => ! $active($pattern)]) @if ($active($pattern)) aria-current="page" @endif>
-                <img src="{{ asset('images/sakustok/services/tombol/ikon-'.$icon.'.svg') }}" alt="" width="18" height="18">{{ $label }}
-            </a>
+            <a href="{{ $target }}" @if ($group[3]) aria-current="page" @endif><x-sks-icon :name="$icon" />{{ $label }}</a>
         @endif
     @endforeach
-    <div class="mt-3 space-y-1 border-t border-indigo-100 pt-3">
-        <a href="{{ route('profile.edit') }}" @class(['flex min-h-11 items-center gap-3 rounded-xl px-3 hover:bg-indigo-50', 'bg-indigo-100 text-indigo-900' => $active('profile.*'), 'text-slate-700' => ! $active('profile.*')])>
-            <img src="{{ asset('images/sakustok/services/tombol/ikon-sandi.svg') }}" alt="" width="18" height="18">Akun & keamanan
-        </a>
-        @can('admin')
-            <a href="{{ route('admin.index') }}" class="flex min-h-11 items-center gap-3 rounded-xl bg-indigo-50 px-3 text-indigo-800 hover:bg-indigo-100">
-                <img src="{{ asset('images/sakustok/services/tombol/ikon-kunci.svg') }}" alt="" width="18" height="18">Panel admin
-            </a>
-        @endcan
-        <form method="POST" action="{{ route('logout') }}">
-            @csrf
-            <button type="submit" class="flex min-h-11 w-full items-center rounded-xl px-3 text-left text-rose-800 hover:bg-rose-50">Keluar</button>
-        </form>
-    </div>
-</nav>
+    <hr>
+    @if (auth()->user()->role !== 'admin' && auth()->user()->hasVerifiedEmail())
+        <a href="{{ route('credentials.index') }}" data-match="api key kunci sign whitelist callback url akses token" @if (request()->routeIs('credentials.*')) aria-current="page" @endif><x-sks-icon name="key" />Pengaturan API</a>
+    @endif
+    <a href="{{ route('profile.edit') }}" data-match="profil edit" @if (request()->routeIs('profile.*','pin.*','two-factor.*','member.sessions','member.activity')) aria-current="page" @endif><x-sks-icon name="user" />Akun &amp; keamanan</a>
+    @can('admin')
+        <a href="{{ route('admin.index') }}"><x-sks-icon name="shield" />Panel admin</a>
+    @endcan
+    <form method="POST" action="{{ route('logout') }}">
+        @csrf
+        <button type="submit"><x-sks-icon name="logout" />Keluar</button>
+    </form>
+    </nav>
+    <template x-ref="more">
+        <a href="{{ route('two-factor.show') }}">Keamanan 2FA</a>
+        <a href="{{ route('profile.edit') }}#sandi" data-match="password">Ganti kata sandi</a>
+        <a href="{{ route('member.sessions') }}">Akses Login</a>
+        @if (auth()->user()->hasVerifiedEmail())<a href="{{ route('member.activity') }}">Aktivitas Login</a>@endif
+        @if ($reseller)
+            <a href="{{ route('pin.edit') }}">PIN keamanan</a>
+            <a href="{{ route('profile.edit') }}#identitas">Ganti nama dan toko</a>
+        @endif
+    </template>
+</div>

@@ -54,7 +54,7 @@ class SellerComparison
                 $seller->is_blocked ? 'Diblokir' : null,
                 $seller->cost <= 0 ? 'Biaya tidak valid' : null,
                 $price <= 0 ? 'Harga belum valid' : null,
-                $margin !== null && $margin < $minimum ? 'Margin kurang' : null,
+                $margin !== null && $seller->cost > H2hPricing::ceiling($price, $minimum, $product->price?->markup_bps ?? 0) ? 'Margin kurang' : null,
             ]);
             $available = ! $issues;
             $updated = max($seller->confirmed_at, $seller->updated_at);

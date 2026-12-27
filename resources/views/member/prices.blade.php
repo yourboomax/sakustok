@@ -1,70 +1,102 @@
 @php($categories = \App\Actions\MemberPanel::CATEGORIES)
+@if (request('grup'))
+    @php($categories = array_intersect_key($categories, array_flip(\App\Services\MemberInsights::categories(request('grup')))))
+@endif
 @php($isFrozen = auth()->user()->isFrozen())
 <x-app-layout title="Daftar harga">
-    <x-member-page heading="Daftar harga" description="Harga jual untuk akun Anda. Diperbarui otomatis mengikuti harga pemasok.">
+    <x-member-page heading="Daftar harga">
         <x-slot:actions>
+            @can('reseller')<a class="sks-secondary" href="{{ route('tools.calculator') }}"><x-sks-icon name="calculator" size="17" />Kalkulator</a>@endcan
+            <a class="sks-secondary" href="{{ route('prices.index', ['favorit' => 1]) }}" @if (request()->boolean('favorit')) aria-current="page" @endif>Favorit saya</a>
             @unless ($isFrozen)
-                <a href="{{ route('client.csv') }}" class="inline-flex min-h-11 items-center rounded-xl bg-white px-4 text-sm font-semibold text-indigo-800 ring-1 ring-indigo-100 hover:bg-indigo-50">Unduh CSV</a>
+                <a href="{{ route('client.csv') }}" class="sks-primary">Unduh CSV</a>
             @endunless
         </x-slot:actions>
-        <section class="member-card space-y-4">
-            <div class="flex flex-wrap gap-4 text-sm font-semibold text-indigo-700">
-                <a class="inline-flex min-h-11 items-center rounded-xl bg-indigo-50 px-4" href="{{ route('prices.index', ['favorit' => 1]) }}">Favorit saya</a>
-                <a class="inline-flex min-h-11 items-center underline" href="{{ route('prices.index') }}">Atur ulang filter</a>
-            </div>
-            @if (request()->boolean('favorit'))<h2 class="font-bold">Favorit saya</h2>@endif
-            <nav aria-label="Kategori" class="flex flex-wrap gap-x-1 border-b border-slate-200">
-                <a href="{{ route('prices.index', request()->only('q', 'favorit')) }}" @class(['min-h-11 shrink-0 border-b-2 px-4 py-3 text-sm font-semibold', 'border-indigo-700 text-indigo-800' => ! request('kategori'), 'border-transparent text-slate-600 hover:text-indigo-800' => request('kategori')])>Semua</a>
-                @foreach ($categories as $type => $label)
-                    <a href="{{ route('prices.index', ['kategori' => $type] + request()->only('q', 'favorit')) }}" @class(['min-h-11 shrink-0 border-b-2 px-4 py-3 text-sm font-semibold', 'border-indigo-700 text-indigo-800' => request('kategori') === $type, 'border-transparent text-slate-600 hover:text-indigo-800' => request('kategori') !== $type])>{{ $label }} <span class="text-xs text-slate-500">({{ $counts[$type] ?? 0 }})</span></a>
-                @endforeach
-            </nav>
-            <form method="GET" class="grid items-end gap-3 sm:grid-cols-[1fr_1fr_auto]">
+        <x-member-level />
+        <x-member-groups route="prices.index" :group="request('grup')" />
+        @if (request('grup') === 'social')
+            <p class="text-sm text-slate-600">Harga berlaku per paket. Cek nominal dan format ID tujuan di detail produk sebelum memesan.</p>
+        @endif
+        <section class="member-card price-catalog">
+            @if (request()->boolean('favorit'))<h2 class="mb-4 font-bold">Favorit saya</h2>@endif
+            <form method="GET" class="price-filter">
+                @if (request('grup'))<input type="hidden" name="grup" value="{{ request('grup') }}">@endif
                 @if (request()->boolean('favorit'))<input type="hidden" name="favorit" value="1">@endif
-                @if (request('kategori'))<input type="hidden" name="kategori" value="{{ request('kategori') }}">@endif
-                <label class="block text-sm font-semibold">Layanan
-                    <select name="brand" class="mt-2 min-h-11 w-full rounded-lg border-slate-300 text-base font-normal">
-                        <option value="">- Semua layanan -</option>
+                <label>Kategori
+                    <select name="kategori" class="select-control">
+                        <option value="">Semua</option>
+                        @foreach ($categories as $type => $label)
+                            <option value="{{ $type }}" @selected(request('kategori') === $type)>{{ $label }} ({{ $counts[$type] ?? 0 }})</option>
+                        @endforeach
+                    </select>
+                </label>
+                <label>Layanan
+                    <select name="brand" class="select-control">
+                        <option value="">Semua</option>
                         @foreach ($brands as $brand)<option value="{{ $brand }}" @selected(request('brand') === $brand)>{{ $brand }}</option>@endforeach
                     </select>
                 </label>
-                <label class="block text-sm font-semibold">Cari kode atau nama produk
-                    <x-text-input type="search" name="q" class="mt-2 min-h-11 w-full" maxlength="64" :value="request('q')" placeholder="Kode atau nama produk" />
+                <label>Cari produk
+                    <x-text-input type="search" name="q" class="select-control" maxlength="64" :value="request('q')" placeholder="Nama / SKU" />
                 </label>
-                <x-primary-button class="min-h-11">Tampilkan</x-primary-button>
+                <button type="submit" class="sks-primary">Tampilkan</button>
             </form>
-            <p class="text-sm text-slate-600">{{ number_format($products->total(), 0, ',', '.') }} produk ditemukan.</p>
+            <div class="my-3 flex flex-wrap items-center justify-between gap-2 text-sm text-slate-600">
+                <p>{{ number_format($products->total(), 0, ',', '.') }} produk ditemukan.</p>
+                <a class="inline-flex min-h-10 items-center font-semibold text-indigo-800 hover:underline" href="{{ route('prices.index') }}">Atur ulang filter</a>
+            </div>
             @unless ($ordersEnabled)
-                <p class="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">Pembelian belum tersedia. Harga tetap ditampilkan sebagai acuan.</p>
+                <p class="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">Pembelian belum tersedia. Harga tetap ditampilkan sebagai acuan.</p>
             @endunless
-            <div class="divide-y text-sm">
-                <div class="hidden grid-cols-[1fr_1.8fr_1fr_auto] gap-3 py-2 text-xs font-bold uppercase tracking-wide text-slate-500 sm:grid">
-                    <span>Kode</span><span>Produk</span><span class="text-right">Harga</span><span>Status</span>
+            <div class="price-rows">
+                <div class="price-header" aria-hidden="true">
+                    <span>Kode &amp; produk</span>
+                    <span>Basic · Panel</span>
+                    <span>Spesial · API</span>
+                    <span>Status</span>
+                    @unless ($isFrozen)<span>Pilihan</span>@endunless
                 </div>
                 @forelse ($products as $product)
-                    <div class="grid grid-cols-2 gap-x-3 gap-y-1 py-3 sm:grid-cols-[1fr_1.8fr_1fr_auto] sm:items-center">
-                        <span class="break-all font-mono text-xs sm:text-sm">{{ $product['sku'] }}</span>
-                        <span class="min-w-0 break-words"><strong>{{ $product['name'] }}</strong><span class="block text-xs text-slate-600">{{ $product['brand'] }}</span><x-product-info :product="$product" /></span>
-                        <strong class="tabular-nums sm:text-right">Rp{{ number_format($product['price'], 0, ',', '.') }}</strong>
-                        <span @class(['inline-flex rounded-lg px-2 py-1 text-xs font-semibold', 'bg-teal-50 text-teal-900' => $product['status'] === 'active', 'bg-slate-100 text-slate-700' => $product['status'] !== 'active'])>{{ $product['status'] === 'active' ? 'Tersedia' : 'Belum dapat dipesan' }}</span>
+                    <article @class(['price-row', 'price-long' => $product['price'] >= 100000000])>
+                        <div class="price-item">
+                            <code title="{{ $product['sku'] }}"><span>{{ substr($product['sku'], 0, -6) }}</span><span>{{ substr($product['sku'], -6) }}</span></code>
+                            <h2 title="{{ $product['name'] }}">{{ $product['name'] }}</h2>
+                            <div class="flex min-w-0 items-center gap-x-3">
+                                <span title="{{ $product['brand'] }}">{{ $product['brand'] }}</span>
+                                <x-product-detail-button :product="$product" :pricing="true" />
+                            </div>
+                        </div>
+                        @foreach (['price' => 'Basic · Panel', 'special_price' => 'Spesial · API'] as $key => $title)
+                            <div @class(['price-amount', 'special-amount' => $key === 'special_price'])>
+                                <span>{{ $title }}</span>
+                                <strong>Rp{{ number_format($product[$key], 0, ',', '.') }}</strong>
+                            </div>
+                        @endforeach
+                        <span @class(['price-badge', 'is-ready' => $product['status'] === 'active'])>
+                            {{ $product['status'] === 'active' ? 'Tersedia' : 'Belum dapat dipesan' }}
+                        </span>
                         @unless ($isFrozen)
-                            <form method="POST" action="{{ route('prices.favorite') }}" class="col-span-full flex flex-wrap items-center justify-end gap-3">
+                            <form method="POST" action="{{ route('prices.favorite') }}" class="price-actions">
                                 @csrf
                                 <input type="hidden" name="sku" value="{{ $product['sku'] }}">
-                                <button name="save" value="{{ $product['favorite'] ? 0 : 1 }}" class="min-h-11 rounded-lg px-3 font-semibold text-indigo-800 ring-1 ring-indigo-200">
-                                    {{ $product['favorite'] ? 'Hapus dari favorit' : 'Simpan favorit' }}<span class="sr-only"> {{ $product['name'] }}</span>
+                                <button type="submit" name="save" value="{{ $product['favorite'] ? 0 : 1 }}"
+                                        aria-pressed="{{ $product['favorite'] ? 'true' : 'false' }}" class="price-favorite"
+                                        title="{{ $product['favorite'] ? 'Hapus dari favorit' : 'Simpan favorit' }}">
+                                    <svg width="18" height="18" viewBox="0 0 24 24" fill="{{ $product['favorite'] ? 'currentColor' : 'none' }}" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="m12 2.5 3.1 6.2 6.9 1-5 4.8 1.2 6.9-6.2-3.3-6.2 3.3L7 14.5 2 9.7l6.9-1Z"/></svg>
+                                    <span>{{ $product['favorite'] ? 'Hapus dari favorit' : 'Simpan favorit' }}</span>
+                                    <span class="sr-only">{{ $product['name'] }}</span>
                                 </button>
                                 @if ($product['status'] === 'active')
-                                    <a class="inline-flex min-h-11 items-center rounded-lg bg-indigo-700 px-5 font-bold text-white" href="{{ route('orders.create', ['sku' => $product['sku']]) }}#nominal">Beli<span class="sr-only"> {{ $product['name'] }}</span></a>
+                                    <a class="sks-primary" href="{{ route('orders.create', ['sku' => $product['sku']]) }}#nominal">Beli<span class="sr-only"> {{ $product['name'] }}</span></a>
                                 @endif
                             </form>
                         @endunless
-                    </div>
+                    </article>
                 @empty
-                    <p class="py-4 text-slate-600">{{ request()->boolean('favorit') ? 'Tidak ada favorit yang cocok. Ubah filter untuk melihat produk lain.' : 'Belum ada produk pada pilihan ini. Coba nama atau SKU lain.' }}</p>
+                    <p class="sks-empty">{{ request()->boolean('favorit') ? 'Tidak ada favorit yang cocok. Ubah filter untuk melihat produk lain.' : 'Belum ada produk pada pilihan ini. Coba nama atau SKU lain.' }}</p>
                 @endforelse
             </div>
-            {{ $products->links() }}
+            <div class="mt-5">{{ $products->links() }}</div>
         </section>
     </x-member-page>
 </x-app-layout>

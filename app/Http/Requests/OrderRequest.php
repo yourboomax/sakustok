@@ -17,6 +17,7 @@ class OrderRequest extends FormRequest
             'sku' => ['required', 'string', 'regex:/\A[A-Za-z0-9_-]{1,64}\z/'],
             'destination' => ['required', 'string', 'regex:'.$rules['destination']['regex']],
             'zone' => ['nullable', 'string', 'regex:'.$rules['zone']['regex']],
+            'confirm_level_loss' => ['sometimes', 'boolean'],
             'max_price' => [$this->is('api/*') ? 'sometimes' : 'required', 'integer', 'min:1', 'max:10000000000'],
         ];
     }

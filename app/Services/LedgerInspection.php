@@ -2,6 +2,10 @@
 
 namespace App\Services;
 
+use App\Models\Deposit;
+use App\Models\MemberTransfer;
+use App\Services\Deposits\BinancePay;
+use App\Services\Deposits\BinanceReview;
 use Illuminate\Support\Facades\DB;
 
 final class LedgerInspection
@@ -28,6 +32,15 @@ final class LedgerInspection
                 SELECT 'transaction', id, 'refund', user_id, price, 1 FROM transactions
                     WHERE mode = 'production' AND status = 'failed'
                 UNION ALL
+                SELECT 'member_transfer', id, CASE WHEN kind = 'voucher' THEN 'voucher_hold' ELSE 'transfer_out' END,
+                    sender_id, -amount, 1 FROM member_transfers
+                UNION ALL
+                SELECT 'member_transfer', id, CASE WHEN kind = 'voucher' THEN 'voucher_in' ELSE 'transfer_in' END,
+                    recipient_id, amount, 1 FROM member_transfers WHERE status = 'paid'
+                UNION ALL
+                SELECT 'member_transfer', id, 'voucher_return', sender_id, amount, 1 FROM member_transfers
+                    WHERE kind = 'voucher' AND status IN ('expired', 'cancelled')
+                UNION ALL
                 SELECT reference_type, reference_id, type, user_id, amount, 0 FROM balance_mutations
                     WHERE type <> 'adjustment' OR reference_type <> 'audit'
             ), mismatched AS (
@@ -35,8 +48,16 @@ final class LedgerInspection
                 GROUP BY source_type, source_id, kind
                 HAVING COUNT(*) <> 2 OR SUM(expected) <> 1 OR MIN(user_id) <> MAX(user_id)
                     OR MIN(amount) <> MAX(amount)
-                    OR (kind = 'purchase' AND MAX(amount) >= 0)
-                    OR (kind <> 'purchase' AND MIN(amount) <= 0)
+                    OR (kind IN ('purchase', 'transfer_out', 'voucher_hold') AND MAX(amount) >= 0)
+                    OR (kind NOT IN ('purchase', 'transfer_out', 'voucher_hold') AND MIN(amount) <= 0)
+            ), invalid_transfers AS (
+                SELECT id FROM member_transfers
+                WHERE sender_id = recipient_id OR amount <= 0 OR kind NOT IN ('transfer', 'voucher')
+                    OR (kind = 'transfer' AND (status <> 'paid' OR code_hash IS NOT NULL OR expires_at IS NOT NULL))
+                    OR (kind = 'voucher' AND (status NOT IN ('held', 'paid', 'expired', 'cancelled')
+                        OR expires_at IS NULL OR code_hash IS NULL))
+                    OR (status = 'held' AND completed_at IS NOT NULL)
+                    OR (status <> 'held' AND completed_at IS NULL)
             )
             SELECT 'koreksi' AS label, 0 AS issues, m.amount, m.note, $after AS evidence
             FROM audit_logs a
@@ -57,7 +78,7 @@ final class LedgerInspection
             LEFT JOIN totals t ON a.user_id = t.user_id LEFT JOIN balances b ON a.user_id = b.user_id
             WHERE COALESCE(t.total, 0) <> COALESCE(b.amount, 0)
             UNION ALL
-            SELECT 'referensi', COUNT(*), NULL, NULL, NULL FROM mismatched
+            SELECT 'referensi', (SELECT COUNT(*) FROM mismatched) + (SELECT COUNT(*) FROM invalid_transfers), NULL, NULL, NULL
             SQL;
 
         $counts = ['saldo_berjalan' => 0, 'saldo_cache' => 0, 'referensi' => 0, 'koreksi' => 0];
@@ -75,6 +96,27 @@ final class LedgerInspection
                 $counts[$row->label] = (int) $row->issues;
             }
         }
+
+        // Termasuk penerima voucher tertahan yang belum punya baris kredit di jurnal.
+        // Bukti ini hanya mengikat kolom asal yang tidak berubah selama penyelesaian.
+        foreach (MemberTransfer::query()->lazyById(500) as $transfer) {
+            if (! $transfer->isIntact()) {
+                $counts['referensi']++;
+            }
+        }
+
+        Deposit::where(fn ($query) => $query->where('method', BinancePay::METHOD)
+            ->orWhereNotNull('manual_proof_hash')->orWhereNotNull('manual_submitted_at')
+            ->orWhereNotNull('manual_approval_id')->orWhereNotNull('manual_receipt_hash'))
+            ->chunkById(500, function ($bills) use (&$counts) {
+                $ids = $bills->pluck('manual_approval_id')->filter()->all();
+                $grants = ApprovalGrant::executedPayloads($ids, BinanceReview::ACTION);
+                foreach ($bills as $bill) {
+                    if (! BinanceReview::intact($bill, $grants)) {
+                        $counts['referensi']++;
+                    }
+                }
+            });
 
         return $counts;
     }

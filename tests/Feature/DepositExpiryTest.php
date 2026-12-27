@@ -40,6 +40,7 @@ class DepositExpiryTest extends TestCase
                     'payment_method' => $request['method'], 'amount' => $request['amount'], 'amount_received' => $request['amount'],
                     'total_fee' => 0, 'fee_customer' => 0, 'fee_merchant' => 0, 'status' => 'UNPAID',
                     'expired_time' => $request['expired_time'], 'checkout_url' => 'https://tripay.co.id/checkout/'.$ref,
+                    'qr_string' => self::QRIS_50000,
                 ];
 
                 return Http::response(['success' => true, 'data' => $this->invoices[$ref]]);
@@ -54,7 +55,7 @@ class DepositExpiryTest extends TestCase
 
     private function issue(): Deposit
     {
-        app(DepositService::class)->create($this->member, ['method' => 'QRIS', 'amount' => 50000]);
+        app(DepositService::class)->create($this->member, $this->reviewedDeposit($this->member));
 
         return Deposit::latest('id')->firstOrFail();
     }

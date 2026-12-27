@@ -6,6 +6,7 @@ use App\Services\AdminReconciliationService;
 use App\Services\FraudLogScope;
 use App\Services\FraudMonitor;
 use App\Services\ServiceReadiness;
+use App\Services\Suppliers\SupplierRegistry;
 use App\Services\TradingMode;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -28,6 +29,7 @@ class OperationsMonitor
         $api = DB::table('api_logs')->where('created_at', '>=', $since);
         $webhooks = DB::table('webhook_deliveries')->where('updated_at', '>=', $since);
         $last = ServiceReadiness::lastScan();
+        $orders = DB::table('transactions')->where('environment', TradingMode::current())->where('mode', 'production');
 
         return [
             'readiness' => app(ServiceReadiness::class)->report(),
@@ -42,7 +44,7 @@ class OperationsMonitor
             'queues' => DB::table('jobs')->groupBy('queue')->orderBy('queue')
                 ->selectRaw('queue, COUNT(*) AS total, MIN(available_at) AS first_due, SUM(CASE WHEN available_at <= ? AND reserved_at IS NULL THEN 1 ELSE 0 END) AS ready', [now()->timestamp])->get(),
             'deposits' => DB::table('deposits')->where('environment', TradingMode::current())->where('needs_review', true)->count(),
-            'stale' => DB::table('transactions')->where('environment', TradingMode::current())->where('mode', 'production')->where('status', 'pending')->where('created_at', '<', now()->subMinutes(15))->count(),
+            'stale' => SupplierRegistry::overdue(clone $orders)->count(), 'awaiting' => SupplierRegistry::awaiting($orders)->count(),
         ];
     }
 
@@ -57,7 +59,7 @@ class OperationsMonitor
                 : (Carbon::parse($row->expired_at)->isPast() ? 'Lewat tenggat. Periksa jadwal kedaluwarsa.' : 'Belum dibayar. Tunggu konfirmasi otomatis.')];
         }
         foreach (DB::table('transactions')->where('environment', $mode)->where('mode', 'production')
-            ->where(fn ($q) => $q->where('needs_review', true)->orWhere(fn ($q) => $q->where('status', 'pending')->where('created_at', '<', now()->subMinutes(15))))
+            ->where(fn ($q) => $q->where('needs_review', true)->orWhere(fn ($q) => SupplierRegistry::overdue($q)))
             ->oldest()->limit(10)->pluck('id') as $id) {
             $cases[] = ['Pembelian', $id, 'Periksa riwayat dan status akhir dengan referensi yang sama.'];
         }

@@ -75,12 +75,18 @@ class Seo
         return $path === '/' ? $base.'/' : $base.$path;
     }
 
-    /** Slug URL yang stabil dari nama brand atau kategori (huruf kecil, tanda hubung). */
+    /** Nama dengan tanda baca atau lebih dari 40 karakter tetap memiliki tautan unik. */
     public static function slug(string $value): string
     {
-        $slug = preg_replace('/[^a-z0-9]+/', '-', strtolower($value));
+        $normalized = mb_strtolower($value);
+        $slug = trim((string) preg_replace('/[^a-z0-9]+/', '-', $normalized), '-');
+        if ($slug !== '' && strlen($slug) <= 40 && str_replace('-', ' ', $slug) === $normalized) {
+            return $slug;
+        }
 
-        return trim((string) $slug, '-');
+        $prefix = $slug === '' ? 'merek' : rtrim(substr($slug, 0, 30), '-');
+
+        return $prefix.'--'.substr(hash('sha256', $normalized), 0, 8);
     }
 
     /**

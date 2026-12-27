@@ -20,6 +20,13 @@ class ApiCredential extends Model
         ];
     }
 
+    /** Penanda formulir lama tanpa menyimpan kunci atau rahasia di browser. */
+    public function formVersion(): string
+    {
+        return hash_hmac('sha256', json_encode([$this->id, $this->api_key_hash, $this->ip_whitelist,
+            $this->webhook_url, $this->revoked_at], JSON_THROW_ON_ERROR), config('app.key'));
+    }
+
     public function isRevoked(): bool
     {
         return $this->revoked_at !== null;

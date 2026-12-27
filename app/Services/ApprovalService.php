@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Deposit;
 use App\Models\Transaction;
 use App\Models\User;
+use App\Services\Deposits\BinanceReview;
 use App\Services\Suppliers\AttemptEvidence;
 use App\Services\Suppliers\DigiflazzSendLock;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -41,6 +42,7 @@ class ApprovalService
         'transaction.resolve' => 'Tutup tinjauan transaksi',
         'balance.adjust' => 'Koreksi saldo',
         'deposit.resolve' => 'Tutup tinjauan deposit',
+        BinanceReview::ACTION => 'Verifikasi deposit Binance Pay',
         'fraud.close' => 'Tutup alert finansial',
     ];
 
@@ -145,6 +147,11 @@ class ApprovalService
         $request = DB::table('approval_requests')->useWritePdo()->where('id', $approvalId)->first();
         if (! $request) {
             throw new H2hException('22', 'Pengajuan tidak ditemukan.', 404);
+        }
+        if ($request->action_type === BinanceReview::ACTION) {
+            // Jangan simpan nomor penerimaan asli di log keputusan.
+            $check = $decision === 'approved' && filled($check['reference'] ?? null)
+                ? ['receipt' => BinanceReview::digest($check['reference'])] : [];
         }
         if ($request->action_type === self::EXCESS && $submittedCheck !== []) {
             throw new H2hException('23', 'Keputusan tidak menerima perubahan bukti atau biaya.', 422);
@@ -321,6 +328,9 @@ class ApprovalService
 
             return ['fraud_alert', ['alert_id' => $alert->id, 'state' => $input['state'], 'note' => $input['note'], 'version' => $input['version']]];
         }
+        if ($type === BinanceReview::ACTION) {
+            return ['deposit', BinanceReview::propose($this->lockTarget('deposit', $targetId), $input)];
+        }
         if ($type === 'deposit.resolve') {
             $deposit = $this->lockTarget('deposit', $targetId);
             if (! $deposit) {
@@ -365,6 +375,11 @@ class ApprovalService
         $approvalId = (int) $request->id;
         if ($target === null) {
             throw new H2hException('22', 'Target pengajuan tidak ditemukan.', 404);
+        }
+        if ($request->action_type === BinanceReview::ACTION) {
+            BinanceReview::settle($target, $approvalId, $checker, $check);
+
+            return ['target_status' => $target->status];
         }
         if ($request->action_type === 'balance.adjust') {
             $this->wallet->adjust($checker, $target, $payload['amount'], $request->reason, $request->request_id, $approvalId);

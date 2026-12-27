@@ -1,23 +1,56 @@
-# Deposit TriPay
+# Deposit saldo SakuStok
 
-Deposit closed-payment dibuka melalui browser member terverifikasi. Mode live ditetapkan hanya ketika `DIGIFLAZZ_DRIVER=digiflazz`, `DIGIFLAZZ_TESTING=false`, `TRIPAY_LIVE=true`, dan kredensial TriPay lengkap; semua syarat diperiksa sebelum membuat tagihan. `mock` lokal memberi saldo simulasi di basis data terpisah, tanpa koneksi pembayaran. Jangan gunakan saldo atau database demo pada mode live.
+[Contoh QRIS](pratinjau/index.html#bayar) · [Virtual Account](pratinjau/index.html#va) · [Binance Pay manual](binance-pay.md) · [Rekonsiliasi TriPay](rekonsiliasi-tripay.md)
 
-Urutan callback di `POST /api/callbacks/tripay`: verifikasi HMAC-SHA256 atas body mentah melalui `X-Callback-Signature` dan event, cocokkan referensi/metode/nominal/fee, pastikan pembayaran tertutup dan belum kedaluwarsa, lalu transaksikan perubahan status dan ledger. Callback berulang tidak menambah saldo lagi. Pembayaran telat, refund, dan callback konflik ditahan untuk review. Biaya pelanggan dibebankan di atas deposit supaya nominal bersih masuk ke ledger sama dengan saldo yang dikreditkan. Autentikasi, validasi, idempotensi dan kedaluwarsa wajib diuji sebelum penggunaan production.
+## Alur member
 
-Untuk penggunaan nyata, konfirmasikan field, penandatanganan, channel, biaya, expiry, status, dan URL webhook dengan kontrak resmi di akun merchant. Data uji tidak mewakili keberhasilan pembayaran live.
+1. Buka **Deposit → Baru** dengan akun member aktif yang emailnya sudah terverifikasi. Pilih metode lalu masukkan nominal. Halaman meminta rincian dari server. Tahap ini belum menerbitkan tagihan.
+2. Periksa biaya, total bayar dan saldo masuk. Saldo digunakan untuk belanja dan **tidak dapat ditarik tunai**. Member menyetujui rincian dan ketentuan sebelum membuat tagihan.
+3. QRIS menampilkan QR dinamis yang dapat diunduh. BRI dan BNI Virtual Account menampilkan nomor yang dapat disalin lengkap dengan nol di depan. Pembayaran berlangsung di aplikasi bank atau dompet member. Pop-up SakuStok tetap terbuka selama pemeriksaan.
+4. Setelah membayar, tunggu pembaruan otomatis. **Saya sudah bayar** hanya memeriksa status di SakuStok. Saat hasil pembayaran terverifikasi, saldo dan riwayat ikut diperbarui. Jika pembayaran belum jelas, kirim tiket dengan referensi tagihan dan jangan membayar dua kali.
+5. Untuk meneruskan tagihan, buka **Deposit → Riwayat**. Menutup pop-up tidak membatalkan tagihan. **Bayar** membuka kembali instruksi yang sama. Jika peramban tidak mendukung dialog, rincian tetap tersedia di SakuStok.
+
+[Voucher internal](menu-reseller.md#hak-akses-premium) menukar saldo yang telah ditahan saat penerbitan. Jalur ini terpisah dari pembayaran QRIS, VA dan verifikasi manual.
+
+## Tarif dan saldo bersih TriPay
+
+Di **Admin → Pengaturan → Tarif layanan deposit**, masukkan biaya admin Rp0–Rp10.000, potongan 0–10% dengan maksimal dua angka desimal dan pilihan kode unik. Satu tarif berlaku untuk semua metode TriPay. Pilihan **Contoh 0,7% + kode unik** mengisi formulir. Penyimpanan memerlukan kata sandi dan alasan. Sebelum dikonfigurasi, kedua tarif bernilai nol dan kode unik mati. Perubahan dicatat di `deposit.tariff.updated` dan hanya berlaku untuk tagihan baru.
+
+| Perhitungan | Contoh nominal Rp100.000 |
+| --- | ---: |
+| Nominal yang dipilih | Rp100.000 |
+| Biaya admin tetap | Rp0 |
+| Biaya kanal untuk pelanggan | Rp0 |
+| Contoh kode unik | Rp458 |
+| **Total bayar** | **Rp100.458** |
+| Potongan layanan 0,7% dari nominal | Rp700 |
+| **Saldo masuk** | **Rp99.300** |
+
+- Total bayar adalah nominal ditambah admin, kode unik dan biaya kanal pelanggan. Kode Rp1–Rp999 dipilih sesuai ketersediaan. Rp458 hanya contoh. Kode unik tidak menambah saldo. Saat konfirmasi, kombinasi lingkungan, metode dan total pembayaran berkode harus unik untuk tagihan yang masih dicadangkan.
+- Saldo masuk adalah nominal dikurangi potongan layanan. Perhitungan memakai rupiah bulat, dengan pecahan setengah rupiah dibulatkan ke atas. Jumlah ini disimpan pada `deposits.amount` dan menjadi nilai mutasi deposit yang terverifikasi.
+- Biaya merchant terpisah dari potongan member. [Bank Indonesia menjelaskan pembebanan MDR QRIS kepada merchant](https://www.bi.go.id/id/publikasi/ruang-media/cerita-bi/Pages/mdr-qris.aspx). Aplikasi menolak QRIS dengan biaya kanal pelanggan. Periksa kepatuhan struktur tarif dan perjanjian merchant sebelum menggunakan tarif apa pun. Rincian internal hanya untuk admin.
+- Biaya diperiksa lewat kalkulator TriPay sebelum konfirmasi, kemudian dicocokkan lagi dengan tagihan, callback dan detail rekonsiliasi. Total maksimal Rp10.000.000. Jika tarif, nominal, identitas, masa berlaku atau ketersediaan kode berubah, minta rincian baru.
 
 ## Metode untuk tagihan baru
 
-Di **Admin → Pengaturan → Metode deposit**, pilih status setiap metode, masukkan kata sandi admin, lalu tekan **Simpan metode deposit**. Kode dan nama metode mengikuti `h2h.tripay.methods` di `config/h2h.php`. Secara bawaan semua metode terdaftar aktif. Panel hanya dapat menonaktifkan atau memulihkan metode tersebut. Perubahan tersimpan bersama catatan sebelum dan sesudah di log audit `deposit.methods.updated`.
+**Admin → Pengaturan → Metode deposit** mengatur status QRIS, BRIVA dan BNIVA yang terdaftar di `config/h2h.php`. Perubahan memerlukan kata sandi dan tercatat di `deposit.methods.updated`. Menonaktifkan metode menghentikan penerbitan baru untuk metode itu. Callback dan penyelesaian tagihan lama tetap memakai ketentuan asal.
 
-Pengaturan ini tidak menyalakan saklar aktivasi deposit atau mengubah kredensial dan harga. Jika semua metode nonaktif, member tidak bisa membuat tagihan baru. Tagihan yang sudah terbit tetap mengikuti metode dan tenggat asal untuk pembayaran lanjutan, callback, dan rekonsiliasi.
+Aktivasi deposit global, mode basis data dan aplikasi, kesiapan akun serta konfigurasi merchant tetap diperiksa. Server produksi memerlukan mode live yang sesuai dan konfigurasi TriPay lengkap. Pengujian hanya memakai basis data terpisah dengan respons tiruan. [Binance Pay](binance-pay.md) mempunyai pengaturan akses, tujuan, kurs dan pemeriksaan manual tersendiri.
 
 ## Masa berlaku tagihan
 
-Atur `DEPOSIT_EXPIRY_MINUTES` di `.env` untuk menentukan masa berlaku tagihan baru. Contohnya, `DEPOSIT_EXPIRY_MINUTES=30` memberi waktu 30 menit sejak tagihan dibuat. Gunakan bilangan bulat 10–1440 menit. Jika nilai kosong, tidak valid, atau di luar rentang, aplikasi memakai 60 menit. Jika konfigurasi di-cache, bangun ulang cache dengan `php artisan config:cache` setelah perubahan.
-
-Tenggat yang dikirim ke TriPay tetap tersimpan pada setiap tagihan. Perubahan konfigurasi tidak mengubah tagihan lama. Halaman deposit dan riwayat menampilkan sisa waktu beserta batas pembayaran dalam WIB. Saat tenggat tercapai, tautan **Bayar** hilang dan tagihan berhenti memakai kuota `DEPOSIT_MAX_ACTIVE_INVOICES`. Pembayaran terlambat memerlukan tinjauan admin dan tidak menambah saldo otomatis.
+- Rincian awal berlaku maksimal lima menit. Satu konfirmasi memakai satu `quote_id`. Server memeriksa ulang member, metode, lingkungan, nominal, ketentuan dan tarif saat mengunci kuota. Setelah tagihan terbit, rincian tersimpan berlaku sampai batas pembayaran.
+- `DEPOSIT_EXPIRY_MINUTES` mengatur masa berlaku TriPay untuk tagihan baru. Rentangnya 10–1440 menit, dengan bawaan 60 menit bila nilainya tidak valid. Batas tampil dalam WIB. `DEPOSIT_MAX_ACTIVE_INVOICES` membatasi tagihan aktif per member, dengan bawaan tiga dan nilai eksplisit nol untuk tanpa batas.
+- Tagihan terlambat tidak menerima kredit otomatis. Bukti manual tepat waktu menunggu verifikasi dan tetap memakai kuota sampai ada keputusan. Perubahan kurs atau pengaturan durasi tidak mengubah tagihan yang sudah ada.
 
 ## Melanjutkan pembayaran
 
-Tautan halaman bayar disimpan pada `deposits.checkout_url` saat tagihan dibuat. Di riwayat deposit, tagihan `unpaid` yang belum kedaluwarsa menampilkan tautan **Bayar** ke `GET /deposit/{deposit}/lanjutkan`. Rute ini hanya mengalihkan member pemilik tagihan ke halaman bayar yang sama; tidak ada tagihan baru, tidak ada perubahan saldo, dan penyelesaian dilakukan melalui callback atau [rekonsiliasi terjadwal opsional](rekonsiliasi-tripay.md). Tagihan yang sudah dibayar, kedaluwarsa, ditahan review, dibuat di mode lain, atau dimiliki akun lain ditolak. Hanya tautan `https://tripay.co.id/` yang pernah diterima driver yang boleh dialihkan.
+`GET /deposit/{deposit}/lanjutkan` memeriksa ulang pemilik, status akun, mode, integritas, status dan tenggat. Peramban menerima data terpilih untuk pop-up atau diarahkan ke detail lokal. Kode QR dan VA disimpan terenkripsi. QR diperiksa terhadap struktur, jenis dinamis, rupiah, negara, nominal dan CRC. Tagihan baru dengan kode yang tidak dapat diverifikasi ditahan untuk tinjauan. Jangan menebak kode yang hilang pada tagihan lama.
+
+`GET /deposit/status` membaca tagihan milik akun yang sedang masuk. Saat aktif, halaman memeriksa setiap lima detik, kemudian setiap 15 detik setelah sepuluh menit. Pemeriksaan berhenti sementara saat tab tersembunyi dan melambat saat ada gangguan. Status dan tombol pemeriksaan tidak memanggil API pembayaran. URL checkout eksternal tidak dikirim sebagai tujuan navigasi member.
+
+## Verifikasi dan pemulihan
+
+`POST /api/callbacks/tripay` memeriksa event dan HMAC atas body mentah, referensi, metode, rincian biaya, nominal, pemilik, waktu dan tagihan tertutup. Status dibayar dan mutasi tunggal disimpan dalam satu transaksi. Callback ganda tidak menggandakan saldo. Pembayaran telat, refund, data berbeda atau respons pembuatan yang meragukan memerlukan tinjauan. Jangan mengulang POST pembuatan saat hasil awal belum pasti.
+
+Inventarisasi tagihan sebelum rilis dan periksa migrasi `2026_12_27_000008` sampai `000010` beserta prasyaratnya. Pertahankan bukti lama dan material enkripsi saat pemulihan. Jangan menghapus kolom yang telah memuat bukti pembayaran. Verifikasi [jurnal saldo](rekonsiliasi-saldo.md), jadwal penutupan tagihan dan [rekonsiliasi opsional](rekonsiliasi-tripay.md). Seluruh uji lokal menggunakan pembayaran simulasi. Konfirmasikan dukungan kanal, struktur biaya dan callback melalui [kontrak TriPay](https://tripay.co.id/developer) sebelum aktivasi yang disetujui.

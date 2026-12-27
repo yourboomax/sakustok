@@ -1,4 +1,4 @@
-<section class="member-card flex flex-col">
+<section id="identitas" class="member-card flex flex-col">
     <h2 class="text-xl font-bold">Informasi akun</h2>
     <p class="mt-2 text-sm leading-6 text-slate-600">Jika alamat email berubah, Anda perlu memverifikasi alamat baru.</p>
 
@@ -16,6 +16,15 @@
             <x-text-input id="name" name="name" type="text" class="mt-2 block w-full" :value="old('name', $user->name)" required autocomplete="name" />
             <x-input-error class="mt-2" :messages="$errors->get('name')" />
         </div>
+        @if ($user->role === 'member')
+            <div>
+                <x-input-label for="store_name" value="Nama toko (opsional)" />
+                <x-text-input id="store_name" name="store_name" type="text" maxlength="60" autocomplete="organization"
+                    class="mt-2 block w-full" :value="old('store_name', $user->store_name)" aria-describedby="store-help" />
+                <p id="store-help" class="mt-2 text-xs leading-5 text-slate-600">Tampil di struk pelanggan. Kosongkan untuk memakai nama SakuStok.</p>
+                <x-input-error class="mt-2" :messages="$errors->get('store_name')" />
+            </div>
+        @endif
         <div>
             <x-input-label for="email" value="Alamat email" />
             <x-text-input id="email" name="email" type="email" class="mt-2 block w-full" :value="old('email', $user->email)" required autocomplete="email" />
@@ -38,7 +47,7 @@
         @if (session('status') === 'profile-updated')
             <p role="status" class="font-medium text-sm text-teal-800">Profil berhasil disimpan.</p>
         @endif
-        <x-portal-action icon="simpan" class="mt-auto w-full">Simpan profil</x-portal-action>
+        <button type="submit" class="sks-primary mt-auto w-full"><x-sks-icon name="check" size="18" /> Simpan profil</button>
     </form>
     @if (! $user->hasVerifiedEmail())
         <form id="send-verification" method="post" action="{{ route('verification.send') }}">@csrf</form>

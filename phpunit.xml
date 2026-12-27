@@ -22,6 +22,16 @@
         <env name="APP_URL" value="http://localhost" force="true"/>
         <env name="DIGIFLAZZ_DRIVER" value="mock" force="true"/>
         <env name="DIGIFLAZZ_CATALOG_DRIVER" value="mock" force="true"/>
+        <env name="DIGIFLAZZ_SHARED_ACCOUNT" value="false" force="true" verbatim="true"/>
+        <server name="DIGIFLAZZ_SHARED_ACCOUNT" value="false" verbatim="true"/>
+        <env name="DIGIFLAZZ_SHARED_CATALOG" value="" force="true"/>
+        <env name="DIGIFLAZZ_CATALOG_KEY" value="" force="true"/>
+        <env name="OMNISAKU_DIGITAL_MODE" value="off" force="true"/>
+        <env name="OMNISAKU_DIGITAL_KEYS" value="" force="true"/>
+        <env name="VIPRESELLER_ENABLED" value="false" force="true" verbatim="true"/>
+        <server name="VIPRESELLER_ENABLED" value="false" verbatim="true"/>
+        <env name="VIPRESELLER_API_ID" value="" force="true"/>
+        <env name="VIPRESELLER_API_KEY" value="" force="true"/>
         <env name="DIGIFLAZZ_USERNAME" value="" force="true"/>
         <env name="DIGIFLAZZ_API_KEY" value="" force="true"/>
         <env name="DIGIFLAZZ_TESTING" value="true" force="true"/>

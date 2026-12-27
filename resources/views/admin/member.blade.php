@@ -6,6 +6,36 @@
         <p class="text-2xl font-bold">Rp{{ number_format($member->balance?->amount ?? 0, 0, ',', '.') }}</p>
         <a href="{{ route('admin.members.edit', $member) }}" class="inline-flex min-h-11 items-center rounded-xl bg-indigo-700 px-4 text-sm font-bold text-white hover:bg-indigo-800">Edit member</a>
     </x-admin.card>
+    <x-admin.card title="Akses Premium">
+        <strong>{{ $member->hasPremium() ? 'Aktif' : 'Belum aktif' }}</strong>
+        <p class="text-sm text-slate-600">Izin untuk mengundang downline, mengirim saldo, dan membuat voucher. Level harga tetap terpisah.</p>
+        <a class="reseller-link" href="{{ route('admin.transfers.index', ['member' => $member->id]) }}">Riwayat transfer dan voucher</a>
+        @if ($member->hasPremium() || (! $member->isFrozen() && $member->hasVerifiedEmail()))
+            <form method="POST" action="{{ route('admin.members.premium', $member) }}" class="grid items-end gap-4 sm:grid-cols-2">
+                @csrf
+                <input type="hidden" name="enabled" value="{{ $member->hasPremium() ? 0 : 1 }}">
+                <x-admin.field name="reason" label="Alasan perubahan izin" minlength="5" maxlength="200" />
+                <x-admin.field name="password" label="Kata sandi admin" type="password" />
+                <x-admin.button>{{ $member->hasPremium() ? 'Cabut izin Premium' : 'Aktifkan Premium' }}</x-admin.button>
+            </form>
+        @endif
+    </x-admin.card>
+    <x-admin.card title="Level harga H2H">
+        <strong>{{ $member->isSpecial() ? 'Spesial' : 'Basic' }}</strong>
+        @if ($member->h2h_level === 'revoked')
+            <p class="text-sm text-amber-900">Level Spesial dicabut karena pesanan manual. Pemulihan memerlukan persetujuan admin.</p>
+            @if (! $member->isFrozen() && $member->hasVerifiedEmail())
+                <form method="POST" action="{{ route('admin.members.restore-special', $member) }}" class="grid items-end gap-4 sm:grid-cols-2">
+                    @csrf
+                    <x-admin.field name="reason" label="Alasan pemulihan" minlength="5" maxlength="200" />
+                    <x-admin.field name="password" label="Kata sandi admin" type="password" />
+                    <x-admin.button>Pulihkan level Spesial</x-admin.button>
+                </form>
+            @endif
+        @else
+            <p class="text-sm text-slate-600">{{ $member->isSpecial() ? 'Harga Spesial berlaku untuk transaksi API produksi.' : 'Naik otomatis setelah satu transaksi API produksi berhasil.' }}</p>
+        @endif
+    </x-admin.card>
     <div class="grid gap-5 xl:grid-cols-2">
         @foreach (['adjust' => 'Ajukan koreksi saldo', ($member->isFrozen() ? 'unfreeze' : 'freeze') => ($member->isFrozen() ? 'Aktifkan member' : 'Bekukan member')] as $action => $title)
             <x-admin.card :title="$title">

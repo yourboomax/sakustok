@@ -5,12 +5,12 @@ namespace App\Services\Suppliers;
 use App\Services\H2hException;
 use Closure;
 use Illuminate\Http\Client\ConnectionException;
-use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Facades\Http;
-use RuntimeException;
 
-class DigiflazzDriver implements SupplierDriver
+class DigiflazzDriver implements GuardedDriver
 {
+    use GuardsSend;
+
     public function transact(array $request): array
     {
         return $this->transaction($request);
@@ -18,36 +18,23 @@ class DigiflazzDriver implements SupplierDriver
 
     public function sendGuarded(array $request, int $orderId, DigiflazzSendLock $lock, Closure $allowed): ?array
     {
-        $cancelled = new RuntimeException('Pengiriman dibatalkan.');
-        try {
-            return $this->transaction($request, function (PendingRequest $client) use ($lock, $orderId, $allowed, $cancelled) {
-                $client->beforeSending(function () use ($lock, $orderId, $allowed, $cancelled) {
-                    if (! $lock->permit($orderId, $allowed)) {
-                        throw $cancelled;
-                    }
-                })->withOptions(['progress' => static function ($total, $received, $size, $uploaded) use ($lock) {
-                    // Callback boleh menyimpan bukti segera setelah transport mulai mengunggah.
-                    if ($uploaded > 0) {
-                        $lock->release();
-                    }
-                }]);
-            });
-        } catch (RuntimeException $exception) {
-            if ($exception !== $cancelled) {
-                throw $exception;
-            }
-
-            return null;
-        } finally {
-            // Termasuk pembatalan, gagal koneksi dan handler tanpa progress.
-            $lock->release();
-        }
+        return $this->guarded($orderId, $lock, $allowed,
+            fn (Closure $configure) => $this->transaction($request, $configure));
     }
 
     private function transaction(array $request, ?Closure $configure = null): array
     {
         if (config('h2h.testing') !== false) {
             throw new H2hException('99', 'Pesanan ke Digiflazz diblokir saat DIGIFLAZZ_TESTING=true.', 503);
+        }
+
+        // Layanan member tidak pernah memilih callback pemasok. Hindari perubahan webhook utama Omnisaku.
+        unset($request['cb_url']);
+        if (SharedCatalog::enabled()) {
+            if (! SharedCatalog::canSend()) {
+                throw new H2hException('99', 'Jalur transaksi akun bersama belum siap.', 503);
+            }
+            $request['cb_url'] = SharedCatalog::callbackUrl();
         }
 
         return $this->post('transaction', $request['ref_id'], [
@@ -70,6 +57,10 @@ class DigiflazzDriver implements SupplierDriver
 
     public function pricelist(): array
     {
+        if (SharedCatalog::enabled()) {
+            return SharedCatalog::read()['rows'];
+        }
+
         // Daftar harga penuh berukuran beberapa MB; unduhannya bisa melewati batas 12 detik untuk transaksi.
         return $this->post('price-list', 'pricelist', ['cmd' => 'prepaid'], self::readKey(), 60);
     }

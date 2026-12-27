@@ -39,8 +39,9 @@ class ReleaseInspectionTest extends TestCase
         file_put_contents(public_path('build/manifest.json'), json_encode([
             'resources/css/app.css' => ['file' => 'assets/test.css', 'isEntry' => true],
             'resources/js/app.js' => ['file' => 'assets/test.js', 'isEntry' => true, 'css' => ['assets/theme.css']],
+            'resources/js/authenticator.js' => ['file' => 'assets/authenticator.js', 'isEntry' => true],
         ]));
-        foreach (['test.css', 'test.js', 'theme.css'] as $file) {
+        foreach (['test.css', 'test.js', 'theme.css', 'authenticator.js'] as $file) {
             file_put_contents(public_path('build/assets/'.$file), 'fixture');
         }
     }
@@ -85,7 +86,7 @@ class ReleaseInspectionTest extends TestCase
         return [['short', 'marker'], ['wrong', 'marker'], ['marker', 'marker'], ['missing', 'assets'],
             ['empty', 'assets'], ['hot', 'assets'], ['manifest', 'assets'], ['migration', 'migrations'],
             ['unknown-migration', 'migrations'], ['mode', 'mode'], ['columns', 'schema'], ['unique', 'schema'],
-            ['import', 'assets'], ['outside', 'assets']];
+            ['authenticator', 'assets'], ['import', 'assets'], ['outside', 'assets']];
     }
 
     public function test_operator_guide_references_commands_and_existing_runbooks(): void
@@ -111,11 +112,13 @@ class ReleaseInspectionTest extends TestCase
             'wrong' => $sha = str_repeat('a', 40),
             'marker' => file_put_contents(storage_path('app/deployed-sha.txt'), self::SHA."\nprivate-marker"),
             'missing' => unlink(public_path('build/assets/theme.css')),
+            'authenticator' => unlink(public_path('build/assets/authenticator.js')),
             'empty' => file_put_contents(public_path('build/assets/test.js'), ''),
             'hot' => file_put_contents(public_path('hot'), 'http://localhost'),
             'manifest' => file_put_contents(public_path('build/manifest.json'), '{"private-marker":'),
             'import', 'outside' => file_put_contents(public_path('build/manifest.json'), json_encode([
                 'resources/css/app.css' => ['file' => 'assets/test.css', 'isEntry' => true],
+                'resources/js/authenticator.js' => ['file' => 'assets/authenticator.js', 'isEntry' => true],
                 'resources/js/app.js' => ['file' => 'assets/test.js', 'isEntry' => true,
                     'imports' => $case === 'import' ? ['missing'] : [],
                     'assets' => $case === 'outside' ? ['../app/deployed-sha.txt'] : []],

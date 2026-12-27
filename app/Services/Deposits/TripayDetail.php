@@ -55,10 +55,7 @@ class TripayDetail
             || ! filled($d['customer_email'] ?? null) || ! is_string($d['customer_email'])) {
             return 'identity';
         }
-        if ($deposit->amount <= 0 || $deposit->fee < 0 || $deposit->fee > PHP_INT_MAX - $deposit->amount
-            || ($d['amount'] ?? null) !== $deposit->amount + $deposit->fee
-            || ($d['fee_customer'] ?? null) !== $deposit->fee || ($d['fee_merchant'] ?? null) !== 0
-            || ($d['total_fee'] ?? null) !== $deposit->fee || ($d['amount_received'] ?? null) !== $deposit->amount) {
+        if (! DepositAmounts::stored($deposit)?->matches($d, 'amount')) {
             return 'amount';
         }
         $paid = $d['paid_at'] ?? null;

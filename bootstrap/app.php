@@ -42,7 +42,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->alias(['bot' => GuardAgainstBots::class, 'admin.2fa' => RequireAdminTwoFactor::class]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
-        $exceptions->dontFlash(['otp', 'code', 'recovery_codes']);
+        $exceptions->dontFlash(['otp', 'code', 'recovery_codes', 'pin', 'pin_confirmation', 'current_pin', 'voucher_code', 'partner_code', 'review', 'quote', 'terms', 'binance_reference', 'receipt', 'check']);
         $exceptions->dontReport([H2hException::class]);
         $exceptions->render(function (Throwable $error, Request $request) {
             if ($request->is('api/*')) {
@@ -53,6 +53,16 @@ return Application::configure(basePath: dirname(__DIR__))
                     'success' => false, 'code' => $known ? $error->reason : ($invalid ? '23' : '99'),
                     'message' => $known ? $error->getMessage() : ($invalid ? 'Data permintaan tidak valid.' : 'Permintaan tidak dapat diproses.'),
                 ], $known ? $error->http : ($invalid ? 422 : ($error instanceof HttpExceptionInterface ? $error->getStatusCode() : 500)));
+            }
+            // Jangan simpan isi percakapan bantuan di sesi. Formulir pengumuman admin tetap terpisah.
+            if ($error instanceof ValidationException && ! $request->expectsJson()
+                && $request->routeIs('tickets.store', 'tickets.reply', 'admin.tickets.reply', 'website.store')) {
+                return back()->withErrors($error->errors())->withInput([]);
+            }
+
+            if ($error instanceof H2hException && ($request->routeIs('deposits.preview')
+                || ($request->expectsJson() && $request->routeIs('deposits.store', 'deposits.continue', 'deposits.binance')))) {
+                return response()->json(['message' => $error->getMessage()], $error->http)->header('Cache-Control', 'private, no-store');
             }
             if ($error instanceof H2hException) {
                 return back()->withErrors(['h2h' => $error->getMessage()]);

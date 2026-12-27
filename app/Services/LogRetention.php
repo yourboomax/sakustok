@@ -15,6 +15,7 @@ class LogRetention
         'api_logs' => 90,
         'security_events' => 180,
         'catalog_syncs' => 180,
+        'catalog_changes' => 30,
         'webhook_deliveries' => 90,
         'failed_jobs' => 30,
     ];
@@ -43,7 +44,8 @@ class LogRetention
             throw ValidationException::withMessages(['days' => 'Format pengaturan retensi log tidak valid.']);
         }
 
-        return $days;
+        // Baca pengaturan yang disimpan sebelum riwayat harga diperkenalkan.
+        return $days + ['catalog_changes' => self::DEFAULTS['catalog_changes']];
     }
 
     private function validated(array $days): array

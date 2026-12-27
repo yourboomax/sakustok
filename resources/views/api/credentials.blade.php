@@ -1,25 +1,29 @@
-<x-app-layout title="Integrasi API">
+<x-app-layout title="Pengaturan API">
     @php
         $formatWib = static fn ($value): string => \Illuminate\Support\Carbon::parse($value)->timezone('Asia/Jakarta')->format('d M Y, H:i').' WIB';
         $isFrozen = auth()->user()->isFrozen();
+        $requestedMode = $issued['mode'] ?? old('mode') ?? session('credential_mode') ?? request()->query('mode');
+        $initialMode = ($errors->revokeProduction->any() || (! $errors->revokeSandbox->any() && $requestedMode === 'production')) ? 'production' : 'sandbox';
     @endphp
-    <div class="mx-auto max-w-6xl space-y-5 px-4 pb-12 pt-5 sm:px-6">
-        <header class="portal-hero flex flex-wrap items-center justify-between gap-5 rounded-3xl p-5 shadow-lg shadow-indigo-950/10 sm:p-8">
+    <div class="api-settings mx-auto max-w-6xl space-y-4 px-4 pb-12 pt-4 sm:space-y-5 sm:px-6 sm:pt-5" x-data="apiEnvironments(@js($initialMode))">
+        <header class="flex flex-wrap items-center justify-between gap-2">
             <div>
-                <h1 class="text-2xl font-bold tracking-tight sm:text-3xl">Integrasi API H2H</h1>
-                <p class="mt-2 text-indigo-50">Gunakan API key terpisah untuk pengujian dan produksi.</p>
+                <p class="sks-eyebrow hidden sm:block">Integrasi API H2H</p>
+                <a class="-mt-3 inline-flex min-h-11 items-center gap-1 text-xs font-semibold text-indigo-800 sm:hidden" href="{{ route('profile.edit') }}">
+                    <x-sks-icon name="arrow" size="15" class="rotate-180" /> Profil saya
+                </a>
+                <h1 class="sks-title">Pengaturan API</h1>
             </div>
-            <x-portal-action :href="route('docs')" icon="panduan" tone="putih">Dokumentasi API</x-portal-action>
+            <a class="sks-secondary api-doc-link" href="{{ route('docs') }}" aria-label="Dokumentasi API">
+                <x-sks-icon name="pages" size="17" />
+                <span class="hidden sm:inline">Dokumentasi API</span>
+                <span class="sm:hidden">Panduan</span>
+            </a>
         </header>
-        <nav class="grid gap-3 sm:grid-cols-2">
-            @can('active-account')
-                <a class="member-card font-bold text-indigo-700 hover:underline" href="{{ route('integration.playground') }}">Playground sandbox · Coba API tanpa kunci →</a>
-            @endcan
-            <a class="member-card font-bold text-indigo-700 hover:underline" href="{{ route('integration.monitor') }}">Monitor webhook · Telusuri percobaan →</a>
-        </nav>
+        <x-profile-tabs />
 
         @if (! $isFrozen && !empty($issued))
-            <section role="alert" class="rounded-2xl border border-amber-300 bg-amber-50 p-5 text-amber-950">
+            <section role="alert" :hidden="mode !== '{{ $issued['mode'] }}'" class="rounded-2xl border border-amber-300 bg-amber-50 p-5 text-amber-950">
                 <h2 class="text-lg font-bold">Simpan secret sekarang</h2>
                 <p class="mt-1 text-sm leading-6">Secret {{ $issued['mode'] === 'sandbox' ? 'sandbox' : 'produksi' }} hanya ditampilkan satu kali. Simpan di server Anda. Jangan masukkan ke aplikasi publik, penyimpanan browser, atau email.</p>
                 <dl class="mt-4 grid gap-4 text-sm md:grid-cols-2">
@@ -67,22 +71,12 @@
             </div>
         @endif
 
-        @can('active-account')
-            <section id="sinkron-katalog" class="member-card space-y-4">
-                <div class="flex items-center gap-3">
-                    <x-category-icon type="api" :size="40" />
-                    <h2 class="text-xl font-bold">Sinkron katalog ke website toko</h2>
-                </div>
-                <p class="max-w-3xl text-sm leading-6 text-slate-600">Gunakan skrip PHP di server toko untuk memperbarui SKU, status, dan harga secara berkala. Untuk impor manual, unduh CSV katalog panel. Tidak perlu membuat pesanan atau mengisi saldo untuk menguji sandbox.</p>
-                <div class="flex flex-wrap items-center gap-3 text-sm font-semibold">
-                    <a class="rounded-xl bg-indigo-700 px-4 py-3 text-white hover:bg-indigo-800" href="{{ route('client.download') }}">Unduh skrip PHP</a>
-                    <a class="rounded-xl border border-indigo-200 px-4 py-3 text-indigo-800 hover:bg-indigo-50" href="{{ route('client.csv') }}">Unduh CSV produk</a>
-                    <a class="px-2 py-3 text-indigo-700 hover:underline" href="{{ route('docs') }}#sinkron-katalog">Cara memasang</a>
-                </div>
-            </section>
-        @endcan
-
-        <div class="grid items-stretch gap-5 md:grid-cols-2">
+        <div>
+            <div class="api-selector" role="group" aria-label="Lingkungan API">
+                @foreach (['sandbox' => 'Development', 'production' => 'Production'] as $value => $text)
+                    <button type="button" aria-pressed="{{ $initialMode === $value ? 'true' : 'false' }}" :aria-pressed="mode === '{{ $value }}'" aria-controls="api-{{ $value }}" @click="switchTo('{{ $value }}')">{{ $text }}</button>
+                @endforeach
+            </div>
             @foreach (['sandbox' => 'Sandbox', 'production' => 'Produksi'] as $mode => $label)
                 @php
                     $credential = $credentials->get($mode);
@@ -93,114 +87,77 @@
                     $revokeBag = $production ? $errors->revokeProduction : $errors->revokeSandbox;
                     $modalName = 'revoke-'.$mode;
                 @endphp
-                <article @class([
-                    'member-card flex flex-col gap-4',
-                    'border-2 border-indigo-200' => $production,
-                ])>
-                    <header class="flex flex-wrap items-start justify-between gap-2">
-                        <div class="min-w-0">
-                            <h2 class="text-xl font-bold">{{ $label }}</h2>
-                            <p class="mt-1 text-xs font-semibold {{ $production ? 'text-indigo-800' : 'text-teal-800' }}">
-                                {{ $production ? 'Saldo nyata · IP server wajib' : 'Lingkungan uji · Tanpa potongan saldo' }}
+                <article id="api-{{ $mode }}" :hidden="mode !== '{{ $mode }}'" @if ($initialMode !== $mode) hidden @endif
+                         class="mt-4 grid items-start gap-5 xl:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)]">
+                    <section class="member-card min-w-0 space-y-4">
+                        <header class="flex flex-wrap items-start justify-between gap-2">
+                            <div class="min-w-0">
+                                <h2 class="text-xl font-bold" tabindex="-1" id="api-heading-{{ $mode }}">{{ $label }}</h2>
+                                <p class="mt-1 text-xs font-semibold {{ $production ? 'text-indigo-800' : 'text-teal-800' }}">
+                                    {{ $production ? 'Saldo nyata · IP server wajib' : 'Lingkungan uji · Tanpa potongan saldo' }}
+                                </p>
+                            </div>
+                            @if ($active)
+                                <span class="rounded-lg bg-teal-100 px-3 py-1 text-xs font-bold text-teal-900">{{ $isFrozen ? 'Akses dibekukan' : 'Aktif' }}</span>
+                            @elseif ($revoked)
+                                <span class="rounded-lg bg-rose-100 px-3 py-1 text-xs font-bold text-rose-900">Dicabut</span>
+                            @else
+                                <span class="rounded-lg bg-slate-200 px-3 py-1 text-xs font-bold text-slate-700">Belum dibuat</span>
+                            @endif
+                        </header>
+
+                        @if ($production && ! $isFrozen)
+                            <p class="rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs leading-5 text-indigo-950">
+                                <strong>Perhatian Produksi:</strong> Pesanan memotong saldo saat layanan aktif. Gunakan Sandbox untuk pengujian.
                             </p>
-                        </div>
-                        @if ($active)
-                            <span class="rounded-lg bg-teal-100 px-3 py-1 text-xs font-bold text-teal-900">{{ $isFrozen ? 'Akses dibekukan' : 'Aktif' }}</span>
-                        @elseif ($revoked)
-                            <span class="rounded-lg bg-rose-100 px-3 py-1 text-xs font-bold text-rose-900">Dicabut</span>
-                        @else
-                            <span class="rounded-lg bg-slate-200 px-3 py-1 text-xs font-bold text-slate-700">Belum dibuat</span>
+                        @elseif (! $isFrozen)
+                            <p class="text-sm leading-6 text-slate-600">Sandbox tidak mengirim webhook. Coba pesanan di <a class="font-semibold text-indigo-800 underline" href="{{ route('integration.playground') }}">Playground</a>.</p>
                         @endif
-                    </header>
 
-                    @if ($production && ! $isFrozen)
-                        <p class="rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs leading-5 text-indigo-950">
-                            <strong>Perhatian Produksi:</strong> Jangan gunakan kredensial ini untuk pengujian. Gunakan mode Sandbox agar saldo panel tidak terpotong.
-                        </p>
-                    @endif
-
-                    @unless ($isFrozen)
-                        <p class="text-sm leading-6 text-slate-600">
-                            {{ $production ? 'Transaksi memakai saldo panel dan hanya diproses saat layanan transaksi aktif.' : 'Uji pesanan tanpa mengurangi saldo. Sandbox tidak mengirim webhook. Lihat contoh di playground.' }}
-                        </p>
-                    @endunless
-
-                    <div class="rounded-xl bg-slate-50 px-4 py-3 text-sm">
+                        <x-api-connection :mode="$mode" :label="$label" :credential="$credential" :retry="$retry"
+                            :active="$active" :revoked="$revoked" :is-frozen="$isFrozen" />
+                    </section>
+                    <aside class="min-w-0 space-y-4">
                         @if ($credential)
-                            <p class="break-all font-mono font-semibold text-slate-900">{{ $credential->api_key_prefix }}••••••••</p>
-                            <dl class="mt-3 space-y-1.5 text-xs text-slate-700">
-                                <div class="flex flex-wrap justify-between gap-2">
-                                    <dt class="font-semibold text-slate-600">Terakhir digunakan</dt>
-                                    <dd>{{ $credential->last_used_at ? $formatWib($credential->last_used_at) : 'Belum pernah digunakan' }}</dd>
-                                </div>
-                                @if ($revoked)
-                                    <div class="flex flex-wrap justify-between gap-2 text-rose-900">
-                                        <dt class="font-semibold">Dicabut pada</dt>
-                                        <dd>{{ $formatWib($credential->revoked_at) }}</dd>
+                            <section class="member-card">
+                                <h3 class="font-bold">Koneksi {{ $label }}</h3>
+                                <dl class="mt-3 space-y-1.5 text-xs text-slate-700">
+                                    <div class="flex flex-wrap justify-between gap-2">
+                                        <dt class="font-semibold text-slate-600">Terakhir digunakan</dt>
+                                        <dd>{{ $credential->last_used_at ? $formatWib($credential->last_used_at) : 'Belum pernah digunakan' }}</dd>
                                     </div>
-                                    @if ($credential->revoked_reason)
+                                    @if ($revoked)
                                         <div class="flex flex-wrap justify-between gap-2 text-rose-900">
-                                            <dt class="font-semibold">Alasan</dt>
-                                            <dd class="break-words">{{ $credential->revoked_reason }}</dd>
+                                            <dt class="font-semibold">Dicabut pada</dt>
+                                            <dd>{{ $formatWib($credential->revoked_at) }}</dd>
+                                        </div>
+                                        @if ($credential->revoked_reason)
+                                            <div class="flex flex-wrap justify-between gap-2 text-rose-900">
+                                                <dt class="font-semibold">Alasan</dt>
+                                                <dd class="break-words">{{ $credential->revoked_reason }}</dd>
+                                            </div>
+                                        @endif
+                                    @endif
+                                    <div class="flex flex-wrap justify-between gap-2">
+                                        <dt class="font-semibold text-slate-600">Webhook</dt>
+                                        <dd class="break-all text-right">{{ $credential->webhook_url ?: 'Tidak diatur' }}</dd>
+                                    </div>
+                                    @if ($production)
+                                        <div class="flex flex-wrap justify-between gap-2">
+                                            <dt class="font-semibold text-slate-600">IP whitelist</dt>
+                                            <dd class="break-all text-right font-mono">{{ $credential->ip_whitelist ? implode(', ', $credential->ip_whitelist) : 'Belum diatur' }}</dd>
                                         </div>
                                     @endif
+                                </dl>
+                                @if ($revoked)
+                                    <p class="mt-3 text-xs leading-5 text-rose-900">API key lama tidak dapat dipulihkan. Buat ulang untuk mengaktifkan akses baru.</p>
                                 @endif
-                                <div class="flex flex-wrap justify-between gap-2">
-                                    <dt class="font-semibold text-slate-600">Webhook</dt>
-                                    <dd class="break-all text-right">{{ $credential->webhook_url ?: 'Tidak diatur' }}</dd>
-                                </div>
-                                @if ($production)
-                                    <div class="flex flex-wrap justify-between gap-2">
-                                        <dt class="font-semibold text-slate-600">IP whitelist</dt>
-                                        <dd class="break-all text-right font-mono">{{ $credential->ip_whitelist ? implode(', ', $credential->ip_whitelist) : 'Belum diatur' }}</dd>
-                                    </div>
-                                @endif
-                            </dl>
-                            @if ($revoked)
-                                <p class="mt-3 text-xs leading-5 text-rose-900">API key lama tidak dapat dipulihkan dan selalu ditolak. Menerbitkan ulang akan menghasilkan kredensial baru yang aktif.</p>
-                            @else
-                                @unless ($isFrozen)
-                                    <p class="mt-3 text-xs leading-5 text-slate-600">Membuat ulang kunci akan menghasilkan kredensial baru dan menonaktifkan API key serta secret lama.</p>
-                                @endunless
-                            @endif
-                        @else
-                            <p class="font-semibold text-slate-900">Belum ada kredensial {{ $label }}.</p>
-                            @unless ($isFrozen)
-                                <p class="mt-1 text-slate-600">Buat API key untuk mulai terhubung. API key dan secret hanya ditampilkan satu kali saat diterbitkan.</p>
-                            @endunless
+                            </section>
                         @endif
-                    </div>
-
-                    @if ($active)
-                        <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50/70 px-4 py-3 text-xs text-rose-950">
-                            <span>Perlu menghentikan akses API {{ $label }} segera?</span>
-                            <button type="button"
-                                x-data
-                                @click="$dispatch('open-modal', '{{ $modalName }}')"
-                                class="rounded-lg border border-rose-300 bg-white px-3 py-2 font-semibold text-rose-900 hover:bg-rose-100 focus:outline-none focus:ring-2 focus:ring-rose-500">
-                                Cabut API key {{ $label }}
-                            </button>
-                        </div>
-                    @endif
-
-                    @can('active-account')
-                        <form method="POST" action="{{ route('credentials.store') }}" aria-label="API {{ $label }}" class="mt-auto flex flex-1 flex-col gap-4" x-data="submitState" @submit="begin">
-                            @csrf
-                            <input type="hidden" name="mode" value="{{ $mode }}">
-                            <label class="block text-sm font-semibold">Kata sandi saat ini
-                                <x-text-input type="password" name="password" autocomplete="current-password" required class="mt-2 block w-full" />
-                            </label>
-                            <label class="block text-sm font-semibold">URL webhook HTTPS <span class="font-normal text-slate-600">(opsional)</span>
-                                <x-text-input name="webhook_url" type="url" maxlength="255"
-                                    :value="$retry && is_string(old('webhook_url')) ? old('webhook_url') : $credential?->webhook_url"
-                                    placeholder="https://example.com/callback" class="mt-2 block w-full" />
-                            </label>
-                            @if ($production)
-                                <label class="block text-sm font-semibold">IP server produksi
-                                    <textarea name="ip_whitelist" rows="3" required class="mt-2 block w-full font-mono" aria-describedby="ip-help">{{ implode("\n", array_filter((array) ($retry ? old('ip_whitelist') : $credential?->ip_whitelist), 'is_string')) }}</textarea>
-                                    <span id="ip-help" class="mt-2 block text-sm font-normal text-slate-600">Pisahkan dengan koma atau baris baru. Gunakan IP server, bukan IP perangkat pengguna.</span>
-                                </label>
-                            @else
+                        <section class="member-card space-y-3 text-sm">
+                            <h3 class="text-base font-bold">Hubungkan toko Anda</h3>
+                            <p class="leading-6 text-slate-600">Gunakan API key dan secret dari halaman ini. Simpan di server toko. Mulai dengan Development sebelum mengisi saldo.</p>
+                            @unless ($production || $isFrozen)
                                 <div class="rounded-xl bg-teal-50 p-4 text-sm text-teal-950">
                                     <p class="font-semibold">Sandbox terpisah dari transaksi panel</p>
                                     <dl class="mt-2 space-y-1">
@@ -210,20 +167,34 @@
                                             'TEST-FAILED' => 'Gagal',
                                             'TEST-TIMEOUT' => 'Koneksi terputus (tetap tertunda, bukan dicabut)',
                                         ] as $sku => $result)
-                                            <div class="flex flex-wrap justify-between gap-1">
-                                                <dt class="font-mono">{{ $sku }}</dt>
-                                                <dd class="text-right">{{ $result }}</dd>
+                                            <div class="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-2">
+                                                <dt class="font-mono text-xs">{{ $sku }}</dt>
+                                                <dd class="break-words text-right">{{ $result }}</dd>
                                             </div>
                                         @endforeach
                                     </dl>
                                 </div>
-                            @endif
-                            <x-portal-action icon="kunci" class="mt-auto w-full" x-bind:disabled="submitting" :aria-label="($credential ? 'Buat ulang API key ' : 'Buat API key ').$label">
-                                <span x-show="!submitting">{{ $credential ? 'Buat ulang API key' : 'Buat API key' }}</span>
-                                <span x-show="submitting" x-cloak>Memproses...</span>
-                            </x-portal-action>
-                        </form>
-                    @endcan
+                            @endunless
+                            <div class="grid gap-2">
+                                @can('active-account')
+                                    <a class="sks-secondary" href="{{ route('integration.playground') }}">Playground sandbox · Coba API tanpa kunci</a>
+                                    <a class="sks-secondary" href="#sinkron-katalog">Sinkron katalog</a>
+                                @endcan
+                                <a class="sks-secondary" href="{{ route('integration.monitor') }}">Monitor webhook · Telusuri percobaan</a>
+                            </div>
+                        </section>
+                        @if ($active)
+                            <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50/70 px-4 py-3 text-xs text-rose-950">
+                                <span>Perlu menghentikan akses API {{ $label }} segera?</span>
+                                <button type="button"
+                                    x-data
+                                    @click="$dispatch('open-modal', '{{ $modalName }}')"
+                                    class="rounded-lg border border-rose-300 bg-white px-3 py-2 font-semibold text-rose-900 hover:bg-rose-100 focus:outline-none focus:ring-2 focus:ring-rose-500">
+                                    Cabut API key {{ $label }}
+                                </button>
+                            </div>
+                        @endif
+                    </aside>
 
                     @if ($active)
                         <x-modal :name="$modalName" :show="$revokeBag->isNotEmpty()" maxWidth="md" focusable>
@@ -269,6 +240,21 @@
                 </article>
             @endforeach
         </div>
+
+        @can('active-account')
+            <section id="sinkron-katalog" class="member-card space-y-4">
+                <div class="flex items-center gap-3">
+                    <x-category-icon type="api" :size="40" />
+                    <h2 class="text-xl font-bold">Sinkron katalog ke website toko</h2>
+                </div>
+                <p class="max-w-3xl text-sm leading-6 text-slate-600">Gunakan skrip PHP di server toko untuk memperbarui SKU, status, dan harga secara berkala. Untuk impor manual, unduh CSV katalog panel. Tidak perlu membuat pesanan atau mengisi saldo untuk menguji sandbox.</p>
+                <div class="flex flex-wrap items-center gap-3 text-sm font-semibold">
+                    <a class="rounded-xl bg-indigo-700 px-4 py-3 text-white hover:bg-indigo-800" href="{{ route('client.download') }}">Unduh skrip PHP</a>
+                    <a class="rounded-xl border border-indigo-200 px-4 py-3 text-indigo-800 hover:bg-indigo-50" href="{{ route('client.csv') }}">Unduh CSV produk</a>
+                    <a class="px-2 py-3 text-indigo-700 hover:underline" href="{{ route('docs') }}#sinkron-katalog">Cara memasang</a>
+                </div>
+            </section>
+        @endcan
 
         <div class="grid gap-5 md:grid-cols-2">
             <section class="member-card">

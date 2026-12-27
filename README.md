@@ -2,6 +2,8 @@
 
 Panel reseller dan API H2H produk digital. Laravel 12, PHP 8.2, Blade, Tailwind, Alpine. **Versi pengembangan, bukan rilis transaksi nyata.**
 
+Buka [galeri desktop dan ponsel](docs/pratinjau/index.html), [peta 37 tujuan member](docs/menu-reseller.md) dan [panduan SakuStok bersama Omnisaku](docs/h2h-omnisaku.md). Identitas dan nominal di galeri adalah simulasi.
+
 Panduan operator tersedia di [runbook rilis dan pemulihan](docs/runbook-rilis.md) dan [verifikasi instalasi, latihan pemulihan, serta jeda layanan](docs/verifikasi-instalasi.md).
 
 ## Menjalankan lokal
@@ -57,6 +59,12 @@ Sudah ada dan diuji:
 - Favorit produk dan pencarian katalog untuk reseller (`tests/Feature/ResellerTest.php`).
 - Playground H2H terisolasi dan monitor webhook per akun, termasuk kirim ulang webhook (`tests/Feature/IntegrationToolsTest.php`).
 - Sinkronisasi katalog web client lewat CSV atau JSON privat (`tests/Feature/ClientCatalogTest.php`).
+- Harga Basic dan Spesial, pemulihan oleh admin dan pemisahan transaksi per toko di akun pemasok bersama (`H2hMemberLevelTest`, `SharedDigiflazzAccountTest`).
+- Beberapa pemasok: Digiflazz sebagai jalur utama, VIP Payment sebagai pelengkap, dan produk digital milik Omnisaku tanpa margin antaraplikasi. `config/h2h.php` memilih jalur utama, `config/partners.php` mengatur dua lainnya yang mati secara bawaan (`VipSupplierTest`, `OmnisakuDigitalTest`). Lihat [cara menyalakan dan mengujinya](docs/h2h-omnisaku.md#vip-payment-sebagai-pelengkap).
+- API reseller untuk detail produk, kategori, riwayat pesanan, mutasi saldo dan data produk digital (`ResellerApiTest`, `ApiDocumentationTest`).
+- Monitoring produk per merek dan SKU: pemasok yang melayani, margin, dan alasan bila tidak dapat dijual (`ProductMonitorTest`).
+- Hak Premium untuk transfer dan voucher internal ke downline langsung, PIN, tiket bantuan dan alat reseller (`MemberTransfersTest`, `MemberSupportTest`, `ResellerToolsTest`).
+- [Deposit QRIS dan VA](docs/deposit.md) dalam pop-up dengan rincian biaya sebelum persetujuan dan pembaruan otomatis setelah callback. [Binance Pay manual](docs/binance-pay.md) memakai kurs terkunci dan pemeriksaan dua admin. Akses bawaan Binance Pay dan pengiriman saldo nonaktif (`DepositBreakdownTest`, `BinanceDepositTest`, `MemberBrowserTest`).
 - Rekonsiliasi otomatis deposit TriPay, kuota invoice deposit aktif, dan pemisahan aktivasi deposit (`tests/Feature/TripayReconcileTest.php`, `tests/Feature/DepositQuotaAndActivationTest.php`).
 - Notifikasi operasional Telegram opsional untuk insiden dan pemulihan, dengan pengiriman mati secara bawaan (`tests/Feature/TelegramOpsTest.php`, lihat `docs/TELEGRAM_OPS.md`).
 - Aksi massal markup/status produk admin dengan filter kategori, simulasi harga bertingkat khusus admin, dan pemantauan monitoring (`tests/Feature/AdminBulkProductTest.php`, `tests/Feature/PriceSimulationTest.php`, `tests/Feature/MonitoringTest.php`).
@@ -64,8 +72,6 @@ Sudah ada dan diuji:
 Belum ada (keputusan bisnis atau akses vendor masih dibutuhkan):
 
 - Pascabayar (inquiry/pay tagihan); driver saat ini hanya `cmd: prepaid`.
-- Multi-provider; `config/h2h.php` masih memilih driver `digiflazz` atau `mock`.
-- Tier harga reseller yang aktif; `product_prices.tier` hanya memakai `public`.
 - Penarikan saldo ke rekening member.
 - Deposit manual transfer bank dengan kode unik dan verifikasi admin.
 - Aplikasi mobile.

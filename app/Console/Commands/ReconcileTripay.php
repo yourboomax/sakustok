@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\Deposit;
+use App\Services\Deposits\BinancePay;
 use App\Services\Deposits\DepositService;
 use App\Services\Deposits\TripayDetail;
 use Illuminate\Console\Command;
@@ -24,7 +25,7 @@ class ReconcileTripay extends Command
             return self::INVALID;
         }
         if ($this->option('review')) {
-            $reviews = Deposit::where('environment', 'live')->where('needs_review', true);
+            $reviews = Deposit::where('environment', 'live')->where('method', '!=', BinancePay::METHOD)->where('needs_review', true);
             $this->info('Perlu tinjauan di /admin/deposit?review=1 — '.$reviews->count());
             $this->table(['ID', 'Status', 'Cek', 'Hasil terakhir', 'Waktu'], $reviews->orderByDesc('updated_at')
                 ->limit($limit)->get(['id', 'status', 'check_count', 'check_result', 'checked_at'])->toArray());
@@ -44,7 +45,7 @@ class ReconcileTripay extends Command
         }
         try {
             $preview = $this->option('dry-run');
-            $rows = Deposit::where('environment', 'live')->whereIn('status', ['unpaid', 'expired'])
+            $rows = Deposit::where('environment', 'live')->where('method', '!=', BinancePay::METHOD)->whereIn('status', ['unpaid', 'expired'])
                 ->where('needs_review', false)->whereNotNull('gateway_ref')->where('gateway_ref', '<>', '')
                 ->where('created_at', '<=', now()->subMinutes(5))->where('expired_at', '>=', now()->subDay())
                 ->where('check_count', '<', DepositService::MAX_RECONCILE_CHECKS)

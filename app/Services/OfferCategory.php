@@ -22,6 +22,8 @@ final class OfferCategory
             'ppob' => 'ppob',
             'streaming', 'tv', 'video', 'musik', 'music' => 'streaming',
             'voucher' => 'voucher',
+            'sosial media', 'social media', 'media sosial' => 'social',
+            'produk digital' => 'digital',
             default => null,
         };
     }

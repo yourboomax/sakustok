@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Transaction;
+use App\Services\Deposits\BinanceReview;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -158,7 +159,8 @@ final class ApprovalGrant
         if (! $ids) {
             return [];
         }
-        $grants = DB::table('approval_requests')->where('target_type', 'transaction')->whereIntegerInRaw($column, $ids)
+        $targetType = $type === BinanceReview::ACTION ? 'deposit' : 'transaction';
+        $grants = DB::table('approval_requests')->where('target_type', $targetType)->whereIntegerInRaw($column, $ids)
             ->where('action_type', $type)->whereNotNull('executed_at')->get();
         $audits = DB::table('audit_logs')->whereIn('request_id', $grants->pluck('request_id'))->get()->keyBy('request_id');
 

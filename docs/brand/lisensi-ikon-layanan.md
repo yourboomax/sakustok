@@ -50,6 +50,20 @@ Sembilan simbol di `public/images/sakustok/services/tombol/` memakai Phosphor Ic
 
 Latar tombol dibuat langsung dari bentuk persegi panjang dan gradasi SVG. Di beranda, `toska.svg` digunakan untuk aksi utama dan `putih.svg` untuk aksi kedua. Akhiran `-hover` dan `-pressed` menunjukkan kondisi disorot dan ditekan. Tersedia latar cadangan `nila.svg` untuk label putih dan `nonaktif.svg` untuk kondisi nonaktif. Warna, teks dan simbol terpisah agar label dapat mengikuti lebar layar.
 
+## Ikon tambahan panel reseller
+
+Pintasan panel menggunakan SVG lokal berukuran 48 × 48 dengan bidang gambar 256 × 256. Lima ikon berikut memakai bentuk dan gradasi khusus SakuStok.
+
+| Fungsi | Berkas |
+| --- | --- |
+| Semua produk | [catalog.svg](../../public/images/sakustok/services/catalog.svg) |
+| Pulsa Internasional | [internasional.svg](../../public/images/sakustok/services/internasional.svg) |
+| Paket SMS dan telepon | [sms.svg](../../public/images/sakustok/services/sms.svg) |
+| Sosial Media | [social.svg](../../public/images/sakustok/services/social.svg) |
+| Pulsa Transfer | [transfer.svg](../../public/images/sakustok/services/transfer.svg) |
+
+[binance.svg](../../public/images/sakustok/services/binance.svg) berasal dari aset pembayaran Omnisaku di `toko-baru/public/images/payments/binance.svg`. Penggunaannya terbatas untuk mengidentifikasi metode Binance Pay. Merek tetap milik pemegang haknya.
+
 ## Pemakaian
 
 Gunakan `asset('images/sakustok/services/game.svg')` di Laravel dan ganti nama berkas sesuai tabel. Pertahankan rasio 1:1 pada 40–56 px atau 32 px untuk ruang terbatas. Gunakan latar terang. Jika label layanan sudah tampil di samping ikon, gunakan `alt=""`. Jika ikon berdiri sendiri, isi `alt` dengan nama layanan.
