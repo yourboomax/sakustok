@@ -21,7 +21,9 @@ jobs:
             matrix:
                 php: ['8.2', '8.4']
         name: Laravel 12, PHP ${{ matrix.php }} dan frontend
-        runs-on: ubuntu-latest
+        # Saat kuota runner GitHub habis, pemilik repo dapat mengisi variabel CI_RUNNER dengan label
+        # runner Linux sendiri. Workflow deploy sengaja tidak memakainya.
+        runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
         timeout-minutes: 12
         steps:
             - uses: actions/checkout@v4
