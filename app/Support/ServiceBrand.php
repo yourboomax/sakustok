@@ -52,9 +52,11 @@ final class ServiceBrand
     }
 
     /** Kunci urut: layanan pilihan lebih dahulu, lalu abjad tanpa membedakan huruf besar. */
-    public static function order(?string $brand): string
+    public static function order(?string $brand, ?string $category = null): string
     {
-        $place = array_search(self::key($brand), self::FEATURED, true);
+        $place = $category === 'social'
+            ? array_search($brand, array_values(SocialService::PLATFORMS), true)
+            : array_search(self::key($brand), self::FEATURED, true);
 
         return sprintf('%03d', $place === false ? 999 : $place).self::key(self::label($brand));
     }

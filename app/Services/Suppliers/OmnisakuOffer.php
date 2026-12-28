@@ -20,7 +20,7 @@ final class OmnisakuOffer
     public const CATEGORIES = [
         'Games' => 'game', 'Voucher' => 'voucher', 'Aktivasi Voucher' => 'voucher', 'Pulsa' => 'pulsa', 'Pulsa Internasional' => 'pulsa',
         'Paket SMS & Telpon' => 'pulsa', 'Masa Aktif' => 'pulsa', 'Data' => 'data', 'PLN' => 'ppob', 'Aktivasi Perdana' => 'ppob',
-        'TV' => 'streaming', 'Produk Digital' => 'digital',
+        'TV' => 'streaming', 'Produk Digital' => 'digital', 'Sosial Media' => 'social',
     ];
 
     /** Satu layanan yang ditulis berbeda di Omnisaku. Tanpa ini tarif dan pilihan wilayahnya terpecah. */
@@ -40,6 +40,9 @@ final class OmnisakuOffer
     public static function from(array $item): ?array
     {
         $type = $item['type'] ?? null;
+        if ($type === 'sosmed') {
+            return SocialOffer::from($item);
+        }
         $cost = $item['unit_cost_idr'] ?? null;
         $stock = $item['stock'] ?? null;
         $region = $item['region'] ?? null;

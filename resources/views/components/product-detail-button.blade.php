@@ -3,6 +3,7 @@
     $sku = data_get($product, 'sku');
     $name = data_get($product, 'name');
     $memberPrice = data_get($product, 'price');
+    $unit = data_get($product, 'min_qty') ? ' / 1.000' : '';
 @endphp
 <div x-data class="product-detail">
     <button type="button" class="detail-button" @click="$refs.detail.showModal()" aria-haspopup="dialog">
@@ -27,9 +28,9 @@
             @endforeach
             @if ($memberPrice !== null)
                 <div><dt>Status</dt><dd>{{ data_get($product, 'status') === 'active' ? 'Tersedia' : 'Belum dapat dipesan' }}</dd></div>
-                <div><dt>Basic · Panel</dt><dd>Rp{{ number_format($memberPrice, 0, ',', '.') }}</dd></div>
+                <div><dt>Basic · Panel</dt><dd>Rp{{ number_format($memberPrice, 0, ',', '.') }}{{ $unit }}</dd></div>
                 @if ($pricing)
-                    <div><dt>Spesial · API</dt><dd>Rp{{ number_format($product['special_price'], 0, ',', '.') }}</dd></div>
+                    <div><dt>Spesial · API</dt><dd>Rp{{ number_format($product['special_price'], 0, ',', '.') }}{{ $unit }}</dd></div>
                 @endif
             @endif
         </dl>

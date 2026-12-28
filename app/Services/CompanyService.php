@@ -9,6 +9,7 @@ use App\Support\GameRegion;
 use App\Support\ProductVariant;
 use App\Support\Seo;
 use App\Support\ServiceBrand;
+use App\Support\SocialService;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Pagination\LengthAwarePaginator as Paginated;
@@ -67,8 +68,8 @@ class CompanyService
             ];
         }
         // Pertahankan urutan wilayah, bukan urutan besar kecilnya jumlah paket.
-        usort($directory, fn (array $a, array $b) => [ServiceBrand::order($a['name']), isset($a['region']) ? 0 : -$a['total']]
-            <=> [ServiceBrand::order($b['name']), isset($b['region']) ? 0 : -$b['total']]);
+        usort($directory, fn (array $a, array $b) => [ServiceBrand::order($a['name'], $a['type']), isset($a['region']) ? 0 : -$a['total']]
+            <=> [ServiceBrand::order($b['name'], $b['type']), isset($b['region']) ? 0 : -$b['total']]);
 
         return compact('categories', 'directory', 'totals');
     }
@@ -107,7 +108,7 @@ class CompanyService
 
     private const PUBLIC_FIELDS = [
         'p.name', 'p.brand', 'p.region', 'p.nominal', 'p.description', 'p.process_estimate', 'p.notes', 'c.type as category',
-        'p.needs_zone', 'p.input_profile', 'p.zone_profile', 'p.zone_label',
+        'p.needs_zone', 'p.input_profile', 'p.zone_profile', 'p.zone_label', 'p.service', 'p.min_qty', 'p.max_qty', 'p.extra_input',
     ];
 
     /** Satu baris per SKU. Harga akun tidak diambil dari basis data untuk halaman publik. */
@@ -118,13 +119,15 @@ class CompanyService
         $counts = array_map(fn ($rows) => $rows->sum('total'), $catalog);
         $category = $filters['kategori'] ?? null;
         $brands = collect($category ? ($catalog[$category] ?? []) : collect($catalog)->flatten(1))
-            ->pluck('brand')->uniqueStrict()->sortBy(ServiceBrand::order(...))->values()->all();
+            ->pluck('brand')->uniqueStrict()->sortBy(fn ($name) => ServiceBrand::order($name, $category))->values()->all();
         $brand = in_array($filters['brand'] ?? null, $brands, true) ? $filters['brand'] : null;
         $search = $filters['q'] ?? '';
         $kind = null;
         $kinds = [];
         $regions = [];
         $region = null;
+        $services = [];
+        $service = null;
         if ($brands === []) {
             $products = new Paginated([], 0, 24);
         } else {
@@ -138,18 +141,39 @@ class CompanyService
             }
             $kinds = $brand ? VariantFilter::kinds(VariantFilter::games($query)->cursor()) : [];
             $kind = in_array($filters['jenis_paket'] ?? null, $kinds, true) ? $filters['jenis_paket'] : null;
+            $services = $brand ? self::serviceTotals($query) : [];
+            $service = isset($services[$filters['tipe'] ?? '']) ? $filters['tipe'] : null;
+            $query->when($service, fn ($query) => $query->where('p.service', $service));
             VariantFilter::apply($query, $brand, $kind, $search);
             $products = $query->orderBy('p.brand')->orderBy('p.id')->paginate(24, [...self::PUBLIC_FIELDS, 'p.sku'])
                 ->appends(array_diff_key($filters, ['page' => true]));
         }
 
-        return compact('products', 'categories', 'counts', 'category', 'brands', 'brand', 'regions', 'region', 'kinds', 'kind', 'search');
+        return compact('products', 'categories', 'counts', 'category', 'brands', 'brand', 'regions', 'region', 'kinds', 'kind', 'services', 'service', 'search');
     }
 
-    public function brandProducts(string $category, string $brand, ?string $region = null, ?string $kind = null, string $search = ''): LengthAwarePaginator
+    /** @return array<string, int> jumlah layanan per jenis, hanya untuk platform sosial media */
+    private static function serviceTotals(Builder $query): array
     {
-        $query = $this->brandQuery($category, $brand, $region);
+        $totals = (clone $query)->reorder()->whereNotNull('p.service')->groupBy('p.service')->pluck(DB::raw('COUNT(*) AS total'), 'p.service')->map(fn ($total) => (int) $total)->all();
+
+        return array_replace(array_intersect_key(SocialService::TYPES, $totals), array_intersect_key($totals, SocialService::TYPES));
+    }
+
+    /** @return array<string, int> */
+    public function brandServices(string $category, string $brand): array
+    {
+        return self::serviceTotals($this->brandQuery($category, $brand, null));
+    }
+
+    public function brandProducts(string $category, string $brand, ?string $region = null, ?string $kind = null, string $search = '', ?string $service = null): LengthAwarePaginator
+    {
+        $query = $this->brandQuery($category, $brand, $region)->when($service, fn ($query) => $query->where('p.service', $service));
         VariantFilter::apply($query, $brand, $kind, $search);
+        if ((clone $query)->whereNotNull('p.min_qty')->exists()) {
+            // Satu platform dapat berisi ribuan layanan, jadi urutan dan halamannya dikerjakan basis data.
+            return $query->orderBy('p.name')->orderBy('p.id')->paginate(24, [...self::PUBLIC_FIELDS, 'p.sku'])->withQueryString();
+        }
         $products = $query->orderBy('p.id')->get([...self::PUBLIC_FIELDS, 'p.sku'])->keyBy('sku')->all();
         $names = array_map(fn (object $row) => str_replace('.', '', ProductVariant::name($row)), $products);
         // Urutan alami membuat 5, 12, lalu 1.050 Diamonds. Urutan basis data menaruh 1.050 lebih dahulu.

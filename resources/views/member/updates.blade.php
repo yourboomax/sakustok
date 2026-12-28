@@ -21,7 +21,7 @@
                             </div>
                         @endif
                         @foreach (['Basic' => [$row->previous_price, $row->price], 'Spesial' => [$row->previous_special_price ?? $row->previous_price, $row->special_price ?? $row->price]] as $label => [$old, $current])
-                            <div class="flex flex-wrap justify-between gap-1"><dt>{{ $label }}</dt><dd>
+                            <div class="flex flex-wrap justify-between gap-1"><dt>{{ $label }}{{ $row->min_qty === null ? '' : ' / 1.000' }}</dt><dd>
                                 @if ($old !== $current)<span class="text-slate-600">{{ $rupiah($old) }} →</span> @endif
                                 <strong>{{ $rupiah($current) }}</strong></dd>
                             </div>

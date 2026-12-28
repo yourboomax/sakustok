@@ -16,6 +16,7 @@
                 </div>
                 <x-admin.status :value="$row['product']->status" />
             </div>
+            @if ($row['product']->perThousand())<x-admin.service-rate :product="$row['product']" />@endif
             <p class="text-sm tabular-nums">Basic <strong>{{ $rupiah($row['price']?->price) }}</strong> · Spesial <strong>{{ $rupiah($row['price']?->special_price ?? $row['price']?->price) }}</strong> · Margin minimum {{ $rupiah($row['price']?->min_margin) }}</p>
             @if ($row['reason'])
                 <p class="rounded-xl bg-amber-50 p-3 text-sm font-semibold text-amber-950">{{ $row['reason'] }}</p>

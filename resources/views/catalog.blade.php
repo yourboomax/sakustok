@@ -52,8 +52,8 @@
         @isset($brand)
             <section class="type-section" data-live data-live-top>
                 <div class="shop-heading">
-                    <h2 tabindex="-1" data-live-focus>Pilihan nominal @if ($region) · {{ GameRegion::label($region, $brand['key']) }} @endif</h2>
-                    <a class="site-text-link" href="{{ route('prices.public', array_filter(['kategori' => $brand['type'], 'brand' => $brand['key'], 'region' => $region, 'jenis_paket' => $kind, 'q' => $search], fn ($value) => filled($value))) }}">Daftar harga <x-sks-icon name="arrow" size="16" /></a>
+                    <h2 tabindex="-1" data-live-focus>{{ $services ? 'Layanan per 1.000' : 'Pilihan nominal' }} @if ($region) · {{ GameRegion::label($region, $brand['key']) }} @endif</h2>
+                    <a class="site-text-link" href="{{ route('prices.public', array_filter(['kategori' => $brand['type'], 'brand' => $brand['key'], 'region' => $region, 'jenis_paket' => $kind, 'tipe' => $service, 'q' => $search], fn ($value) => filled($value))) }}">Daftar harga <x-sks-icon name="arrow" size="16" /></a>
                 </div>
                 @if (count($regions) > 1)
                     <nav class="region-options" aria-label="Wilayah akun" data-live-links>
@@ -67,7 +67,8 @@
                 <form class="variant-tools brand-tools" method="GET" data-live-filter>
                     @if ($region)<input type="hidden" name="region" value="{{ $region }}">@endif
                     @if ($kinds)<x-variant-kind :$kinds :$kind />@endif
-                    <label>Cari nominal atau kode
+                    @if ($services)<x-service-kind :$services :$service />@endif
+                    <label>{{ $services ? 'Cari layanan atau kode' : 'Cari nominal atau kode' }}
                         <input name="q" type="search" maxlength="64" class="select-control" value="{{ $search }}" placeholder="Nama paket atau SKU">
                     </label>
                     <x-live-submit />

@@ -10,7 +10,10 @@ use App\Support\GamePackage;
 use App\Support\GameRegion;
 use App\Support\ProductInputProfile;
 use App\Support\ProductVariant;
+use App\Support\SocialInput;
+use App\Support\SocialService;
 use Closure;
+use Generator;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\Cache;
@@ -35,6 +38,28 @@ class CatalogService
 
         return $this->query($mode, $filters)->paginate($perPage)->withQueryString()
             ->through(fn (object $row) => $this->present($row, $sellable));
+    }
+
+    /**
+     * Baris yang sama dengan products(), dibaca satu per satu. Layanan sosial media berisi puluhan ribu SKU,
+     * jadi menampung semuanya sebagai array menghabiskan memori proses web.
+     */
+    public function lazy(string $mode, array $filters = []): Generator
+    {
+        $sellable = $this->sellable($mode);
+        foreach ($this->query($mode, $filters)->cursor() as $row) {
+            yield $this->present($row, $sellable);
+        }
+    }
+
+    /** Jumlah layanan per jenis pada satu platform, dalam urutan tampilnya. @return array<string, int> */
+    public function services(string $mode, string $brand): array
+    {
+        $totals = DB::table('products as p')->whereNull('p.deleted_at')->join('categories as c', 'c.id', '=', 'p.category_id')
+            ->where('p.environment', $this->environment($mode))->where('p.brand', $brand)->where('c.type', 'social')->where('p.status', 'active')
+            ->whereNotNull('p.service')->groupBy('p.service')->pluck(DB::raw('COUNT(*) AS total'), 'p.service')->map(fn ($total) => (int) $total)->all();
+
+        return array_replace(array_intersect_key(SocialService::TYPES, $totals), array_intersect_key($totals, SocialService::TYPES));
     }
 
     /** Ringkasan layanan per kategori: [kategori => [[brand, jumlah produk], ...]]. */
@@ -132,13 +157,17 @@ class CatalogService
             ->leftJoin('categories as c', 'c.id', '=', 'p.category_id')
             ->leftJoin('product_prices as pp', fn ($join) => $join->on('pp.product_id', '=', 'p.id')->where('pp.tier', 'public'))
             ->where('p.environment', $this->environment($mode))
-            ->select('p.sku', 'p.name', 'p.description', 'p.process_estimate', 'p.notes', 'p.brand', 'p.region', 'p.nominal', 'p.needs_zone', 'p.status', 'c.type as category')
+            ->select('p.sku', 'p.name', 'p.description', 'p.process_estimate', 'p.notes', 'p.brand', 'p.region', 'p.nominal', 'p.needs_zone', 'p.status', 'c.type as category',
+                'p.service', 'p.min_qty', 'p.max_qty', 'p.extra_input')
             ->selectRaw(H2hPricing::priceSql('pp', $special).' AS price')
             ->selectRaw($covered.' AS covered', [true, false])
             ->when($filters['slugs'] ?? null, fn ($query, $slugs) => $query->whereIn('c.slug', $slugs))
             ->when($filters['categories'] ?? null, fn ($query, $types) => $query->whereIn('c.type', $types))
             ->when($filters['category'] ?? null, fn ($query, $type) => $query->where('c.type', $type))
             ->when($filters['brand'] ?? null, fn ($query, $brand) => $query->where('p.brand', $brand))
+            ->when($filters['service'] ?? null, fn ($query, $service) => $query->where('p.service', $service))
+            // Harga per 1.000 tidak boleh tercampur dengan harga per pesanan tanpa keterangan satuannya.
+            ->when(isset($filters['per_thousand']), fn ($query) => $filters['per_thousand'] ? $query->whereNotNull('p.min_qty') : $query->whereNull('p.min_qty'))
             ->when($filters['region'] ?? null, fn ($query, $region) => $region === GameRegion::UNKNOWN
                 ? $query->whereNull('p.region') : $query->where('p.region', $region))
             ->when(isset($filters['sku']), fn ($query) => $query->where('p.sku', $filters['sku']))
@@ -181,6 +210,10 @@ class CatalogService
             'description' => $row->description, 'notes' => $row->notes,
             'process_estimate' => $row->process_estimate === null ? null : (int) $row->process_estimate,
             'category' => $row->category, 'price' => (int) ($row->price ?? 0), 'status' => $available ? 'active' : 'inactive',
+            ...($row->min_qty === null ? [] : [
+                'price_unit' => 'per_1000', 'service' => $row->service, 'min_qty' => (int) $row->min_qty, 'max_qty' => (int) $row->max_qty,
+                'extra_data' => SocialInput::describe($row->extra_input),
+            ]),
         ];
     }
 

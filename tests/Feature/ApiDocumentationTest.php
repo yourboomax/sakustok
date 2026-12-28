@@ -41,7 +41,7 @@ class ApiDocumentationTest extends TestCase
         $this->assertSame($this->spec, Yaml::parse(file_get_contents($download->baseResponse->getFile()->getPathname())));
         $this->assertSame('3.0.3', $this->spec['openapi']);
         $this->assertSame('/api/v1', $this->spec['servers'][0]['url']);
-        $this->assertCount(10, $this->spec['paths']);
+        $this->assertCount(11, $this->spec['paths']);
         $routes = [];
         foreach (Route::getRoutes() as $route) {
             if (str_starts_with($route->uri(), 'api/v1/')) {
@@ -77,7 +77,7 @@ class ApiDocumentationTest extends TestCase
                 $examples[$type][$key] = json_decode(html_entity_decode($json), true, flags: JSON_THROW_ON_ERROR);
             }
         }
-        $this->assertCount(10, $examples['response']);
+        $this->assertCount(11, $examples['response']);
         $this->assertCount(5, $examples['request']);
         foreach ($examples['response'] as $endpoint => $expected) {
             [$method, $path] = explode(' ', $endpoint);

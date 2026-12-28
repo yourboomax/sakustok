@@ -1,11 +1,13 @@
 import './bootstrap';
 import './live';
+import orderForm from './order';
 import depositForm, { depositTracker, depositPopup, paymentCode } from './deposit';
 
 import Alpine from 'alpinejs';
 import focus from '@alpinejs/focus';
 
 Alpine.plugin(focus);
+Alpine.data('orderForm', orderForm);
 Alpine.data('depositForm', depositForm);
 Alpine.data('depositTracker', depositTracker);
 Alpine.data('depositPopup', depositPopup);
@@ -261,6 +263,17 @@ Alpine.data('orderStatus', () => ({
         }
     },
     updateRow(row, order) {
+        if (order.quantity != null) {
+            const amounts = {
+                delivered: order.delivered_quantity?.toLocaleString('id-ID') ?? 'Belum dilaporkan',
+                refund: 'Rp' + order.refunded_amount.toLocaleString('id-ID'),
+                net: 'Rp' + (order.price - order.refunded_amount).toLocaleString('id-ID'),
+            };
+            for (const [name, value] of Object.entries(amounts)) {
+                const field = row.querySelector(`[data-${name}]`);
+                if (field) field.textContent = value;
+            }
+        }
         const message = row.querySelector('[data-message]');
         if (message) {
             message.textContent = order.message ?? '';

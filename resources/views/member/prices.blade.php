@@ -16,12 +16,12 @@
         </x-slot:actions>
         <x-member-level />
         <x-member-groups route="prices.index" :group="request('grup')" :counts="$counts" />
-        @if (request('grup') === 'social')
-            <p class="text-sm text-slate-600">Harga berlaku per paket. Cek nominal dan format ID tujuan di detail produk sebelum memesan.</p>
+        @if (request('grup') === 'social' || request('kategori') === 'social')
+            <p class="text-sm text-slate-600">Tarif sosial media dihitung per 1.000 unit. Total mengikuti jumlah pesanan dan dibulatkan ke atas dalam rupiah.</p>
         @endif
         <section class="member-card price-catalog" data-live-top>
             @if (request()->boolean('favorit'))<h2 class="mb-4 font-bold">Favorit saya</h2>@endif
-            <x-price-filter :$categories :$counts :$brands :$brand :$regions :$region :$kinds :$kind :$search member />
+            <x-price-filter :$categories :$counts :$brands :$brand :$regions :$region :$kinds :$kind :$services :$service :$search member />
             <div class="price-count" data-live-summary tabindex="-1" data-live-focus>
                 <strong>{{ number_format($products->total(), 0, ',', '.') }} produk ditemukan.</strong>
                 @if ($brand) {{ ServiceBrand::label($brand) }} @endif
@@ -57,7 +57,7 @@
                             @if ($product['region'])
                                 <span class="region-badge"><x-region-flag :code="$product['region']" size="14" />{{ GameRegion::label($product['region']) }}</span>
                             @else
-                                <strong>{{ $product['variant']['facts']['Wilayah akun'] ?? $product['variant']['facts']['Kategori'] ?? 'Produk' }}</strong>
+                                <strong>{{ $product['variant']['facts']['Jenis layanan'] ?? $product['variant']['facts']['Wilayah akun'] ?? $product['variant']['facts']['Kategori'] ?? 'Produk' }}</strong>
                             @endif
                             <span>{{ $product['variant']['target'] }}</span>
                         </div>
@@ -65,6 +65,7 @@
                             <div @class(['price-amount', 'special-amount' => $key === 'special_price'])>
                                 <span>{{ $title }}</span>
                                 <strong>Rp{{ number_format($product[$key], 0, ',', '.') }}</strong>
+                                @isset($product['price_unit'])<small class="block text-xs">per 1.000</small>@endisset
                             </div>
                         @endforeach
                         <span @class(['price-badge', 'is-ready' => $product['status'] === 'active'])>

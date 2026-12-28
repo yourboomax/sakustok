@@ -28,6 +28,9 @@ class AuthenticateH2h
                 throw new H2hException('13', 'Akses API ditolak.', 401);
             }
             $this->limit('key:'.$digest, 120);
+            if ($request->routeIs('h2h.services')) {
+                $this->limit('services:'.$digest, 10);
+            }
             $timestamp = (string) $request->header('X-Timestamp');
             if (! ctype_digit($timestamp) || abs(now()->timestamp - (int) $timestamp) > 300) {
                 throw new H2hException('11', 'Waktu permintaan tidak valid.', 401);
@@ -73,7 +76,8 @@ class AuthenticateH2h
             report($exception);
             $response = response()->json(['success' => false, 'code' => '99', 'message' => 'Periksa status dengan ref_id yang sama.'], 500);
         }
-        $data = json_decode($response->getContent(), true);
+        // Daftar layanan berukuran beberapa MB. Kode hasilnya cukup dari status, tanpa membaca ulang isinya.
+        $data = strlen((string) $response->getContent()) > 262144 && $response->getStatusCode() === 200 ? ['code' => '00'] : json_decode($response->getContent(), true);
         DB::table('api_logs')->insert([
             'user_id' => $credential?->user_id, 'method' => $request->method(), 'path' => $request->route()->uri(),
             'ip' => $request->ip(), 'status_code' => $response->getStatusCode(),

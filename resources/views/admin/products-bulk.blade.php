@@ -22,7 +22,7 @@
                     <label class="grid cursor-pointer items-center gap-2 rounded-xl p-3 text-sm hover:bg-indigo-50 sm:grid-cols-[auto_1.5fr_1fr_auto]">
                         <input type="checkbox" name="product_ids[]" value="{{ $product->id }}" data-product @checked(in_array($product->id, array_map('intval', old('product_ids', $input['product_ids'] ?? [])), true))>
                         <div class="min-w-0"><strong class="break-words text-indigo-800">{{ $product->sku }} · {{ $product->name }}</strong><p>{{ $product->brand }} · {{ $product->category?->name }}</p></div>
-                        <div>Rp{{ number_format($product->price?->price ?? 0, 0, ',', '.') }}<p class="text-slate-600">{{ $product->sellers->count() }} seller</p></div>
+                        <div>Rp{{ number_format($product->price?->price ?? 0, 0, ',', '.') }}{{ $product->perThousand() ? ' / 1.000' : '' }}<p class="text-slate-600">{{ $product->sellers->count() }} seller</p></div>
                         <x-admin.status :value="$product->status" />
                     </label>
                 @empty

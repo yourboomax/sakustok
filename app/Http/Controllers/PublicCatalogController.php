@@ -48,7 +48,7 @@ class PublicCatalogController extends Controller
 
         return view('catalog', [
             'heading' => $found['name'],
-            'lead' => number_format($found['brands']->sum('total'), 0, ',', '.').' produk aktif. Pilih layanan untuk melihat nominalnya.',
+            'lead' => number_format($found['brands']->sum('total'), 0, ',', '.').($found['type'] === 'social' ? ' layanan. Pilih platform untuk melihat jenis layanan dan batas jumlah pesanan.' : ' produk aktif. Pilih layanan untuk melihat nominalnya.'),
             'seo' => Seo::catalogCategory($found['name']),
             'canonical' => Seo::url('katalog/'.$found['slug']),
             'trail' => [
@@ -56,7 +56,7 @@ class PublicCatalogController extends Controller
                 ['name' => 'Katalog', 'url' => Seo::url('katalog')],
                 ['name' => $found['name'], 'url' => Seo::url('katalog/'.$found['slug'])],
             ],
-            'brands' => $found['brands']->sortBy(fn ($row) => ServiceBrand::order($row->brand))->map(fn ($row) => [
+            'brands' => $found['brands']->sortBy(fn ($row) => ServiceBrand::order($row->brand, $found['type']))->map(fn ($row) => [
                 'name' => ServiceBrand::label($row->brand).($row->region ? ' · '.GameRegion::label($row->region, $row->brand) : ''),
                 'brand' => $row->brand, 'region' => $row->region, 'total' => (int) $row->total,
                 'url' => Seo::url('katalog/'.$found['slug'].'/'.Seo::slug($row->brand)).($row->region ? '?region='.rawurlencode($row->region) : ''),
@@ -74,6 +74,8 @@ class PublicCatalogController extends Controller
         $label = ServiceBrand::label($found['brand']);
         $kinds = $company->brandKinds($found['slug'], $found['brand'], $region);
         $kind = in_array($request->validated('jenis_paket'), $kinds, true) ? $request->validated('jenis_paket') : null;
+        $services = $company->brandServices($found['slug'], $found['brand']);
+        $service = isset($services[$request->validated('tipe') ?? '']) ? $request->validated('tipe') : null;
         $search = $request->validated('q', '');
 
         $categoryUrl = Seo::url('katalog/'.$found['slug']);
@@ -90,7 +92,8 @@ class PublicCatalogController extends Controller
                 ['name' => $found['name'], 'url' => $categoryUrl],
                 ['name' => $label, 'url' => $brandUrl],
             ],
-            'products' => $company->brandProducts($found['slug'], $found['brand'], $region, $kind, $search),
+            'products' => $company->brandProducts($found['slug'], $found['brand'], $region, $kind, $search, $service),
+            'services' => $services, 'service' => $service,
             'kinds' => $kinds, 'kind' => $kind, 'search' => $search,
             'regions' => $regions, 'region' => $region,
             'brand' => ['key' => $found['brand'], 'type' => $found['type'], 'url' => $brandUrl],

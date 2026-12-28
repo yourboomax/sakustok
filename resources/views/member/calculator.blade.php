@@ -18,6 +18,11 @@
                     <form method="GET" action="{{ route('tools.calculator') }}#hasil" class="reseller-stack grow">
                         <input type="hidden" name="sku" value="{{ $product['sku'] }}">
                         @if ($search)<input type="hidden" name="q" value="{{ $search }}">@endif
+                        @if ($units !== null)
+                            <label class="reseller-field">Unit per pesanan ({{ number_format($product['min_qty'], 0, ',', '.') }}–{{ number_format($product['max_qty'], 0, ',', '.') }})
+                                <input type="number" name="units" inputmode="numeric" min="{{ $product['min_qty'] }}" max="{{ $product['max_qty'] }}" value="{{ $units }}" required>
+                            </label>
+                        @endif
                         <label class="reseller-field">Jalur pesanan
                             <select name="channel">
                                 <option value="api" @selected($channel === 'api')>API · {{ auth()->user()->isSpecial() ? 'Spesial' : 'Basic' }}</option>
@@ -55,7 +60,8 @@
                             <span>Laba per pesanan {{ $rp($quote['profit']) }}</span>
                         </div>
                         <dl class="reseller-summary">
-                            <div><dt>Harga beli {{ $special ? 'Spesial' : 'Basic' }}</dt><dd>{{ $rp($product['price']) }}</dd></div>
+                            <div><dt>Harga beli {{ $special ? 'Spesial' : 'Basic' }}</dt><dd>{{ $rp($product['price']) }}{{ $units === null ? '' : ' / 1.000' }}</dd></div>
+                            @if ($units !== null)<div><dt>Biaya {{ number_format($units, 0, ',', '.') }} unit</dt><dd>{{ $rp(intdiv($quote['spending'], $terms['quantity'])) }}</dd></div>@endif
                             <div><dt>Saldo untuk {{ number_format($terms['quantity'], 0, ',', '.') }} pesanan</dt><dd>{{ $rp($quote['spending']) }}</dd></div>
                             <div><dt>Omzet</dt><dd>{{ $rp($quote['revenue']) }}</dd></div>
                             <div><dt>Total laba</dt><dd>{{ $rp($quote['total_profit']) }}</dd></div>
@@ -91,7 +97,7 @@
                             <div><strong>{{ $row['brand'] }} · {{ $row['name'] }}</strong><small>{{ $row['sku'] }} @if ($row['status'] !== 'active') · Belum dapat dipesan @endif</small></div>
                         </div>
                         <div class="reseller-receipt">
-                            <strong class="tabular-nums">{{ $rp($row['price']) }}</strong>
+                            <strong class="tabular-nums">{{ $rp($row['price']) }}{{ isset($row['price_unit']) ? ' / 1.000' : '' }}</strong>
                             <a class="sks-secondary" href="{{ route('tools.calculator', $terms + ['sku' => $row['sku'], 'q' => $search]) }}">Pilih<span class="sr-only"> {{ $row['name'] }}</span></a>
                         </div>
                     </li>

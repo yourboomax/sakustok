@@ -31,7 +31,7 @@
                         <p>{{ \App\Support\ServiceBrand::label($product->brand) }} · {{ $product->category?->name ?? 'Kategori perlu kurasi' }}@if ($product->region) · {{ \App\Support\GameRegion::label($product->region) }}@endif</p>
                     </div>
                     <div class="min-w-0">
-                        <strong class="tabular-nums">Rp{{ number_format($product->price?->price ?? 0, 0, ',', '.') }}</strong>
+                        <strong class="tabular-nums">Rp{{ number_format($product->price?->price ?? 0, 0, ',', '.') }}{{ $product->perThousand() ? ' / 1.000' : '' }}</strong>
                         <p>{{ $product->sellers->count() }} seller · {{ $product->locked ? 'Dikunci' : 'Otomatis' }}</p>
                     </div>
                     <div><x-admin.status :value="$product->status" /></div>

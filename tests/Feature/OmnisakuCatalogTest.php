@@ -251,7 +251,22 @@ class OmnisakuCatalogTest extends TestCase
             $this->assertSame($item['unit_cost_idr'], $products->get($item['sku'])?->sellers->sole()->cost ?? $item['unit_cost_idr']);
         }
         $this->assertSame([20600, 20500, 9500], [$products['GAME-1']->price->price, $products['GAME-1']->price->special_price, $products['GAME-3']->price->price]);
-        $this->assertSame(['game', 'ppob', 'digital'], array_column(array_column($this->calls, 'body'), 'type'));
+        $this->assertSame(['game', 'ppob', 'digital', 'sosmed'], array_column(array_column($this->calls, 'body'), 'type'));
+    }
+
+    public function test_version_tracks_the_pages_actually_downloaded_if_the_price_changes_after_the_probe(): void
+    {
+        $current = $this->items()[0];
+        $this->partner(function ($endpoint, $body) use ($current) {
+            $item = $body['per_page'] === 1 ? $current : ['unit_cost_idr' => 22000] + $current;
+
+            return $this->catalog($body['type'] === 'game' ? [$item] : []);
+        });
+        $this->sync();
+        $this->assertSame(22000, Product::firstWhere('sku', 'GAME-1')->sellers()->sole()->cost);
+        // Sidik awal sama dengan pemeriksaan sebelumnya tetapi berbeda dengan halaman yang disimpan.
+        $this->sync();
+        $this->assertCount(8, $this->calls);
     }
 
     public function test_an_unchanged_catalog_is_not_processed_again_and_changes_are_applied(): void
@@ -260,7 +275,7 @@ class OmnisakuCatalogTest extends TestCase
         $this->serve($items);
         $this->sync();
         $this->sync();
-        $this->assertCount(3, $this->calls);
+        $this->assertCount(4, $this->calls);
         $this->assertSame('Katalog tidak berubah.', DB::table('catalog_syncs')->latest('id')->value('message'));
         $this->assertTrue(TradingMode::ordersEnabled());
 

@@ -106,7 +106,7 @@ final class ReleaseInspection
                 return false;
             }
         }
-        foreach (['balance' => 'GET', 'products' => 'GET', 'products/probe' => 'GET', 'categories' => 'GET', 'check-id' => 'POST',
+        foreach (['balance' => 'GET', 'products' => 'GET', 'services' => 'GET', 'products/probe' => 'GET', 'categories' => 'GET', 'check-id' => 'POST',
             'transactions' => 'POST', 'transactions/probe' => 'GET', 'transactions/search' => 'POST', 'transactions/delivery' => 'POST',
             'mutations/search' => 'POST'] as $path => $method) {
             $route = $routes->match(Request::create('/api/v1/'.$path, $method));
@@ -132,9 +132,9 @@ final class ReleaseInspection
     private function schema(): bool
     {
         foreach ([
-            'products' => ['description', 'process_estimate', 'notes', 'deleted_at', 'resume_on_sync'],
+            'products' => ['service', 'min_qty', 'max_qty', 'extra_input', 'description', 'process_estimate', 'notes', 'deleted_at', 'resume_on_sync'],
             'deposits' => ['manual_submitted_at', 'manual_proof', 'manual_proof_hash', 'manual_receipt_hash', 'manual_approval_id', 'unique_code', 'reserved_total', 'payment_data', 'quote_id', 'terms_accepted_at', 'admin_fee', 'deduction_bps', 'deduction', 'merchant_fee', 'invoice_mac', 'checked_at', 'check_count', 'check_result', 'needs_review'],
-            'transactions' => ['send_token', 'buyer_hash', 'needs_review', 'max_cost'],
+            'transactions' => ['quantity', 'extra_data', 'service_snapshot', 'delivered_quantity', 'refunded_amount', 'refunded_cost', 'send_token', 'buyer_hash', 'needs_review', 'max_cost'],
             'api_credentials' => ['revoked_at', 'revoked_reason'],
             'balance_mutations' => ['amount', 'balance_after'],
             'member_transfers' => ['sender_id', 'recipient_id', 'kind', 'amount', 'status', 'expires_at', 'source_mac'],

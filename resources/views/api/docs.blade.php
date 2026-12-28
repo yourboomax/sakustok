@@ -4,7 +4,7 @@
     $seo = Seo::docs($topic);
 @endphp
 <x-public-layout :title="Seo::pageTitle($seo['title'])" :description="$seo['description']" :canonical="Seo::url($topic ? 'docs/'.$topic : 'docs')"
-    :heading="$seo['title']" lead="REST JSON versi 1. Satu format transaksi untuk pulsa, paket data, PPOB, voucher, dan top up game.">
+    :heading="$seo['title']" lead="REST JSON versi 1. Satu format transaksi untuk pulsa, paket data, PPOB, voucher, top up game, dan layanan sosial media.">
     <x-slot:actions>
         <a href="{{ route('credentials.index') }}" class="sks-primary"><x-sks-icon name="key" size="17" /> Kelola API key</a>
         <a class="sks-secondary" href="{{ route('docs.openapi') }}">Unduh OpenAPI 3.0</a>
@@ -38,7 +38,7 @@
                     <div><dt><code>X-Timestamp</code></dt><dd>Waktu Unix dalam detik. Selisih maksimal 300 detik.</dd></div>
                     <div><dt><code>X-Signature</code></dt><dd>HMAC-SHA256 heksadesimal dari timestamp, titik, dan body mentah, dengan secret sebagai kuncinya. Untuk GET, body kosong.</dd></div>
                 </dl>
-                <p>Kirim body JSON tanpa parameter URL. Batas permintaan 120 per menit untuk setiap kunci dan 300 per menit untuk setiap IP.</p>
+                <p>Kirim body JSON tanpa parameter URL. Batas permintaan 120 per menit untuk setiap kunci dan 300 per menit untuk setiap IP. Khusus <code>GET /services</code>, maksimal 10 permintaan per menit untuk setiap kunci.</p>
                 <details open>
                     <summary>PHP dengan cURL</summary>
                     <pre><code>$apiKey = getenv('SAKUSTOK_API_KEY');
@@ -71,19 +71,19 @@ echo curl_exec($curl);</code></pre>
             <section id="prepaid">
                 <h2>Endpoint</h2>
                 <dl class="docs-list">
-                    @foreach (['GET /balance' => 'Saldo deposit dalam rupiah', 'GET /products' => 'Daftar SKU, harga, dan status', 'GET /products/{sku}' => 'Harga dan format tujuan satu produk', 'GET /categories' => 'Kategori dan merek yang dapat dipesan', 'POST /check-id' => 'Nama pemain dari ID tujuan', 'POST /transactions' => 'Buat pesanan', 'GET /transactions/{ref_id}' => 'Status pesanan', 'POST /transactions/search' => 'Riwayat pesanan', 'POST /transactions/delivery' => 'Data produk digital', 'POST /mutations/search' => 'Riwayat mutasi saldo'] as $path => $description)
+                    @foreach (['GET /balance' => 'Saldo deposit dalam rupiah', 'GET /products' => 'Produk dengan harga per pesanan', 'GET /services' => 'Layanan sosial media dengan tarif per 1.000', 'GET /products/{sku}' => 'Harga dan format tujuan satu produk', 'GET /categories' => 'Kategori dan merek yang dapat dipesan', 'POST /check-id' => 'Nama pemain dari ID tujuan', 'POST /transactions' => 'Buat pesanan', 'GET /transactions/{ref_id}' => 'Status pesanan', 'POST /transactions/search' => 'Riwayat pesanan', 'POST /transactions/delivery' => 'Data produk digital', 'POST /mutations/search' => 'Riwayat mutasi saldo'] as $path => $description)
                         <div><dt><code>{{ $path }}</code></dt><dd>{{ $description }}</dd></div>
                     @endforeach
                 </dl>
                 <p>Gunakan <code>ref_id</code> berisi 1–100 huruf Latin, angka, garis bawah, atau tanda hubung. Kirim tujuan dan zona sebagai string agar nol di depan tetap ada. Isi <code>zone</code> hanya jika <code>needs_zone=true</code>. Kolom opsional <code>max_price</code> menolak pesanan bila harga beli melebihi batas Anda.</p>
-                <p>Pesanan dengan <code>ref_id</code>, mode, SKU, tujuan, dan zona yang sama mengembalikan transaksi awal tanpa memotong saldo lagi. Referensi unik per akun, termasuk lintas mode.</p>
+                <p>Jika koneksi terputus, cek status dengan <code>ref_id</code> semula. Mengulang referensi dengan mode, SKU, tujuan, zona, jumlah, dan isian tambahan yang sama mengembalikan transaksi awal tanpa memotong saldo lagi. Referensi unik per akun, termasuk lintas mode. Perbedaan rincian pada referensi yang sama menghasilkan HTTP 409 dengan kode 24.</p>
             </section>
             @endif
             @if (!$topic || $topic === 'profile')
             <section id="profile">
                 <h2>Saldo dan harga</h2>
                 <p><code>GET /balance</code> mengembalikan saldo deposit yang juga dipakai untuk pesanan lewat web. <code>GET /products</code> mengembalikan harga sesuai level akun saat itu.</p>
-                <p>Akun baru memakai harga Basic. Satu transaksi API Production yang berhasil membuka harga Spesial untuk pesanan API berikutnya. Ambil ulang <code>GET /products</code> setelah level berubah. Pesanan lewat web memakai harga Basic dan mencabut level Spesial saat saldo terpotong. Hanya admin yang dapat memulihkannya.</p>
+                <p>Akun baru memakai harga Basic. Satu transaksi API Production yang berhasil membuka harga Spesial untuk pesanan API berikutnya. Ambil ulang <code>GET /products</code> dan <code>GET /services</code> setelah level berubah. Pesanan lewat web memakai harga Basic dan mencabut level Spesial saat saldo terpotong. Hanya admin yang dapat memulihkannya.</p>
                 <p>Produk dapat memuat <code>description</code> (maksimal 1.000 karakter), <code>notes</code> (maksimal 500 karakter), dan <code>process_estimate</code> (menit, 1 sampai 65.535). Nilainya <code>null</code> jika belum diisi. Tampilkan deskripsi dan catatan sebagai teks polos.</p>
             </section>
             @endif
@@ -102,7 +102,24 @@ echo curl_exec($curl);</code></pre>
             @if (!$topic || $topic === 'social')
             <section id="social">
                 <h2>Sosial media</h2>
-                <p>Pilih produk aktif dengan <code>category</code> bernilai <code>social</code>. Satu SKU mewakili satu paket dengan jumlah tetap. Ikuti format ID tujuan di <code>notes</code>. Jangan meminta kata sandi atau OTP pelanggan.</p>
+                <p>Ambil <code>GET /services</code> dan pilih SKU dengan <code>status=active</code>. Gunakan <code>brand</code> untuk platform dan <code>service</code> untuk jenis layanan. Tarif <code>price</code> berlaku <strong>per 1.000 unit</strong> (<code>price_unit=per_1000</code>), bukan per pesanan. Rincian satu SKU juga tersedia melalui <code>GET /products/{sku}</code>.</p>
+                <dl class="docs-list">
+                    <div><dt><code>destination</code></dt><dd>Tautan atau username tujuan sesuai layanan. Pastikan profil atau konten dapat diakses publik. Jangan meminta kata sandi atau OTP.</dd></div>
+                    <div><dt><code>quantity</code></dt><dd>Jumlah unit yang dipesan, berupa bilangan bulat dari <code>min_qty</code> sampai <code>max_qty</code>. Tidak harus kelipatan 1.000.</dd></div>
+                    <div><dt><code>extra_data</code></dt><dd>Jika nilainya <code>null</code> di katalog, jangan kirim kolom ini. Jika ada petunjuk, kirim teks sesuai <code>label</code> dan <code>help</code>, bukan objek petunjuknya. Maksimal 5.000 karakter. Isi tidak muncul di respons, callback, atau CSV.</dd></div>
+                    <div><dt><code>max_price</code></dt><dd>Batas total yang boleh didebit. Kalikan tarif dengan jumlah, bagi 1.000, lalu bulatkan ke atas ke rupiah penuh. Total maksimal Rp10.000.000.000.</dd></div>
+                </dl>
+                <p>Bila <code>multiline=true</code>, pisahkan setiap baris dengan <code>\n</code>. Spasi di awal dan akhir tiap baris serta baris kosong diabaikan. Bila <code>one_line_per_unit=true</code>, jumlah baris harus sama dengan <code>quantity</code>. Gunakan nomor 1–999 untuk <code>answer_number</code> dan tautan lengkap untuk <code>media</code>.</p>
+                <p>Contoh: tarif Rp5.501 per 1.000 untuk 333 unit menghasilkan total Rp1.832. Ganti SKU dan tujuan dengan pilihan Anda, lalu kirim ke <code>POST /transactions</code>:</p>
+                <pre><code>{
+    "ref_id": "ORDER-002",
+    "sku": "SOC-1",
+    "destination": "https://example.com/video/123",
+    "quantity": 333,
+    "max_price": 1832
+}</code></pre>
+                <p>Pada respons pesanan, <code>price</code> adalah total awal, bukan tarif. <code>delivered_quantity</code> bernilai <code>null</code> jika jumlah terkirim belum diketahui. Gunakan <code>refunded_amount</code> sebagai total dana yang sudah kembali ke saldo, bukan selisih jumlah unit. Biaya bersih adalah <code>price</code> dikurangi <code>refunded_amount</code>.</p>
+                <p>Pengiriman sebagian dengan pengembalian terverifikasi tetap berstatus <code>success</code>. Nilainya dapat menyusul lewat callback. Pesanan <code>failed</code> mengembalikan seluruh biaya. Cocokkan mutasi <code>partial_refund</code> atau <code>refund</code> dengan referensi pesanan.</p>
             </section>
             @endif
             @if (!$topic || $topic === 'digital')
@@ -133,7 +150,7 @@ echo curl_exec($curl);</code></pre>
                 <p>Di Production, isi Callback URL dengan alamat HTTPS publik. SakuStok mengirim POST saat status akhir keluar. Periksa <code>X-SakuStok-Event</code> bernilai <code>transaction.updated</code>, lalu bandingkan <code>X-SakuStok-Signature</code> dengan HMAC-SHA256 heksadesimal atas body mentah memakai secret Anda. Gunakan pembanding waktu konstan.</p>
                 <p>Balas HTTP 2xx setelah event tersimpan. Tanpa balasan 2xx, callback dikirim ulang setelah 1, 5, 15, 60, 360, 360, 360 menit, maksimal delapan pengiriman.</p>
                 <p>Header <code>X-SakuStok-Event-Id</code> tetap sama pada setiap pengiriman untuk satu event. Versi v2 menyertakan <code>X-SakuStok-Signature-V2</code> berupa HMAC-SHA256 heksadesimal atas <code>v2.EVENT_ID.transaction.updated.SEQUENCE.BODY_MENTAH</code>. Ambil versi dari <code>X-SakuStok-Version</code>, tipe dari <code>X-SakuStok-Event</code>, dan nomor urut dari <code>X-SakuStok-Sequence</code>. Setelah server Anda memakai v2, tolak callback yang hanya membawa tanda tangan lama.</p>
-                <p>Satu transaksi dapat mengirim lebih dari satu event, misalnya saat nomor seri menyusul sesudah status akhir. Deduplikasi dengan ID event per akun dan mode. Catat efek keuangan satu kali per <code>data.trx_id</code>, dan jangan mengganti nomor seri yang sudah terisi dengan nilai kosong. Balas 2xx untuk event yang sudah pernah diproses.</p>
+                <p>Satu transaksi bisa mengirim event lanjutan ketika nomor seri atau pengembalian sebagian menyusul. Deduplikasi dengan ID event per akun dan mode. Catat debit dan pengembalian masing-masing sekali per <code>data.trx_id</code>. <code>refunded_amount</code> adalah total dana kembali, bukan tambahan untuk tiap event. Jangan menimpa data terbaru dengan event lama. Balas 2xx untuk event yang sudah pernah diproses.</p>
                 <a class="sks-secondary" href="{{ route('integration.callback') }}">Lihat contoh callback</a>
             </section>
             @endif
@@ -143,7 +160,7 @@ echo curl_exec($curl);</code></pre>
             @if (!$topic || $topic === 'sinkron-katalog')
             <section id="sinkron-katalog">
                 <h2>Sinkron katalog</h2>
-                <p>Untuk server PHP 8.2 dengan ekstensi cURL, <a href="{{ route('client.download') }}">unduh skrip sinkronisasi</a> dan letakkan di luar direktori publik toko. Skrip ini hanya membaca <code>GET /products</code>. Untuk impor manual, gunakan <a href="{{ route('client.csv') }}">CSV produk</a>.</p>
+                <p>Untuk server PHP 8.2 dengan ekstensi cURL, <a href="{{ route('client.download') }}">unduh skrip sinkronisasi</a> dan letakkan di luar direktori publik toko. Secara bawaan skrip membaca <code>GET /products</code>. Layanan per 1.000 memakai jadwal dan berkas terpisah. Untuk impor manual, <a href="{{ route('client.csv') }}">CSV produk</a> memuat keduanya. Periksa <code>price_unit</code>: <code>per_order</code> untuk paket atau <code>per_1000</code> untuk layanan. Kolom <code>extra_data</code> di CSV hanya memuat jenis isian.</p>
                 <p>Atur variabel lingkungan berikut di server. Skrip tidak membaca berkas <code>.env</code>, jadi simpan kunci dan secret melalui pengelola rahasia server Anda.</p>
                 <pre><code>SAKUSTOK_BASE_URL={{ url('/api/v1') }}
 SAKUSTOK_MODE=production
@@ -154,7 +171,10 @@ SAKUSTOK_MARGIN=1000</code></pre>
                 <p>Pastikan direktori tujuan sudah ada dan dapat ditulis, lalu jadwalkan setiap 10 menit:</p>
                 <pre><code>*/10 * * * * /usr/bin/php /srv/toko/privat/sakustok-sync.php</code></pre>
                 <p>Hasilnya tersimpan di <code>sakustok-production.json</code>. Untuk kunci Development, isi <code>SAKUSTOK_MODE=sandbox</code> dan baca <code>sakustok-sandbox.json</code>. Gunakan <code>sku</code> sebagai identitas tetap dan tampilkan hanya <code>status=active</code>. <code>retail_price</code> adalah <code>price</code> ditambah margin Anda. Kirim <code>price</code> sebagai <code>max_price</code> saat membuat pesanan.</p>
-                <p>Untuk bahasa lain, simpan header <code>ETag</code> dan kirim kembali melalui <code>If-None-Match</code>. HTTP 304 berarti katalog tidak berubah. HTTP 200 dengan <code>meta.full=true</code> memuat seluruh katalog, termasuk SKU nonaktif. Nonaktifkan SKU yang hilang hanya setelah respons lengkap tervalidasi. Jika permintaan gagal, pertahankan data terakhir.</p>
+                <p>Untuk menambahkan layanan sosial media, jalankan skrip lagi dengan <code>SAKUSTOK_CATALOG=services</code>. Tentukan margin toko per 1.000 lewat <code>SAKUSTOK_SERVICE_MARGIN</code> (bawaan 0). Contoh jadwal terpisah:</p>
+                <pre><code>5,15,25,35,45,55 * * * * SAKUSTOK_CATALOG=services SAKUSTOK_SERVICE_MARGIN=500 /usr/bin/php /srv/toko/privat/sakustok-sync.php</code></pre>
+                <p>Baca daftar <code>services</code> di <code>sakustok-production-services.json</code>. <code>price</code> dan <code>retail_price</code> keduanya per 1.000. Untuk <code>max_price</code>, hitung total dari <code>price</code> sesuai <a href="{{ route('docs.topic', 'social') }}">panduan sosial media</a>. Jangan mengirim tarif sebagai total.</p>
+                <p>Pisahkan direktori per akun. Simpan <code>ETag</code> per akun, mode, dan endpoint. Kirim kembali melalui <code>If-None-Match</code>. HTTP 304 berarti katalog itu tidak berubah. HTTP 200 dengan <code>meta.full=true</code> memuat seluruh SKU endpoint tersebut, termasuk yang nonaktif. Periksa <code>meta.count</code>, mode, dan satuan harga sebelum menonaktifkan SKU yang hilang. Jika permintaan gagal, pertahankan data terakhir.</p>
             </section>
             @endif
         </div>
