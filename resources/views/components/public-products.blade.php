@@ -18,18 +18,32 @@
         <div class="shop-controls">
             <label class="shop-search">
                 <x-sks-icon name="search" size="18" />
-                <span class="sr-only">Cari operator, game, atau layanan</span>
-                <input type="search" x-model="keyword" autocomplete="off" placeholder="Cari operator, game, atau layanan" @input="limit = 12" maxlength="80" />
+                <span class="sr-only">Cari game, wilayah, atau layanan</span>
+                <input type="search" x-model="keyword" autocomplete="off" placeholder="Cari game, wilayah, atau layanan" @input="limit = 12" maxlength="80" />
             </label>
             <button class="site-text-link" type="button" x-cloak x-show="category || keyword" @click="select('')">Atur ulang</button>
             <a href="{{ route('prices.index') }}" class="site-text-link">@auth Daftar harga @else Masuk untuk melihat harga @endauth<x-sks-icon name="arrow" size="16" /></a>
         </div>
+        <svg class="absolute" width="0" height="0" aria-hidden="true">
+            <defs>
+                @foreach (array_unique(array_column($directory, 'region')) as $code)
+                    <x-region-flag :$code size="24" id="market-{{ $code }}" />
+                @endforeach
+            </defs>
+        </svg>
         <div class="brand-results" x-cloak x-show="matches.length">
-            <template x-for="item in matches.slice(0, limit)" :key="item.slug + ':' + item.name">
-                <a class="brand-card" :href="item.url">
+            <template x-for="item in matches.slice(0, limit)" :key="item.slug + ':' + item.name + ':' + (item.region || '')">
+                <a class="brand-card" :href="item.url" :aria-label="[item.label, item.market || item.category, item.total + ' produk'].join(' ')">
                     <span class="brand-logo" :class="{ 'is-icon': !item.logo }" style="--logo: 64px" aria-hidden="true"><img :src="item.logo || @js(asset('images/sakustok/services')) + '/' + (icons[item.type] || 'catalog') + '.svg'" alt="" width="64" height="64" loading="lazy" decoding="async"></span>
-                    <strong x-text="item.label"></strong>
-                    <small x-text="item.category"></small>
+                    <strong><span x-text="item.label"></span>
+                        <template x-if="item.region">
+                            <span class="card-market">
+                                <svg class="region-flag" width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><use :href="flag(item.region)" /></svg>
+                                <span x-text="item.market"></span>
+                            </span>
+                        </template>
+                    </strong>
+                    <small x-text="item.region ? item.total.toLocaleString('id-ID') + ' produk' : item.category"></small>
                 </a>
             </template>
         </div>

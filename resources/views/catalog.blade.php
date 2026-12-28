@@ -42,9 +42,7 @@
                 <div class="public-brand-grid">
                     @foreach ($brands as $entry)
                         <a class="brand-card" href="{{ $entry['url'] }}">
-                            <x-brand-logo :brand="$entry['brand']" :type="$category['type']" size="60" />
-                            <strong>{{ $entry['name'] }}</strong>
-                            <small>{{ number_format($entry['total'], 0, ',', '.') }} produk</small>
+                            <x-brand-card-content :brand="$entry['brand']" :type="$category['type']" :region="$entry['region']" :total="$entry['total']" />
                         </a>
                     @endforeach
                 </div>

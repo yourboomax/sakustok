@@ -304,8 +304,27 @@ Alpine.data('apiEnvironments', (initial) => ({
     },
 }));
 
+// Gunakan nama asli untuk logo dan URL. Singkatan hanya dipakai untuk pencarian.
+function matchesService(label, market, code, keyword, category = '') {
+    const alias =
+        { 'mobile legends': 'mlbb ml', 'free fire': 'ff', 'magic chess go go': 'mcgg' }[label.toLowerCase()] || '';
+    const words = [label, alias, market, category].join(' ').toLowerCase();
+    return keyword
+        .toLowerCase()
+        .trim()
+        .split(/\s+/)
+        .every((term) => {
+            if (code && term.length === 2 && ['id', 'sg', 'my', 'ph', 'th', 'br', 'ru', 'tr'].includes(term))
+                return term === code;
+            if (term === 'ml' || term === 'mlbb') return alias === 'mlbb ml';
+            return words.includes(term) || term === code;
+        });
+}
+Alpine.magic('matchesService', () => matchesService);
+
 Alpine.data('catalogSearch', (brands, icons) => ({
     icons,
+    flag: (code) => '#market-' + code,
     category: '',
     keyword: '',
     limit: 12,
@@ -317,12 +336,14 @@ Alpine.data('catalogSearch', (brands, icons) => ({
     get matches() {
         const keyword = this.keyword.toLowerCase().trim();
         const seen = new Set();
-        return brands.filter(
-            (item) =>
-                (this.category || keyword || (!seen.has(item.label) && seen.add(item.label))) &&
-                (!this.category || this.category === item.type) &&
-                [item.name, item.label, item.category].some((text) => text.toLowerCase().includes(keyword))
-        );
+        return brands.filter((item) => {
+            if (this.category && this.category !== item.type) return false;
+            if (keyword) return matchesService(item.label, item.market, item.region, keyword, item.category);
+            const key = item.label + ':' + (item.region || '');
+            if (!this.category && seen.has(key)) return false;
+            seen.add(key);
+            return true;
+        });
     },
 }));
 
