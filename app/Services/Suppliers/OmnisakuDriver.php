@@ -8,6 +8,7 @@ use App\Services\TradingMode;
 use Closure;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Sleep;
 
 /**
  * Semua produk Omnisaku pada harga modal, lewat kontrak privat H2H v1.
@@ -35,6 +36,8 @@ final class OmnisakuDriver implements GuardedDriver, TracksOrders
     private const TYPES = ['game', 'ppob', 'digital', 'sosmed'];
 
     private const PER_PAGE = 500;
+
+    private const CATALOG_RETRY_SECONDS = [1, 2];
 
     /**
      * Kiriman ini pasti tidak membuat pesanan. Hanya bukti gagal pada kiriman pertama: sesudah kiriman
@@ -286,7 +289,7 @@ final class OmnisakuDriver implements GuardedDriver, TracksOrders
             if (! isset($reply['data']) || ! array_is_list($reply['data']) || count($reply['data']) > self::PER_PAGE
                 || ($meta['page'] ?? null) !== $page || ! is_int($meta['last_page'] ?? null) || $meta['last_page'] < $page
                 || ! is_int($meta['total'] ?? null) || $meta['total'] < 0) {
-                throw new H2hException('99', 'Halaman katalog tidak valid. Harga terakhir dipertahankan.');
+                throw new H2hException('99', "Katalog {$type} halaman {$page} tidak valid. Harga terakhir dipertahankan.");
             }
             $identity = [$meta['version'] ?? null, $meta['total'], $meta['last_page']];
             $first ??= $identity;
@@ -309,12 +312,25 @@ final class OmnisakuDriver implements GuardedDriver, TracksOrders
 
     private function page(string $type, int $page, int $size): array
     {
-        $reply = $this->call('catalog', ['type' => $type, 'page' => $page, 'per_page' => $size]);
-        if (isset(self::CLOSED[$reply['code'] ?? ''])) {
-            throw new SupplierClosed('99', self::CLOSED[$reply['code']]);
+        // Hanya pembacaan katalog yang boleh diulang di sini. Setiap panggilan membuat nonce dan tanda tangan baru.
+        $payload = ['type' => $type, 'page' => $page, 'per_page' => $size];
+        for ($attempt = 0; ; $attempt++) {
+            $reply = $this->call('catalog', $payload);
+            if (isset(self::CLOSED[$reply['code'] ?? ''])) {
+                throw new SupplierClosed('99', self::CLOSED[$reply['code']]);
+            }
+            if (isset($reply['data'])) {
+                return $reply;
+            }
+            $http = $reply['http'] ?? 0;
+            $network = ($reply['error'] ?? null) === 'network';
+            $delay = self::CATALOG_RETRY_SECONDS[$attempt] ?? null;
+            if ($delay === null || (! $network && ! in_array($http, [408, 500, 502, 503, 504], true))) {
+                $reason = $network ? 'koneksi terputus' : ($http ? "HTTP {$http}" : 'jawaban tidak valid');
+                throw new H2hException('99', "Katalog {$type} halaman {$page} gagal dibaca ({$reason}). Harga terakhir dipertahankan.");
+            }
+            Sleep::for($delay)->seconds();
         }
-
-        return $reply;
     }
 
     /**
@@ -465,6 +481,10 @@ final class OmnisakuDriver implements GuardedDriver, TracksOrders
             return ['error' => 'network'];
         }
         $reply = $response->json();
+        // Gateway dapat mengembalikan HTML. Gunakan status HTTP hanya untuk klasifikasi gangguan katalog.
+        if ($endpoint === 'catalog' && $response->failed()) {
+            return ['http' => $response->status(), 'code' => is_string($reply['code'] ?? null) ? $reply['code'] : null];
+        }
         if (! is_array($reply)) {
             return ['error' => 'invalid_response'];
         }

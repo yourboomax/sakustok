@@ -134,6 +134,7 @@ Kuncinya terpisah dari kunci Digiflazz, VIP Payment dan kunci API member. Berkas
 
 ### Penerjemahan katalog
 
+- Jika koneksi terputus atau server menjawab HTTP 408, 500, 502, 503, atau 504, SakuStok mencoba membaca halaman yang sama hingga dua kali lagi setelah jeda 1 dan 2 detik. Setiap percobaan memakai nonce dan tanda tangan baru. Penutupan akses, batas laju 429, dan data yang melanggar kontrak langsung menghentikan sinkronisasi. Harga lama dipertahankan. Jika versi berubah di tengah unduhan, pembacaan jenis produk itu dimulai kembali dari halaman pertama. Aturan percobaan ulang ini hanya berlaku untuk katalog.
 - Label wilayah dan awalan seperti **Paket Data** dibuang dari nama merek, jadi satu gim hanya punya satu halaman dengan pilihan wilayah. Wilayah yang hanya ditulis di nama paket, misalnya Latin America, juga dipisahkan.
 - Paket Mobile Legends dan Magic Chess tanpa wilayah, saldo e-money, serta kategori atau isian yang tidak dikenal tidak dijual. Paketnya terlihat di **Admin → Katalog pemasok** sebagai tidak tersedia.
 - Paket gim menyimpan nominal utama, bonus, total, dan satuannya. Rincian pada nama SKU itu didahulukan, lalu `nominal` dari katalog Omnisaku. Nilai `equivalent` berarti rinciannya berasal dari paket setara pada gim, wilayah, satuan, dan total yang sama. Nilai `null` berarti bonus belum diketahui atau bersyarat, jadi SakuStok menampilkan nama apa adanya.
