@@ -22,10 +22,13 @@ class CatalogSyncService
     /** Paksa pengolahan penuh sesekali, supaya perubahan admin pada produk tetap diterapkan walaupun katalognya sama. */
     private const FULL_HOURS = 6;
 
+    /** Dipakai bersama penerapan margin, supaya dua proses tidak menulis harga yang sama. */
+    public const LOCK = 'catalog:sync';
+
     private const LOCK_SECONDS = 600;
 
     /** Naikkan bila aturan penerjemahan penawaran berubah, supaya katalog yang sama diolah ulang. */
-    private const REVISION = 4;
+    private const REVISION = 5;
 
     public static function source(): string
     {
@@ -82,7 +85,7 @@ class CatalogSyncService
                 ? 'Pasang OMNISAKU_MODE dan OMNISAKU_KEYS di server sebelum sinkronisasi.'
                 : 'Lengkapi DIGIFLAZZ_USERNAME dan DIGIFLAZZ_CATALOG_KEY (atau DIGIFLAZZ_API_KEY) di server sebelum sinkronisasi.');
         }
-        $lock = Cache::lock('catalog:sync', self::LOCK_SECONDS);
+        $lock = Cache::lock(self::LOCK, self::LOCK_SECONDS);
         if (! $lock->get()) {
             throw new H2hException('29', 'Sinkronisasi sedang berjalan. Tunggu hingga selesai.', 429);
         }
@@ -380,10 +383,9 @@ class CatalogSyncService
                         $product->save();
                     }
                     $available = $product->sellers->filter(fn ($s) => $s->supplier !== 'sandbox' && ! in_array($s->supplier, $closed, true) && $s->is_active && ! $s->is_blocked && $s->cost > 0);
-                    // Urutan yang sama dengan SupplierProduct::available(), termasuk VIP di belakang Digiflazz.
-                    $best = $available->sortBy(fn ($s) => [SupplierRegistry::rank($s->supplier), (int) $s->priority, $s->cost, $s->id])->first();
+                    $best = CatalogRepricer::seller($product, $closed);
                     if (! $product->locked && $best && $product->price) {
-                        $quote = H2hPricing::quote((string) $product->brand, $best->cost, $product->price->min_margin, $rules);
+                        $quote = H2hPricing::reprice($product->price, (string) $product->brand, $best->cost, $rules);
                         if ($product->price->fill($quote)->isDirty()) {
                             $product->price->save();
                             $stats['repriced']++;

@@ -24,6 +24,11 @@ class HomeController
         return view('company', ['page' => $page, ...$this->data($page)]);
     }
 
+    public function guide(string $page): View
+    {
+        return view('member.help', ['page' => $page, ...$this->data($page)]);
+    }
+
     public function products(string $type): View
     {
         $data = $this->data('produk');
@@ -35,7 +40,8 @@ class HomeController
     {
         $this->company->contact($request->validated());
 
-        return redirect()->route('company.page', 'kontak')->with('contact_sent', 'Pesan Anda sudah diterima tim SakuStok.');
+        return redirect()->route($request->routeIs('member.contact') ? 'member.guide' : 'company.page', 'kontak')
+            ->with('contact_sent', 'Pesan Anda sudah diterima tim SakuStok.');
     }
 
     public function subscribe(CompanyRequest $request): RedirectResponse

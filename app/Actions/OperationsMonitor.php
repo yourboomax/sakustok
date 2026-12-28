@@ -8,6 +8,7 @@ use App\Services\FraudMonitor;
 use App\Services\ServiceReadiness;
 use App\Services\Suppliers\SupplierRegistry;
 use App\Services\TradingMode;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -18,7 +19,22 @@ class OperationsMonitor
         'webhooks' => 'Webhook keluar', 'orders' => 'Transaksi', 'attempts' => 'Pengiriman ke pemasok',
         'deposits' => 'Deposit', 'wallet' => 'Mutasi saldo', 'catalog' => 'Sinkronisasi katalog',
         'audit' => 'Tindakan admin', 'jobs' => 'Job gagal',
+        'prices' => 'Harga dan status', 'sellers' => 'Urutan seller', 'transfers' => 'Transfer dan voucher',
+        'reconciliations' => 'Rekonsiliasi harian', 'approvals' => 'Persetujuan', 'fraud' => 'Kasus anti-fraud',
+        'tickets' => 'Tiket bantuan', 'notices' => 'Notifikasi admin', 'partner' => 'Notifikasi pemasok',
     ];
+
+    /** Pengelompokan di halaman log. Setiap sumber di atas muncul tepat sekali. */
+    public const GROUPS = [
+        'Transaksi' => ['orders', 'attempts', 'api', 'webhooks', 'callbacks', 'partner'],
+        'Uang' => ['deposits', 'wallet', 'transfers', 'reconciliations'],
+        'Produk' => ['prices', 'catalog', 'sellers'],
+        'Admin dan keamanan' => ['audit', 'approvals', 'security', 'fraud'],
+        'Sistem' => ['jobs', 'notices', 'tickets'],
+    ];
+
+    /** Sumber yang punya arti "bermasalah", untuk saringan Hanya galat. */
+    public const FAILURES = ['api', 'webhooks', 'orders', 'attempts', 'deposits', 'catalog'];
 
     public const STATES = ['open' => 'Baru', 'investigating' => 'Sedang diperiksa', 'resolved' => 'Selesai', 'dismissed' => 'Bukan fraud'];
 
@@ -106,39 +122,18 @@ class OperationsMonitor
         $fixed = $scope?->filters($source) ?? [];
         abort_if(isset($filters['subject_id']) && (int) $filters['subject_id'] !== ($fixed['subject_id'] ?? null), 404);
         $filters = $fixed + $filters;
-        // Kolom yang dipilih dibatasi di server. Jangan memuat payload, stack trace, data tujuan, atau URL webhook.
-        [$table, $fields, $time, $user, $ip] = match ($source) {
-            'security', 'callbacks' => ['security_events', ['id', 'user_id', 'event', 'ip', 'http_status'], 'created_at', 'user_id', 'ip'],
-            'api' => ['api_logs', ['id', 'user_id', 'method', 'path', 'ip', 'status_code', 'duration_ms'], 'created_at', 'user_id', 'ip'],
-            'webhooks' => ['webhook_deliveries', ['id', 'transaction_id', 'attempt', 'http_status', 'delivered_at', 'next_retry_at'], 'updated_at', null, null],
-            'orders' => ['transactions', ['id', 'user_id', 'trx_id', 'sku', 'price', 'status', 'mode', 'channel'], 'updated_at', 'user_id', null],
-            'attempts' => ['transaction_attempts', ['id', 'transaction_id', 'result', 'supplier_product_id'], 'updated_at', null, null],
-            'deposits' => ['deposits', ['id', 'user_id', 'merchant_ref', 'method', 'amount', 'status', 'needs_review'], 'updated_at', 'user_id', null],
-            'wallet' => ['balance_mutations', ['id', 'user_id', 'type', 'amount', 'balance_after', 'reference_type', 'reference_id'], 'created_at', 'user_id', null],
-            'catalog' => ['catalog_syncs', ['id', 'actor_id', 'source', 'environment', 'status', 'received', 'repriced'], 'updated_at', 'actor_id', null],
-            'audit' => ['audit_logs', ['id', 'actor_id', 'action', 'subject_type', 'subject_id', 'ip'], 'created_at', 'actor_id', 'ip'],
-            'jobs' => ['failed_jobs', ['id', 'queue', 'connection'], 'failed_at', null, null],
-        };
+        [$table, $fields, $time, $user, $ip] = self::definition($source);
         // Lonjakan dan tujuan bersama dihitung saat pesanan dibuat, meski statusnya berubah kemudian.
         if ($source === 'orders' && $scope?->start) {
             $time = 'created_at';
         }
-        $query = DB::table($table)->select([...$fields, $time.' as occurred_at']);
+        $query = self::rows($source)->select([...$fields, $time.' as occurred_at']);
         $scope?->constrain($query, $source);
-        if ($source === 'callbacks') {
-            $query->whereIn('event', ['callback.tripay', 'callback.digiflazz']);
-        } elseif ($source === 'security') {
-            $query->whereNotIn('event', ['callback.tripay', 'callback.digiflazz']);
-        }
         if (! empty($filters['recent'])) {
             $query->where($time, '>=', now()->subDay());
         }
         if (! empty($filters['errors'])) {
-            if ($source === 'api') {
-                $query->where('status_code', '>=', 400);
-            } elseif ($source === 'webhooks') {
-                $query->whereNull('delivered_at')->whereNull('next_retry_at');
-            }
+            self::failures($query, $source);
         }
         if (isset($filters['from']) && ! isset($fixed['from'])) {
             $query->where($time, '>=', Carbon::parse($filters['from'], 'Asia/Jakarta')->startOfDay()->utc());
@@ -161,6 +156,68 @@ class OperationsMonitor
         }
         $logs = $query->orderByDesc($time)->orderByDesc('id')->paginate(30)->appends($filters);
 
-        return ['sources' => self::SOURCES, ...compact('source', 'logs', 'user', 'ip', 'http', 'scope', 'fixed', 'filters')];
+        return ['sources' => self::SOURCES, 'activity' => self::activity(), ...compact('source', 'logs', 'user', 'ip', 'http', 'scope', 'fixed', 'filters')];
+    }
+
+    /**
+     * Kolom yang dipilih dibatasi di server. Jangan memuat payload, stack trace, data tujuan, isi tiket, atau URL webhook.
+     *
+     * @return array{string, list<string>, string, ?string, ?string} tabel, kolom, waktu, kolom akun, kolom IP
+     */
+    private static function definition(string $source): array
+    {
+        return match ($source) {
+            'security', 'callbacks' => ['security_events', ['id', 'user_id', 'event', 'ip', 'http_status'], 'created_at', 'user_id', 'ip'],
+            'api' => ['api_logs', ['id', 'user_id', 'method', 'path', 'ip', 'status_code', 'duration_ms'], 'created_at', 'user_id', 'ip'],
+            'webhooks' => ['webhook_deliveries', ['id', 'transaction_id', 'attempt', 'http_status', 'delivered_at', 'next_retry_at'], 'updated_at', null, null],
+            'orders' => ['transactions', ['id', 'user_id', 'trx_id', 'sku', 'price', 'status', 'mode', 'channel'], 'updated_at', 'user_id', null],
+            'attempts' => ['transaction_attempts', ['id', 'transaction_id', 'result', 'supplier_product_id'], 'updated_at', null, null],
+            'deposits' => ['deposits', ['id', 'user_id', 'merchant_ref', 'method', 'amount', 'status', 'needs_review'], 'updated_at', 'user_id', null],
+            'wallet' => ['balance_mutations', ['id', 'user_id', 'type', 'amount', 'balance_after', 'reference_type', 'reference_id'], 'created_at', 'user_id', null],
+            'catalog' => ['catalog_syncs', ['id', 'actor_id', 'source', 'environment', 'status', 'received', 'repriced'], 'updated_at', 'actor_id', null],
+            'audit' => ['audit_logs', ['id', 'actor_id', 'action', 'subject_type', 'subject_id', 'ip'], 'created_at', 'actor_id', 'ip'],
+            'jobs' => ['failed_jobs', ['id', 'queue', 'connection'], 'failed_at', null, null],
+            'prices' => ['catalog_changes', ['id', 'product_id', 'previous_price', 'price', 'previous_special_price', 'special_price', 'previous_status', 'status'], 'created_at', null, null],
+            'sellers' => ['seller_order_logs', ['id', 'product_id', 'supplier_product_id', 'actor_id'], 'created_at', 'actor_id', null],
+            'transfers' => ['member_transfers', ['id', 'sender_id', 'recipient_id', 'kind', 'amount', 'status'], 'updated_at', 'sender_id', null],
+            'reconciliations' => ['reconciliations', ['id', 'day', 'expected', 'reported', 'wallet_mismatches', 'unresolved'], 'updated_at', null, null],
+            'approvals' => ['approval_requests', ['id', 'action_type', 'target_type', 'target_id', 'status', 'maker_id', 'approver_id'], 'updated_at', 'maker_id', null],
+            'fraud' => ['fraud_alerts', ['id', 'rule', 'level', 'state', 'user_id', 'ip', 'reviewer_id'], 'last_seen_at', 'user_id', 'ip'],
+            'tickets' => ['member_tickets', ['id', 'user_id', 'topic', 'status'], 'updated_at', 'user_id', null],
+            'notices' => ['admin_notifications', ['id', 'kind', 'target_id', 'amount'], 'created_at', null, null],
+            'partner' => ['partner_notifications', ['id', 'event', 'attempts', 'processed_at'], 'received_at', null, null],
+        };
+    }
+
+    private static function rows(string $source): Builder
+    {
+        $query = DB::table(self::definition($source)[0]);
+        if ($source === 'callbacks') {
+            $query->whereIn('event', ['callback.tripay', 'callback.digiflazz']);
+        } elseif ($source === 'security') {
+            $query->whereNotIn('event', ['callback.tripay', 'callback.digiflazz']);
+        }
+
+        return $query;
+    }
+
+    private static function failures(Builder $query, string $source): void
+    {
+        match ($source) {
+            'api' => $query->where('status_code', '>=', 400),
+            'webhooks' => $query->whereNull('delivered_at')->whereNull('next_retry_at'),
+            'orders', 'catalog' => $query->where('status', 'failed'),
+            'attempts' => $query->where('result', 'failed'),
+            'deposits' => $query->where('needs_review', true),
+            default => null,
+        };
+    }
+
+    /** @return array<string, int> jumlah catatan 24 jam terakhir per sumber, disimpan sebentar karena membaca banyak tabel */
+    public static function activity(): array
+    {
+        return cache()->remember('monitor.activity', 60, fn () => collect(self::SOURCES)->map(
+            fn ($label, $source) => self::rows($source)->where(self::definition($source)[2], '>=', now()->subDay())->count(),
+        )->all());
     }
 }

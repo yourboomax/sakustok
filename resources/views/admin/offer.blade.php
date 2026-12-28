@@ -15,7 +15,7 @@
         @if (\App\Services\OfferCategory::type($offer) === null)
             <p class="mb-3 text-sm text-amber-900">Kategori perlu kurasi. Buat SKU baru atau pilih SKU nonaktif yang terkunci tanpa pengaktifan otomatis.</p>
         @endif
-        <form method="POST" action="{{ route('admin.catalog.store', $offer->id) }}" class="space-y-5" x-data="{ target: @js(old('target', 'new')), margin: @js(old('margin', $margin)), sent: false }" @submit="sent = true">
+        <form method="POST" action="{{ route('admin.catalog.store', $offer->id) }}" class="space-y-5" x-data="{ target: @js(old('target', 'new')), sent: false }" @submit="sent = true">
             @csrf
             <input type="hidden" name="version" value="{{ $offer->catalog_sync_id }}">
             <x-admin.field name="target" label="Tujuan" x-model="target" :options="['new' => 'Buat SKU baru', 'existing' => 'Tambahkan seller ke SKU yang ada']" />
@@ -35,9 +35,9 @@
                     @else
                         <x-admin.field name="needs_zone" label="Zone ID" :options="[0 => 'Tidak perlu', 1 => 'Wajib']" :value="old('needs_zone')" />
                     @endif
-                    <x-admin.field name="margin" label="Margin minimum (Rp)" type="number" x-model.number="margin" min="0" max="1000000000" :value="$margin" />
                 </div>
-                <p class="rounded-xl bg-indigo-50 p-4 font-semibold text-indigo-900" aria-live="polite">Harga jual awal <span x-text="'Rp' + ({{ (int) $offer->cost }} + Number(margin || 0)).toLocaleString('id-ID')"></span></p>
+                <input type="hidden" name="margin" value="{{ $margin }}">
+                <p class="rounded-xl bg-indigo-50 p-4 text-sm leading-6 text-indigo-900">Harga jual mengikuti <a class="font-bold underline" href="{{ route('admin.pricing.index') }}">Atur margin</a>. Selama persentase belum diisi, produk baru memakai modal + Rp{{ number_format((int) $margin, 0, ',', '.') }}.</p>
             </fieldset>
             <fieldset x-cloak x-show="target === 'existing'" :disabled="target !== 'existing'" class="space-y-4">
                 <p class="text-sm leading-6 text-slate-600">Pastikan merek, nominal dan format tujuan identik. Seller ditambahkan pada prioritas terakhir tanpa mengubah harga atau status produk yang ada.</p>

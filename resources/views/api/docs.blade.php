@@ -2,20 +2,24 @@
 @php
     $topic = request()->route('topic');
     $seo = Seo::docs($topic);
+    $panel = request()->routeIs('member.docs');
+    $topicRoute = $panel ? 'member.docs' : 'docs.topic';
 @endphp
-<x-public-layout :title="Seo::pageTitle($seo['title'])" :description="$seo['description']" :canonical="Seo::url($topic ? 'docs/'.$topic : 'docs')"
+<x-guide-layout :$panel :title="Seo::pageTitle($seo['title'])" :description="$seo['description']" :canonical="Seo::url($topic ? 'docs/'.$topic : 'docs')"
     :heading="$seo['title']" lead="REST JSON versi 1. Satu format transaksi untuk pulsa, paket data, PPOB, voucher, top up game, dan layanan sosial media.">
     <x-slot:actions>
         <a href="{{ route('credentials.index') }}" class="sks-primary"><x-sks-icon name="key" size="17" /> Kelola API key</a>
         <a class="sks-secondary" href="{{ route('docs.openapi') }}">Unduh OpenAPI 3.0</a>
     </x-slot:actions>
-    <main class="site-width page-body api-docs">
+    <div @class(['api-docs', 'site-width page-body' => !$panel, 'min-w-0' => $panel])>
+        @unless ($panel)
         <nav aria-label="Bagian dokumentasi API">
             <a href="{{ route('docs') }}" @unless ($topic) aria-current="page" @endunless>Semua topik</a>
             @foreach (Seo::DOC_TOPICS as $key => $label)
-                <a href="{{ route('docs.topic', $key) }}" @if ($topic === $key) aria-current="page" @endif>{{ $label }}</a>
+                <a href="{{ route($topicRoute, $key) }}" @if ($topic === $key) aria-current="page" @endif>{{ $label }}</a>
             @endforeach
         </nav>
+        @endunless
         <div class="docs-body">
             @if (!$topic || $topic === 'autentikasi')
             <section id="autentikasi">
@@ -173,10 +177,10 @@ SAKUSTOK_MARGIN=1000</code></pre>
                 <p>Hasilnya tersimpan di <code>sakustok-production.json</code>. Untuk kunci Development, isi <code>SAKUSTOK_MODE=sandbox</code> dan baca <code>sakustok-sandbox.json</code>. Gunakan <code>sku</code> sebagai identitas tetap dan tampilkan hanya <code>status=active</code>. <code>retail_price</code> adalah <code>price</code> ditambah margin Anda. Kirim <code>price</code> sebagai <code>max_price</code> saat membuat pesanan.</p>
                 <p>Untuk menambahkan layanan sosial media, jalankan skrip lagi dengan <code>SAKUSTOK_CATALOG=services</code>. Tentukan margin toko per 1.000 lewat <code>SAKUSTOK_SERVICE_MARGIN</code> (bawaan 0). Contoh jadwal terpisah:</p>
                 <pre><code>5,15,25,35,45,55 * * * * SAKUSTOK_CATALOG=services SAKUSTOK_SERVICE_MARGIN=500 /usr/bin/php /srv/toko/privat/sakustok-sync.php</code></pre>
-                <p>Baca daftar <code>services</code> di <code>sakustok-production-services.json</code>. <code>price</code> dan <code>retail_price</code> keduanya per 1.000. Untuk <code>max_price</code>, hitung total dari <code>price</code> sesuai <a href="{{ route('docs.topic', 'social') }}">panduan sosial media</a>. Jangan mengirim tarif sebagai total.</p>
+                <p>Baca daftar <code>services</code> di <code>sakustok-production-services.json</code>. <code>price</code> dan <code>retail_price</code> keduanya per 1.000. Untuk <code>max_price</code>, hitung total dari <code>price</code> sesuai <a href="{{ route($topicRoute, 'social') }}">panduan sosial media</a>. Jangan mengirim tarif sebagai total.</p>
                 <p>Pisahkan direktori per akun. Simpan <code>ETag</code> per akun, mode, dan endpoint. Kirim kembali melalui <code>If-None-Match</code>. HTTP 304 berarti katalog itu tidak berubah. HTTP 200 dengan <code>meta.full=true</code> memuat seluruh SKU endpoint tersebut, termasuk yang nonaktif. Periksa <code>meta.count</code>, mode, dan satuan harga sebelum menonaktifkan SKU yang hilang. Jika permintaan gagal, pertahankan data terakhir.</p>
             </section>
             @endif
         </div>
-    </main>
-</x-public-layout>
+    </div>
+</x-guide-layout>

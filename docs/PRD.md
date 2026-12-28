@@ -75,7 +75,7 @@ Bagian ini paling penting. Kesalahan di sini langsung menyebabkan rugi uang.
 9. **Deposit kedaluwarsa.** Deposit `unpaid` yang mencapai `expired_at` menjadi `expired`. Pengecualian hanya untuk bukti Binance yang sudah masuk sebelum tenggat dan menunggu keputusan admin. Pembayaran telat ditandai untuk tinjauan tanpa kredit otomatis.
 10. **Koreksi saldo manual** wajib disertai alasan dan tercatat di `audit_logs`.
 11. **Level H2H.** Harga Basic berlaku di panel. Pesanan API produksi memakai level member saat saldo dipotong. Sukses API pertama menaikkan Basic ke Spesial. Order panel yang memotong saldo member Spesial memerlukan persetujuan dan mencabut level dalam transaksi basis data yang sama. Hanya admin dengan alasan tercatat dapat memulihkannya. Pengembalian saldo, pemrosesan ulang dan callback terlambat tidak memulihkan level.
-12. **Harga H2H.** Untuk Mobile Legends, tarif awal Basic 3% dan Spesial 2% dari modal. Admin dapat mengubah tarif per merek. Terapkan pembulatan ke atas dalam rupiah dan hormati margin minimum per SKU. Harga Spesial maksimal sama dengan Basic. Anggaran seller harus menjaga tarif dan margin ini.
+12. **Harga H2H.** Admin mengatur persentase Basic dan Spesial untuk semua produk atau per merek. Tarif merek didahulukan. Harga jual adalah modal ditambah persentase, dibulatkan ke atas ke rupiah penuh, tanpa tambahan minimum. SKU yang belum punya persentase mempertahankan tambahan rupiah lamanya sampai admin menyimpan tarif. Tarif merek hanya bisa dihapus bila tarif semua produk sudah ada, dan merek yang berganti nama memakai persentase terakhirnya, supaya harga tidak jatuh ke modal. Harga Spesial maksimal sama dengan Basic. SKU yang dikunci memakai harga manual yang tidak boleh di bawah modal. Anggaran seller harus menjaga tarif ini.
 13. **Akun pemasok bersama.** Bila jalurnya dipakai, akun Digiflazz dan VIP Payment dipakai bersama Omnisaku. Pisahkan saldo member, mutasi, identitas pesanan pemasok, dan harga kanal. Dalam mode bersama gunakan salinan katalog Omnisaku yang terverifikasi. Tolak pesanan baru bila katalog kedaluwarsa dan tetap proses penyelesaian pesanan lama.
 14. **Konfirmasi deposit.** Rincian yang disetujui member mengikat metode, nominal, biaya, kode unik, lingkungan dan akun. Terapkan sekali dalam batas waktunya. Tolak perubahan atau pemakaian ulang. Saldo bersih dihitung dalam rupiah bulat dan tidak bisa ditarik tunai. Biaya merchant tidak dipotong lagi dari saldo member.
 15. **Binance Pay manual.** Metode nonaktif secara bawaan. Hanya akun yang disetujui dapat memperoleh penawaran dari sumber kurs yang masih segar. Nominal USDT dikunci saat penerbitan. Bukti tepat waktu tetap memakai kuota dan belum menghasilkan saldo. Kredit memerlukan dua admin berbeda yang memeriksa riwayat penerima dan mencocokkan ID penerimaan. Satu bukti dan satu penerimaan hanya boleh dipakai sekali. Callback TriPay tidak memproses tagihan manual.
@@ -95,7 +95,7 @@ Gunakan kelas di `tests/Feature` berikut saat mengubah alur terkait. Jalankan pe
 | 4–6    | Respons terlambat, pergantian seller dan pengembalian saldo satu kali | `SupplierRaceTest`, `DigiflazzBoundaryTest`, `TransactionConcurrencyTest`, `RefundAuthorizationTest` |
 | 7–8    | Respons aman, validasi callback dan pemberitahuan berulang            | `H2hTest`, `SupplierRaceTest`, `TripayReconcileTest`, `TripayRaceTest`                               |
 | 9–10   | Tenggat, kuota dan audit koreksi saldo                                | `DepositExpiryTest`, `DepositQuotaAndActivationTest`, `WalletRaceTest`, `LedgerInspectionTest`       |
-| 11–13  | Level, harga dan pemisahan transaksi dengan akun Digiflazz bersama    | `H2hMemberLevelTest`, `SharedCatalogExportTest`, `SharedDigiflazzAccountTest`                        |
+| 11–13  | Level, harga dan pemisahan transaksi dengan akun Digiflazz bersama    | `H2hMemberLevelTest`, `AdminMarginTest`, `SharedCatalogExportTest`, `SharedDigiflazzAccountTest`     |
 | 14     | Rincian biaya, konfirmasi dan pembaruan status deposit                | `DepositBreakdownTest`, `TripayRaceTest`, `MemberBrowserTest`                                        |
 | 15     | Kurs, bukti pembayaran dan verifikasi ganda                           | `BinanceDepositTest`, `BinanceDepositRaceTest`, `MemberBrowserTest`                                  |
 | 16     | Hak Premium, penerima dan pengembalian voucher                        | `MemberTransfersTest`, `WalletRaceTest`, `LedgerInspectionTest`                                      |
@@ -156,7 +156,7 @@ Gunakan kelas di `tests/Feature` berikut saat mengubah alur terkait. Jalankan pe
 - FR-62 Agent hanya memakai API resmi Digiflazz. Tidak ada scraping atau otomatisasi panel web (S&K Digiflazz pasal 2.11).
 - FR-63 Setiap perubahan urutan seller tercatat dan bisa dikembalikan.
 - FR-64 Admin bisa mengunci SKU dari perubahan otomatis dan memblokir seller tertentu.
-- FR-65 Harga jual dihitung ulang otomatis dengan margin minimum agar tidak terjual rugi.
+- FR-65 Harga jual dihitung ulang otomatis dari modal dan persentase margin. Perubahan margin diterapkan bertahap di antrean `sync` tanpa menahan pesanan.
 - FR-66 Kontak dan identitas seller tidak pernah diteruskan ke member.
 - FR-67 Monitoring produk menampilkan pemasok yang melayani tiap SKU, margin, dan alasan pasti bila SKU tidak dapat dijual.
 
@@ -164,7 +164,9 @@ Gunakan kelas di `tests/Feature` berikut saat mengubah alur terkait. Jalankan pe
 
 - FR-50 Dashboard operasional: transaksi per status, pending tertahan, kondisi sumber produk.
 - FR-51 Rekonsiliasi harian: ledger dibandingkan mutasi saldo pemasok, selisih ditandai.
-- FR-52 Semua aksi admin tercatat di audit log.
+- FR-52 Semua aksi admin tercatat di audit log, termasuk unduhan data transaksi dan deposit. Log audit menampilkan nama tindakan serta nilai sebelum dan sesudah, dengan saringan jenis, admin, dan tanggal.
+- FR-53 Halaman log menampilkan setiap sumber pencatatan dan jumlah 24 jam terakhir, tanpa isi permintaan, tujuan, kunci, atau isi tiket.
+- FR-54 Menu admin selalu terbuka dan setiap tugas produk punya halaman sendiri: daftar, margin, kategori, seller, arsip, dan katalog pemasok.
 
 ## 7. Spesifikasi API H2H
 

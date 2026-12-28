@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Product;
 use App\Models\User;
 use App\Services\SellerScoring;
+use App\Services\TradingMode;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
@@ -76,13 +77,13 @@ class SellerScoringTest extends TestCase
 
     public function test_admin_product_page_shows_seller_score(): void
     {
-        $product = Product::whereHas('sellers')->where('environment', \App\Services\TradingMode::current())->firstOrFail();
+        $product = Product::whereHas('sellers')->where('environment', TradingMode::current())->firstOrFail();
         $seller = $product->sellers()->first();
         DB::table('seller_scores')->insert(['supplier_product_id' => $seller->id, 'attempts' => 4, 'successes' => 3,
             'failures' => 1, 'avg_final_seconds' => 7, 'score' => 812, 'scored_at' => now(),
             'created_at' => now(), 'updated_at' => now()]);
         $admin = User::factory()->create(['role' => 'admin']);
 
-        $this->actingAs($admin)->get('/admin/produk/'.$product->id)->assertOk()->assertSeeText('Skor 812/1000 (3/4 sukses)');
+        $this->actingAs($admin)->get('/admin/produk/'.$product->id.'/seller')->assertOk()->assertSeeText('Skor 812/1000 (3/4 sukses)');
     }
 }

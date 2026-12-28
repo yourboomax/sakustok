@@ -37,7 +37,7 @@
                     @unless ($tripayEntry['active'])
                         <p class="fund-caption">Biaya kanal dan total bayar ditampilkan sebelum Anda membuat tagihan.</p>
                     @endunless
-                    <a class="reseller-link" href="{{ route('company.page', 'ketentuan') }}#deposit">Ketentuan deposit</a>
+                    <a class="reseller-link" href="{{ route('member.guide', 'ketentuan') }}#deposit">Ketentuan deposit</a>
                 </section>
             </div>
         @elseif ($depositsEnabled && ! $quotaFull)

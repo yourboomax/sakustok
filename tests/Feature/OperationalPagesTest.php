@@ -76,7 +76,8 @@ class OperationalPagesTest extends TestCase
         // Nomor transaksi adalah satu kata panjang tanpa spasi. W huruf terlebar yang dapat muncul di ULID.
         DB::table('transactions')->update(['trx_id' => 'SKS'.str_repeat('W', 26)]);
         $order = DB::table('transactions')->value('id');
-        $pages = ['/admin', '/admin/rekonsiliasi', '/admin/transaksi', '/admin/transaksi/'.$order, '/admin/deposit', '/admin/deposit/aktivasi', '/admin/produk/'.$product->id, '/admin/produk/massal'];
+        $pages = ['/admin', '/admin/rekonsiliasi', '/admin/transaksi', '/admin/transaksi/'.$order, '/admin/deposit', '/admin/deposit/aktivasi', '/admin/produk/'.$product->id, '/admin/produk/massal', '/admin/produk/'.$product->id.'/seller',
+            '/admin/margin', '/admin/kategori', '/admin/produk/seller', '/admin/audit', '/admin/monitoring/log'];
         app(CatalogSyncService::class)->run();
         $id = DB::table('catalog_offers')->where('buyer_sku_code', 'DEMO-TSEL20')->value('id');
         DB::table('catalog_offers')->where('id', $id)->update(['category' => 'eSIM']);

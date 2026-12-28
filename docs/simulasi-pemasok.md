@@ -1,6 +1,6 @@
 # Membandingkan pemasok per SKU
 
-Sebagai admin terverifikasi, buka **Produk dan harga → Bandingkan pemasok** di `/admin/pemasok`. Cari sebagian SKU atau nama dan pilih status produk. Setiap halaman memuat 30 produk di lingkungan transaksi saat ini. Buka produk untuk melihat pemetaan seller. Tautan kembali mempertahankan pencarian dan halaman.
+Sebagai admin terverifikasi, buka **Seller → Bandingkan pemasok** di `/admin/pemasok`. Cari sebagian SKU atau nama dan pilih status produk. Setiap halaman memuat 30 produk di lingkungan transaksi saat ini. Buka produk untuk melihat pemetaan seller. Tautan kembali mempertahankan pencarian dan halaman.
 
 Pilih **Biaya terendah**, **Tercepat** atau **Paling andal**. Dua baris layak teratas menjadi utama dan cadangan simulasi. Jika seri, biaya total terendah, nomor prioritas terkecil dan ID terkecil menentukan urutan. Prioritas aktif tetap terlihat di setiap kartu. Mengganti strategi hanya mengirim GET. Tidak ada tombol penerapan, panggilan pemasok, pesanan, perubahan harga atau pengalihan transaksi.
 

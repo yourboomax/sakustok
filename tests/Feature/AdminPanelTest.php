@@ -100,7 +100,7 @@ class AdminPanelTest extends TestCase
         $this->get('/admin')->assertNotFound();
         $this->actingAs(User::factory()->create(['role' => 'admin', 'status' => 'frozen']))->get('/admin')->assertForbidden();
         $this->actingAs(User::factory()->unverified()->create(['role' => 'admin']))->get('/admin')->assertRedirect(route('verification.notice'));
-        foreach (['', '/member', '/member/'.$this->member->id, '/transaksi', '/transaksi/'.$order->id, '/deposit', '/produk', '/produk/baru', '/produk/'.$product->id, '/rekonsiliasi', '/pengaturan', '/company', '/audit'] as $path) {
+        foreach (['', '/member', '/member/'.$this->member->id, '/transaksi', '/transaksi/'.$order->id, '/deposit', '/produk', '/produk/baru', '/produk/'.$product->id, '/produk/'.$product->id.'/seller', '/produk/'.$product->id.'/arsip', '/produk/seller', '/produk/arsip', '/kategori', '/margin', '/monitoring/log', '/rekonsiliasi', '/pengaturan', '/company', '/audit'] as $path) {
             $this->actingAs($this->member)->get('/admin'.$path)->assertForbidden()->assertDontSee('@demo');
             $this->actingAs($this->admin)->get('/admin'.$path)->assertOk()->assertSee('Operasional');
         }
@@ -256,7 +256,7 @@ class AdminPanelTest extends TestCase
         $url = '/admin/produk/'.$product->id.'/seller/restore';
         $input = ['log' => $log->id, 'reason' => 'Pulihkan konfigurasi', 'request_id' => (string) Str::uuid(), 'password' => 'password'];
         $this->actingAs($this->admin)->post($url, [...$input, 'password' => 'salah'])->assertSessionHasErrors('password');
-        $this->get('/admin/produk/'.$product->id)->assertOk()->assertSee('Pulihkan prioritas');
+        $this->get('/admin/produk/'.$product->id.'/seller')->assertOk()->assertSee('Pulihkan prioritas');
         $this->post($url, $input)->assertSessionHas('notice');
         $this->assertDatabaseHas('audit_logs', ['action' => 'seller.priority.restored', 'request_id' => $input['request_id']]);
         $this->post($url, $input)->assertSessionHasErrors('h2h');

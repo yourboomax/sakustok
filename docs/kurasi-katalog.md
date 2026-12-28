@@ -2,9 +2,9 @@
 
 Impor massal lewat panel, `h2h:import-all` dan penyiapan katalog menggunakan aturan yang sama. Hanya label utuh dalam `OfferCategory` yang dikenali. Misalnya, PPOB harus berlabel PPOB. Nama merek, potongan kata dan slug lama tidak cukup untuk memilih tipe. eSIM pada kategori, merek atau nama produk, label asing dan slug dengan tipe berbeda menghasilkan SKU tanpa kategori, nonaktif dan terkunci. SKU dengan kategori dikenal masih memerlukan aturan input yang sesuai agar aktif otomatis.
 
-1. Catat jumlah yang menunggu kurasi. Buka Produk dan harga, filter Nonaktif dan cari SKU. Entri tanpa kategori bertanda **Kategori perlu kurasi**. Aktivasi massal ditolak sampai kategori dipilih secara eksplisit.
+1. Catat jumlah yang menunggu kurasi. Buka Daftar produk, filter Nonaktif dan cari SKU. Entri tanpa kategori bertanda **Kategori perlu kurasi**. Aktivasi massal ditolak sampai kategori dipilih secara eksplisit.
 2. Cocokkan kode pembeli, merek, nominal, tujuan, format zona dan kebutuhan server dengan penawaran. Periksa keterangan publik agar bebas kontak dan identitas seller. Bila format tidak didukung, biarkan nonaktif. Untuk menambah penawaran asing ke SKU lama lewat katalog, gunakan SKU nonaktif terkunci tanpa pemulihan otomatis. Jangan menghubungkan produk hanya karena mereknya sama.
-3. Periksa modal positif, seller tersedia tanpa blokir, harga publik dan margin minimum dalam rupiah. Sinkronisasi tetap memperbarui modal. Harga terkunci tetap sama sehingga SKU dapat kehilangan kelayakan jual. Periksa kembali sesudah sinkronisasi. Untuk SKU otomatis, harga mengikuti modal seller prioritas ditambah margin minimum.
+3. Periksa modal positif, seller tersedia tanpa blokir, dan harga publik. Sinkronisasi tetap memperbarui modal. Harga terkunci tetap sama sehingga SKU dapat kehilangan kelayakan jual. Periksa kembali sesudah sinkronisasi. Untuk SKU otomatis, harga mengikuti modal seller prioritas ditambah persentase di menu Atur margin.
 4. Pilih kategori di detail produk dan simpan secara terpisah dari keputusan aktivasi. Produk yang sudah dipetakan dilewati saat impor ulang. Mengubah tipe kategori bersama bisa berdampak pada banyak SKU, sehingga hindari cara itu untuk memperbaiki satu entri.
 
 ## Menggabungkan pemasok dalam satu SKU

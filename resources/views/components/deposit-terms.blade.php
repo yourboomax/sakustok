@@ -7,9 +7,9 @@
     @if ($confirm)
         <label @if ($live) x-cloak x-show="summary" @endif>
             <input type="checkbox" name="terms" value="1" @if ($live) x-model="accepted" :required="!!summary" :disabled="!summary" @else required @endif>
-            <span>Saya menyetujui rincian dan <a href="{{ route('company.page', 'ketentuan') }}#deposit" target="_blank" rel="noopener">ketentuan deposit</a>.</span>
+            <span>Saya menyetujui rincian dan <a href="{{ route('member.guide', 'ketentuan') }}#deposit" target="_blank" rel="noopener">ketentuan deposit</a>.</span>
         </label>
     @else
-        <a href="{{ route('company.page', 'ketentuan') }}#deposit">Baca ketentuan deposit</a>
+        <a href="{{ route('member.guide', 'ketentuan') }}#deposit">Baca ketentuan deposit</a>
     @endif
 </div>

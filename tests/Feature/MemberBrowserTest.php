@@ -641,7 +641,7 @@ JS, 320);
         $admin = User::factory()->create(['role' => 'admin']);
         app(H2hPricing::class)->configure($admin, 'Mobile Legends', '3.25', '2');
         $this->actingAs($admin);
-        $report = $this->inspectPage(route('admin.settings'), <<<'JS'
+        $report = $this->inspectPage(route('admin.pricing.index'), <<<'JS'
 const form = document.querySelector('#harga-h2h form');
 const select = form.querySelector('select[name="brand"]');
 select.value = 'mobile legends';
