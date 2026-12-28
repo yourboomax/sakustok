@@ -71,6 +71,29 @@ class WalletService
         }, DB::transactionLevel() === 0 ? 3 : 1);
     }
 
+    /**
+     * Pengembalian sebagian untuk pesanan sukses yang tidak terkirim penuh. Paling banyak sekali per pesanan. Nilainya
+     * sebanding dengan modal yang benar-benar dikembalikan pemasok, dibulatkan ke bawah dalam rupiah.
+     */
+    public function returnPartial(Transaction $transaction, int $cost): bool
+    {
+        return DB::transaction(function () use ($transaction, $cost) {
+            $order = Transaction::lockForUpdate()->findOrFail($transaction->id);
+            if ($order->status !== 'success' || $order->mode !== 'production' || $order->quantity === null || $order->refunded_cost !== 0
+                || $order->refunded_amount !== 0 || $cost < 1 || $cost >= $order->cost || ! AttemptEvidence::debitMatches($order)
+                || AttemptEvidence::hasConflict($order) || ! AttemptEvidence::partialReturned($order, $cost)) {
+                return false;
+            }
+            $amount = H2hPricing::share($order->price, $cost, $order->cost);
+            $order->update(['refunded_cost' => $cost, 'refunded_amount' => $amount]);
+            if ($amount > 0) {
+                $this->change($order->user_id, $amount, 'partial_refund', 'transaction', $order->id);
+            }
+
+            return true;
+        }, DB::transactionLevel() === 0 ? 3 : 1);
+    }
+
     private function ensureRefundable(Transaction $order): void
     {
         if ($order->price <= 0) {
@@ -151,6 +174,11 @@ class WalletService
                     ->where('reference_id', $referenceId)->where('type', 'purchase')
                     ->where('user_id', $userId)->where('amount', -$amount)->lockForUpdate()->first()) {
                     throw new H2hException('24', 'Debit asal pengembalian dana tidak cocok.', 409);
+                }
+                if ($type === 'partial_refund' && ! BalanceMutation::where('reference_type', 'transaction')
+                    ->where('reference_id', $referenceId)->where('type', 'purchase')
+                    ->where('user_id', $userId)->where('amount', '<', -$amount)->lockForUpdate()->first()) {
+                    throw new H2hException('24', 'Debit asal pengembalian sebagian tidak cocok.', 409);
                 }
                 if ($wallet->where('amount', '<=', PHP_INT_MAX - $amount)->increment('amount', $amount) !== 1) {
                     throw new H2hException('99', 'Batas saldo terlampaui.');

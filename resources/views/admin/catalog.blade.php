@@ -7,7 +7,7 @@
             @if ($source === 'vip')
                 <p class="mt-2 text-sm leading-6 text-indigo-50">Dipakai hanya untuk layanan yang tidak tersedia di Digiflazz, atau sebagai cadangan paket yang sudah dicocokkan. Layanan yang meminta kata sandi pelanggan tidak ditampilkan.</p>
             @elseif ($source === 'omnisaku')
-                <p class="mt-2 text-sm leading-6 text-indigo-50">Modal sama persis dengan modal Omnisaku, tanpa margin antaraplikasi. Harga jual ke member ditentukan di panel ini.</p>
+                <p class="mt-2 text-sm leading-6 text-indigo-50">Modal sama persis dengan modal Omnisaku, tanpa margin antaraplikasi. Harga jual ke member ditentukan di panel ini. Untuk sosial media, modal, harga, dan margin berlaku per 1.000 unit.</p>
             @endif
             <p class="mt-2 text-sm leading-6 text-indigo-50">Harga jual otomatis mengikuti modal seller prioritas ditambah margin minimum. SKU terkunci mempertahankan harga manual. {{ $source === 'omnisaku' && count($sources) === 1 ? 'Paket baru langsung mendapat SKU.' : 'Produk baru harus dipetakan dahulu.' }}</p>
         </div>
@@ -68,6 +68,7 @@
                         </div>
                     </div>
                     <div class="tabular-nums">
+                        @if ((json_decode($offer->terms ?? '{}', true)['type'] ?? null) === 'sosmed')<p class="font-semibold">Tarif per 1.000</p>@endif
                         <p>Modal <strong>Rp{{ number_format($offer->cost, 0, ',', '.') }}</strong></p>
                         @if ($offer->selling_price !== null)
                             <p>Jual Rp{{ number_format($offer->selling_price, 0, ',', '.') }} {{ $offer->locked ? '· Terkunci' : '' }}</p>

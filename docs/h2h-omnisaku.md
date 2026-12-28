@@ -57,7 +57,7 @@ Perubahan harga manual pada SKU menghapus nominal Spesial lama agar harga yang k
 - **Premium** diberikan admin terpisah dari level harga. Transfer dan voucher hanya ditujukan kepada downline langsung yang sudah menyetujui hubungan. Akses pengiriman global nonaktif secara bawaan.
 - **Deposit** menawarkan rincian biaya dan persetujuan saldo yang tidak dapat ditarik. QRIS dan VA dibuka dalam pop-up SakuStok. [Panduan deposit](deposit.md) menjelaskan perhitungan dan pemantauan callback.
 - **Binance Pay** merupakan metode manual terbatas. [Panduan operasional](binance-pay.md) menjelaskan prasyarat, pembaruan kurs, konfirmasi bukti oleh dua admin dan penanganan tagihan yang sudah terbit. Bawaan nonaktif.
-- **Sosial Media** mendukung SKU tetap dari katalog yang dipetakan admin. Peringkat dan monitoring memakai data toko sendiri. Cek region MLBB memerlukan layanan yang diaktifkan secara terpisah. Pengajuan website masuk ke tiket bantuan.
+- **Sosial Media** menyediakan pilihan platform, jenis layanan, batas jumlah dan tarif per 1.000. Satu SKU mengikat satu layanan, bukan satu jumlah tetap. Peringkat dan monitoring memakai data toko sendiri. Cek region MLBB memerlukan layanan yang diaktifkan secara terpisah. Pengajuan website masuk ke tiket bantuan.
 
 ## Satu akun Digiflazz
 
@@ -106,7 +106,7 @@ Untuk menyalakannya, isi `VIPRESELLER_API_ID` dan `VIPRESELLER_API_KEY` di `.env
 
 ## Semua produk dari Omnisaku
 
-Gim, voucher, pulsa, paket data, PLN, TV dan produk digital diambil dari Omnisaku. Digiflazz hanya mengirim webhook ke satu alamat dan alamat itu dipakai Omnisaku, jadi SakuStok tidak memesan langsung ke sana. Modalnya sama persis dengan modal Omnisaku, tanpa margin antaraplikasi. Harga jual masing-masing toko diatur di panelnya sendiri.
+Gim, voucher, pulsa, paket data, PLN, TV, produk digital dan layanan sosial media diambil dari Omnisaku. Digiflazz hanya mengirim webhook ke satu alamat dan alamat itu dipakai Omnisaku, jadi SakuStok tidak memesan langsung ke sana. Modalnya sama persis dengan modal Omnisaku, tanpa margin antaraplikasi. Harga jual masing-masing toko diatur di panelnya sendiri.
 
 Kuncinya terpisah dari kunci Digiflazz, VIP Payment dan kunci API member. Berkas kunci dibuat panel owner Omnisaku di folder privat server. SakuStok hanya menyimpan lokasinya dan membaca ulang berkas itu pada setiap permintaan. Jangan menyalin isinya ke `.env`, obrolan atau repositori.
 
@@ -139,7 +139,23 @@ Kuncinya terpisah dari kunci Digiflazz, VIP Payment dan kunci API member. Berkas
 - Paket gim menyimpan nominal utama, bonus, total, dan satuannya. Rincian pada nama SKU itu didahulukan, lalu `nominal` dari katalog Omnisaku. Nilai `equivalent` berarti rinciannya berasal dari paket setara pada gim, wilayah, satuan, dan total yang sama. Nilai `null` berarti bonus belum diketahui atau bersyarat, jadi SakuStok menampilkan nama apa adanya.
 - Rincian nominal hanya untuk tampilan dan pencarian. Bentuk yang keliru diabaikan tanpa menahan harga paketnya. Nama yang kemudian dilengkapi tetap paket yang sama selama `variant_id` dan `sku` tidak berubah.
 - Wilayah dan versi isian dikirim kembali persis seperti katalog. Omnisaku menolak pesanan yang isiannya sudah berubah, dan dana member kembali.
-- Sosial media dijual per seribu dan belum memiliki alur pesanan di SakuStok.
+- Katalog dibaca bertahap per jenis. Pada `sosmed`, hanya layanan dengan tarif `per_1000`, batas jumlah valid, dan petunjuk isian yang dikenali yang dapat dijual. Jangan menerbitkan layanan yang meminta kata sandi, OTP, kontak pribadi, atau pembuatan ulasan dan penilaian palsu.
+
+### Layanan sosial media
+
+`GET /api/v1/products` tetap berisi paket per pesanan agar aplikasi lama tidak salah membaca harga. `GET /api/v1/services` memuat seluruh layanan per 1.000, dengan ETag sendiri dan batas 10 permintaan per menit per kunci. `GET /api/v1/products/{sku}` dapat membaca keduanya. CSV membedakan `per_order` dan `per_1000` lewat `price_unit`. Katalog dan CSV hanya memuat petunjuk atau jenis isian, bukan isi pesanan.
+
+Di panel dan API, pilih SKU, periksa tujuan, lalu tentukan `quantity` dari `min_qty` sampai `max_qty`. Bila katalog memberi petunjuk `extra_data`, kirim teks sesuai petunjuk, maksimal 5.000 karakter. Untuk komentar atau daftar username, jumlah baris tidak kosong harus sama dengan jumlah pesanan. Normalisasi spasi tepi dan baris kosong sebelum membandingkan pengulangan `ref_id`. Simpan teks terenkripsi dan hanya kirim ke tujuan pemrosesan pesanan; catatan percobaan menggunakan bukti autentikasi isinya, bukan teks tersebut.
+
+Tarif Basic, Spesial dan margin minimum berlaku per 1.000. Modal per 1.000 tetap sama dengan sumber. Hitung total modal dan harga member secara terpisah dengan aritmetika rupiah bulat. `max_price` selalu membatasi total, bukan tarif. Contoh untuk 333 unit:
+
+- Tarif modal Rp5.001 menghasilkan total modal Rp1.666 setelah dibulatkan ke atas.
+- Tarif member Rp5.501 menghasilkan debit Rp1.832 setelah dibulatkan ke atas.
+- Jika Omnisaku mengembalikan Rp400 dari modal bruto Rp1.666, member menerima Rp439, yaitu Rp1.832 × 400 / 1.666 dibulatkan ke bawah. Biaya bersih member Rp1.393. Jumlah unit tersisa bukan dasar pengembalian.
+
+Status `partial` tanpa nilai modal kembali yang terverifikasi tidak memberi kredit. Pesanan yang belum final tetap `pending`. Bila bukti pengembalian sebagian sudah cocok dengan pesanan dan debit asal, status member `success`, dengan satu mutasi `partial_refund` dan `refunded_amount` kumulatif. Bila bukti menyusul sesudah sukses, status tidak berubah dan webhook lanjutan dikirim. Penerima harus membedakan ID event dan ID transaksi agar saldo tidak dikreditkan dua kali. `delivered_quantity` yang belum diketahui tetap `null`.
+
+### Penyelesaian pesanan
 
 Untuk menghentikan pesanan baru, atur `OMNISAKU_ORDERS_ENABLED=false`. Status pesanan yang sudah dikirim tetap dibaca. Jangan mengubah `OMNISAKU_MODE` ke `off` atau memilih **Matikan** di panel Omnisaku sebelum pesanan yang diproses selesai, karena keduanya juga menutup pembacaan status.
 

@@ -10,6 +10,8 @@
                 'Layanan' => $order->product?->brand,
                 'Produk' => $order->product?->name ?? $order->sku,
                 'Tujuan' => $order->destination.($order->zone ? ' ('.$order->zone.')' : ''),
+                'Jumlah pesanan' => $order->quantity === null ? null : number_format($order->quantity, 0, ',', '.'),
+                'Terkirim' => $order->quantity === null ? null : ($order->delivered_quantity === null ? 'Belum dilaporkan' : number_format($order->delivered_quantity, 0, ',', '.')),
                 'Nomor seri' => $order->memberSn(),
             ] as $label => $value)
                 @if (filled($value))

@@ -42,9 +42,19 @@ final class ResellerTools
             throw new H2hException('21', 'SKU tidak ditemukan. Pilih produk dari hasil pencarian.');
         }
 
+        $units = null;
+        if (isset($product['min_qty'])) {
+            $units = (int) ($input['units'] ?? max($product['min_qty'], min(1000, $product['max_qty'])));
+            if ($units < $product['min_qty'] || $units > $product['max_qty']) {
+                throw new H2hException('23', 'Jumlah unit per pesanan di luar batas layanan.');
+            }
+        }
         $quote = null;
         if ($product && $product['price'] > 0 && $product['price'] <= 10_000_000_000) {
-            $cost = $product['price'];
+            $cost = H2hPricing::line($product['price'], $units);
+            if ($cost > H2hPricing::MAX_PRICE) {
+                throw new H2hException('23', 'Total melebihi batas transaksi. Kurangi jumlah unit.');
+            }
             $step = $terms['round'];
             $quantity = $terms['quantity'];
             $fee = $terms['fee'];
@@ -62,7 +72,7 @@ final class ResellerTools
             ];
         }
 
-        return compact('channel', 'special', 'terms', 'products', 'product', 'quote', 'search');
+        return compact('channel', 'special', 'terms', 'products', 'product', 'units', 'quote', 'search');
     }
 
     public function balanceReminder(User $user): array
@@ -70,7 +80,7 @@ final class ResellerTools
         $start = now('Asia/Jakarta')->startOfDay()->subDays(6)->utc();
         $spent = (int) Transaction::where('user_id', $user->id)->where('status', 'success')
             ->where('mode', 'production')->where('environment', TradingMode::guard())
-            ->where('created_at', '>=', $start)->sum('price');
+            ->where('created_at', '>=', $start)->sum(DB::raw(Transaction::NET_PRICE));
         $balance = $this->wallet->amount($user->id);
         $threshold = $user->low_balance_threshold;
 

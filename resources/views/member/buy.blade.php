@@ -17,20 +17,7 @@
         @endif
         <x-service-status service="Pembelian" />
         <div id="pesan" class="buy-layout" data-live-top
-             x-data="{ products: @js($products), sku: @js($initialSku), q: '', sent: false, confirming: false,
-                       reviewOrder() {
-                           if (this.sent || this.confirming || this.chosen?.status !== 'active' || this.chosen.price > {{ $balance }}) return;
-                           this.confirming = true;
-                           this.$refs.confirmation.showModal();
-                       },
-                       submitConfirmed() {
-                           if (this.sent || !this.confirming || !this.$refs.confirmation.open || !this.$refs.form.reportValidity()) return;
-                           this.sent = true;
-                           this.$refs.form.submit();
-                       },
-                       get chosen() { return this.products.find(p => p.sku === this.sku) },
-                       get inputMeta() { return this.chosen ?? this.products[0] ?? {} },
-                       get zone() { return this.products.some(p => p.needs_zone) } }">
+             x-data="orderForm(@js($products), @js($initialSku), {{ $balance }}, @js($previous->quantity ?? null), {{ \App\Services\H2hPricing::MAX_PRICE }}, @js($perThousand))">
             <section class="member-card buy-main">
                 <nav aria-label="Kategori layanan" class="buy-categories" data-live-links>
                     @foreach ($categories as $type => $label)
@@ -113,12 +100,14 @@
                         @isset($previous)
                             <p class="rounded-xl bg-indigo-50 p-4 text-sm text-indigo-950">
                                 Beli lagi merupakan pesanan baru. Periksa kembali tujuan dan harga sebelum membayar.
-                                @if ($previous->price != $products[0]['price'])
+                                @if ($previous->quantity !== null)
+                                    Pesanan sebelumnya: {{ number_format($previous->quantity, 0, ',', '.') }} unit seharga Rp{{ number_format($previous->price, 0, ',', '.') }}. Isi kembali keterangan yang diminta.
+                                @elseif ($previous->price != $products[0]['price'])
                                     <strong class="block">Harga berubah dari Rp{{ number_format($previous->price, 0, ',', '.') }} menjadi Rp{{ number_format($products[0]['price'], 0, ',', '.') }}.</strong>
                                 @endif
                             </p>
                         @endisset
-                        <input type="hidden" name="max_price" :value="chosen?.price">
+                        <input type="hidden" name="max_price" :value="total">
                         @if ($isMlbb)
                             <p class="mlbb-guide"><strong>Format tujuan: User ID + Zone ID</strong>Jika ID di profil tertulis <b>12345678 (1001)</b>, isi User ID <b>12345678</b> dan Zone ID <b>1001</b> tanpa tanda kurung.</p>
                         @endif
@@ -131,25 +120,32 @@
                             </label>
                         </div>
                         <fieldset class="min-w-0">
-                            <legend class="mb-3 text-sm font-semibold">Pilih nominal</legend>
+                            <legend class="mb-3 text-sm font-semibold">{{ $perThousand ? 'Pilih layanan' : 'Pilih nominal' }}</legend>
+                            @if ($pages && $services)
+                                <div class="variant-tools"><x-service-kind :$services :$service form="cari-nominal" />
+                                    <span class="text-sm text-slate-600" data-live-summary>{{ number_format($pages->total(), 0, ',', '.') }} layanan · Tarif per 1.000</span>
+                                </div>
+                            @endif
                             @if ($kinds)
                                 <div class="variant-tools"><x-variant-kind :$kinds :$kind form="cari-nominal" /></div>
                             @endif
-                            @if ($pages && ($pages->total() > 24 || $search !== '' || $kinds))
-                                <label class="buy-search nominal-search"><span class="sr-only">Cari nominal</span>
+                            @if ($pages && ($pages->total() > 24 || $search !== '' || $kinds || $services))
+                                <label class="buy-search nominal-search"><span class="sr-only">{{ $perThousand ? 'Cari layanan' : 'Cari nominal' }}</span>
                                     <x-sks-icon name="search" size="18" />
-                                    <input type="search" name="q" form="cari-nominal" value="{{ $search }}" maxlength="64" placeholder="{{ $initialCategory === 'game' ? 'Cari nominal, misalnya 86' : 'Cari nama atau nominal' }}" autocomplete="off">
+                                    <input type="search" name="q" form="cari-nominal" value="{{ $search }}" maxlength="64" placeholder="{{ $initialCategory === 'game' ? 'Cari nominal, misalnya 86' : ($perThousand ? 'Cari layanan atau SKU' : 'Cari nama atau nominal') }}" autocomplete="off">
                                 </label>
                             @endif
-                            <div @class(['nominal-grid', 'is-short' => collect($products)->max(fn ($product) => mb_strlen($product['package'])) <= 30])>
+                            <div @class(['nominal-grid', 'social-options' => $perThousand, 'is-short' => ! $perThousand && collect($products)->max(fn ($product) => mb_strlen($product['package'])) <= 30])>
                                 @forelse ($products as $product)
                                     <div class="nominal-option">
                                         <label>
-                                            <input type="radio" name="sku" x-model="sku" value="{{ $product['sku'] }}" @disabled($product['status'] !== 'active') required>
-                                            <span class="nominal-name" title="{{ $product['title'] }}">{{ $product['package'] }}
+                                            <input type="radio" name="sku" x-model="sku" value="{{ $product['sku'] }}" @if (isset($product['price_unit'])) @change="$nextTick(() => $refs.terms.scrollIntoView({ block: 'center' }))" @endif @disabled($product['status'] !== 'active') required>
+                                            <span class="nominal-name" title="{{ $product['title'] }}">
+                                                @if ($perThousand)<span class="variant-code block">{{ $product['sku'] }}</span>@endif
+                                                {{ $product['package'] }}
                                                 @if ($product['variant']['summary'])<strong class="variant-summary">{{ $product['variant']['summary'] }}</strong>@endif
                                             </span>
-                                            <span class="nominal-amount">Rp{{ number_format($product['price'], 0, ',', '.') }}</span>
+                                            <span class="nominal-amount">Rp{{ number_format($product['price'], 0, ',', '.') }}@isset($product['price_unit'])<small> / 1.000</small>@endisset</span>
                                         </label>
                                         <div class="nominal-meta">
                                             <span @class(['stock-state', 'is-ready' => $product['status'] === 'active'])>{{ $product['status'] === 'active' ? 'Tersedia' : 'Tidak tersedia' }}</span>
@@ -157,12 +153,13 @@
                                         </div>
                                     </div>
                                 @empty
-                                    <p class="sks-empty">{{ $search !== '' ? 'Nominal tidak ditemukan. Coba angka atau nama lain.' : 'Belum ada nominal untuk layanan ini.' }}</p>
+                                    <p class="sks-empty">{{ $perThousand ? 'Tidak ada layanan yang cocok. Ubah jenis atau pencarian.' : ($search !== '' ? 'Nominal tidak ditemukan. Coba angka atau nama lain.' : 'Belum ada nominal untuk layanan ini.') }}</p>
                                 @endforelse
                             </div>
                         </fieldset>
                         @if ($pages)<div data-live-links>{{ $pages->links() }}</div>@endif
-                        <label class="flex items-start gap-3 text-sm text-slate-700"><input required type="checkbox" class="mt-0.5 rounded text-indigo-700">Saya sudah memeriksa tujuan dan nominal pesanan.</label>
+                        @if ($perThousand)<x-order-quantity />@endif
+                        <label class="flex items-start gap-3 text-sm text-slate-700"><input required type="checkbox" class="mt-0.5 rounded text-indigo-700">Saya sudah memeriksa tujuan dan {{ $perThousand ? 'jumlah' : 'nominal' }} pesanan.</label>
                         <dialog x-ref="confirmation" aria-labelledby="konfirmasi-judul"
                                 x-on:close="confirming = false; $nextTick(() => $refs.review.focus())"
                                 class="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-2xl bg-white p-5 text-sm shadow-xl backdrop:bg-slate-950/60">
@@ -173,9 +170,13 @@
                                 @if ($regionName)<div class="flex justify-between gap-3"><dt>Wilayah akun</dt><dd class="min-w-0 break-words text-right font-semibold">{{ $regionName }}</dd></div>@endif
                                 <div class="flex justify-between gap-3"><dt x-text="chosen?.destination_label || 'Tujuan'">Tujuan</dt><dd class="min-w-0 break-words text-right font-semibold" x-text="confirming ? $refs.destination.value : ''"></dd></div>
                                 <div class="flex justify-between gap-3" x-show="chosen?.needs_zone"><dt x-text="chosen?.zone_label || 'Zona'"></dt><dd class="min-w-0 break-words text-right font-semibold" x-text="confirming ? $refs.zone.value : ''"></dd></div>
+                                @if ($perThousand)
+                                    <div class="flex justify-between gap-3" x-show="chosen?.price_unit"><dt>Tarif per 1.000</dt><dd class="font-semibold" x-text="chosen ? 'Rp' + format(chosen.price) : ''"></dd></div>
+                                    <div class="flex justify-between gap-3" x-show="chosen?.price_unit"><dt>Jumlah pesanan</dt><dd class="font-semibold" x-text="format(quantity)"></dd></div>
+                                @endif
                                 <div class="flex justify-between gap-3"><dt>Saldo sebelum bayar</dt><dd class="min-w-0 break-words text-right font-semibold">Rp{{ number_format($balance, 0, ',', '.') }}</dd></div>
-                                <div class="flex justify-between gap-3"><dt>Harga</dt><dd class="min-w-0 break-words text-right font-semibold" x-text="chosen ? 'Rp' + chosen.price.toLocaleString('id-ID') : '-'"></dd></div>
-                                <div class="flex justify-between gap-3"><dt>Saldo setelah bayar</dt><dd class="min-w-0 break-words text-right font-semibold" x-text="chosen ? 'Rp' + ({{ $balance }} - chosen.price).toLocaleString('id-ID') : '-'"></dd></div>
+                                <div class="flex justify-between gap-3"><dt>{{ $perThousand ? 'Total bayar' : 'Harga' }}</dt><dd class="min-w-0 break-words text-right font-semibold" x-text="total ? 'Rp' + format(total) : '-'"></dd></div>
+                                <div class="flex justify-between gap-3"><dt>Saldo setelah bayar</dt><dd class="min-w-0 break-words text-right font-semibold" x-text="total ? 'Rp' + format({{ $balance }} - total) : '-'"></dd></div>
                             </dl>
                             <p class="variant-warning" x-show="chosen?.variant.condition" x-text="chosen?.variant.condition"></p>
                             @if (auth()->user()->isSpecial())<p class="mt-3 rounded-lg bg-amber-50 p-3 text-sm font-bold text-amber-950">Level berubah ke Basic saat dibayar. Hanya admin dapat memulihkannya.</p>@endif
@@ -192,8 +193,8 @@
                             </label>
                         @endif
                         <div class="order-submit" :class="{ 'is-chosen': chosen }">
-                        <button type="submit" x-ref="review" class="sks-primary w-full" disabled x-bind:disabled="!chosen || sent || confirming || chosen.status !== 'active' || chosen.price > {{ $balance }}">
-                            <span aria-live="polite" x-text="sent ? 'Mengirim pesanan…' : !chosen ? 'Pilih nominal' : chosen.status !== 'active' ? 'Belum dapat dipesan' : chosen.price > {{ $balance }} ? 'Saldo tidak cukup' : 'Periksa pesanan Rp' + chosen.price.toLocaleString('id-ID')">Pilih nominal</span>
+                        <button type="submit" x-ref="review" class="sks-primary w-full" disabled x-bind:disabled="!canPay || confirming">
+                            <span aria-live="polite" x-text="action">{{ $perThousand ? 'Pilih layanan' : 'Pilih nominal' }}</span>
                         </button>
                         </div>
                     </form>
@@ -203,19 +204,23 @@
                 <h2>Ringkasan</h2>
                 @if ($initialBrand === '')
                     <ol class="buy-steps">
-                        <li>Pilih layanan. Nominalnya langsung tampil.</li>
-                        <li>Isi ID atau nomor tujuan dengan benar.</li>
+                        <li>{{ $perThousand ? 'Pilih platform dan jenis layanan.' : 'Pilih layanan. Nominalnya langsung tampil.' }}</li>
+                        <li>{{ $perThousand ? 'Isi tujuan publik dan jumlah pesanan.' : 'Isi ID atau nomor tujuan dengan benar.' }}</li>
                         <li>Periksa pesanan, lalu bayar dari saldo.</li>
                     </ol>
                 @else
                     <div class="summary-service">
                         <x-brand-logo :brand="$initialBrand" :type="$initialCategory" size="44" />
-                        <div class="min-w-0"><strong>{{ $serviceName }}</strong><span x-text="chosen?.package ?? 'Pilih nominal'">Pilih nominal</span></div>
+                        <div class="min-w-0"><strong>{{ $serviceName }}</strong><span x-text="chosen?.package ?? @js($perThousand ? 'Pilih layanan' : 'Pilih nominal')"></span></div>
                     </div>
                     <dl>
                         @if ($regionName)<div><dt>Wilayah</dt><dd>{{ $regionName }}</dd></div>@endif
                         <div x-show="chosen?.variant.summary" x-cloak><dt>Rincian</dt><dd x-text="chosen?.variant.summary"></dd></div>
-                        <div><dt>Harga</dt><dd class="tabular-nums" x-text="chosen ? 'Rp' + chosen.price.toLocaleString('id-ID') : '-'">-</dd></div>
+                        @if ($perThousand)
+                            <div x-show="chosen?.price_unit" x-cloak><dt>Tarif per 1.000</dt><dd x-text="chosen ? 'Rp' + format(chosen.price) : ''"></dd></div>
+                            <div x-show="chosen?.price_unit" x-cloak><dt>Jumlah</dt><dd x-text="quantity ? format(quantity) : '—'"></dd></div>
+                        @endif
+                        <div><dt>{{ $perThousand ? 'Total bayar' : 'Harga' }}</dt><dd class="tabular-nums" x-text="total ? 'Rp' + format(total) : '-'">-</dd></div>
                         <div><dt>Saldo</dt><dd class="tabular-nums">Rp{{ number_format($balance, 0, ',', '.') }}</dd></div>
                     </dl>
                 @endif

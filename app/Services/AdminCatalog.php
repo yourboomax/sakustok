@@ -16,6 +16,9 @@ class AdminCatalog
         DB::transaction(function () use ($admin, $input, $category) {
             AdminAudit::authorize($admin);
             $category = $category ? Category::where('type', '!=', 'sandbox')->lockForUpdate()->findOrFail($category->id) : new Category;
+            if ($category->exists && $input['type'] !== 'social' && Product::withTrashed()->where('category_id', $category->id)->whereNotNull('min_qty')->exists()) {
+                throw new H2hException('23', 'Kategori berisi layanan per 1.000. Jenisnya harus tetap Sosial Media.');
+            }
             $before = $category->getAttributes();
             $category->fill($input)->save();
             AdminAudit::record($admin, 'category.saved', 'category', $category->id, $before, $input);
@@ -30,6 +33,10 @@ class AdminCatalog
             $product = $product ? Product::where('environment', $mode)->lockForUpdate()->findOrFail($product->id) : new Product(['environment' => $mode, 'sku' => $input['sku']]);
             $product->load(['price', 'sellers']);
             $before = $product->toArray();
+            if ($product->perThousand() && ((int) $input['category_id'] !== $product->category_id || $input['needs_zone']
+                || (array_key_exists('input_profile', $input) && $input['input_profile'] !== 'social') || isset($input['zone_profile']) || isset($input['zone_label']))) {
+                throw new H2hException('23', 'Kategori dan format tujuan layanan per 1.000 harus mengikuti katalog.');
+            }
             $price = (int) $input['price'];
             $margin = (int) $input['min_margin'];
             $ceiling = H2hPricing::ceiling($price, $margin, $product->price?->markup_bps ?? 0);

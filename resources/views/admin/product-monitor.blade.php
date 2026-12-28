@@ -77,7 +77,7 @@
                     <span class="tabular-nums">{{ $number($row->ready) }} dari {{ $number($row->total) }} siap
                         @if ($row->blocked > 0)<span class="block font-semibold text-rose-800">{{ $number($row->blocked) }} aktif tanpa pemasok</span>@endif
                     </span>
-                    <span class="tabular-nums">{{ $row->lowest === null ? 'Belum ada harga jual' : 'Mulai Rp'.$number($row->lowest) }}
+                    <span class="tabular-nums">{{ $row->lowest === null ? 'Belum ada harga jual' : 'Mulai Rp'.$number($row->lowest).($row->category === 'social' ? ' / 1.000' : '') }}
                         @if ($row->vip > 0)<span class="block text-slate-600">{{ $number($row->vip) }} dilayani VIP Payment</span>@endif
                     </span>
                 </a>

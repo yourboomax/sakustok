@@ -8,6 +8,7 @@ use App\Services\MemberInsights;
 use App\Services\MemberServices;
 use App\Services\VariantFilter;
 use App\Support\GameRegion;
+use App\Support\SocialService;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -24,6 +25,7 @@ class CatalogFilterRequest extends FormRequest
             'brand' => ['nullable', 'string', 'max:100'],
             'region' => ['nullable', Rule::in(array_keys(GameRegion::LABELS))],
             'jenis_paket' => ['nullable', 'string', Rule::in(array_keys(VariantFilter::KINDS))],
+            'tipe' => ['nullable', 'string', Rule::in(array_keys(SocialService::TYPES))],
             'urut' => ['nullable', 'string', Rule::in(['termurah', 'termahal', 'nama'])],
             'tersedia' => ['sometimes', 'boolean'],
             'favorit' => ['sometimes', 'boolean'],

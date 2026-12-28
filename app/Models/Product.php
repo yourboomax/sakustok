@@ -28,7 +28,13 @@ class Product extends Model
 
     protected function casts(): array
     {
-        return ['needs_zone' => 'boolean', 'locked' => 'boolean', 'resume_on_sync' => 'boolean', 'nominal' => 'array'];
+        return ['needs_zone' => 'boolean', 'locked' => 'boolean', 'resume_on_sync' => 'boolean', 'min_qty' => 'integer', 'max_qty' => 'integer', 'nominal' => 'array'];
+    }
+
+    /** Harga, modal dan marginnya berlaku untuk 1.000 satuan, dan pembeli menentukan jumlahnya. */
+    public function perThousand(): bool
+    {
+        return $this->min_qty !== null;
     }
 
     public function category()

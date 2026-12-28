@@ -13,6 +13,7 @@ Route::prefix('v1')->middleware(AuthenticateH2h::class)->controller(H2hControlle
     Route::get('balance', 'balance');
     Route::get('products', 'products');
     Route::get('products/{sku}', 'product');
+    Route::get('services', 'services')->name('h2h.services');
     Route::get('categories', 'categories');
     Route::post('check-id', 'checkId');
     Route::post('transactions', 'store');

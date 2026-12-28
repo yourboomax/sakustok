@@ -7,6 +7,7 @@
         <p class="text-sm font-semibold text-teal-100">Hasil perhitungan tidak mengubah harga jual</p>
         @if ($product)
             <h2 class="break-words text-xl font-bold">{{ $product->sku }} · {{ $product->name }}</h2>
+            @if ($product->perThousand())<x-admin.service-rate :$product />@endif
             <p>{{ $product->environment }} · {{ $product->status }} · {{ $product->locked ? 'Dikunci' : 'Otomatis' }}</p>
             <p>{{ $product->status === 'active' ? 'Harga publik aktif' : 'Harga publik tercatat' }} {{ $rp($current) }} · Minimum katalog {{ $rp($catalogMinimum) }} · Modal pemasok prioritas {{ $rp($reference) }}</p>
             @if (!$reference)<p class="font-bold text-amber-100">Modal tidak diketahui. Isi modal secara manual untuk menghitung.</p>@endif

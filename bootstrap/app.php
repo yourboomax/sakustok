@@ -42,7 +42,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->alias(['bot' => GuardAgainstBots::class, 'admin.2fa' => RequireAdminTwoFactor::class]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
-        $exceptions->dontFlash(['otp', 'code', 'recovery_codes', 'pin', 'pin_confirmation', 'current_pin', 'voucher_code', 'partner_code', 'review', 'quote', 'terms', 'binance_reference', 'receipt', 'check']);
+        $exceptions->dontFlash(['extra_data', 'otp', 'code', 'recovery_codes', 'pin', 'pin_confirmation', 'current_pin', 'voucher_code', 'partner_code', 'review', 'quote', 'terms', 'binance_reference', 'receipt', 'check']);
         $exceptions->dontReport([H2hException::class]);
         $exceptions->render(function (Throwable $error, Request $request) {
             if ($request->is('api/*')) {

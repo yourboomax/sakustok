@@ -3,6 +3,7 @@
         @if ($product)
             <a class="inline-block font-semibold text-indigo-700 underline" href="{{ route('admin.simulation', $product) }}">Hitung harga SKU ini</a>
         @endif
+        @if ($product?->perThousand())<x-admin.service-rate :$product />@endif
         <p class="text-sm text-slate-600">Buat produk nonaktif, tambahkan kode seller dan margin, lalu aktifkan setelah pemetaan tersedia. Status Nonaktif yang Anda simpan tetap berlaku saat stok kembali. Kunci SKU untuk mempertahankan harga dan status selama sinkronisasi pemasok.</p>
         @if ($product?->resume_on_sync)
             <p class="mt-2 text-sm text-amber-900">Produk ini menunggu stok. Menyimpan status Nonaktif akan menghentikan pengaktifan otomatis.</p>

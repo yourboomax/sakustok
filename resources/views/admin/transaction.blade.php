@@ -3,6 +3,10 @@
         <div class="flex flex-wrap gap-3 text-sm"><x-admin.status :value="$order->status" />{{ $order->mode }} · {{ $order->channel }} · {{ $order->created_at->timezone('Asia/Jakarta')->format('d/m/Y H:i') }} WIB</div>
         <p class="break-all font-semibold">{{ $order->ref_id }} · {{ $order->user->email }}</p>
         <p>{{ $order->sku }} · {{ $order->product->name }} · {{ $order->destination }} {{ $order->zone }}</p>
+        @if ($order->quantity !== null)
+            <p>Jumlah {{ number_format($order->quantity, 0, ',', '.') }} · Terkirim {{ $order->delivered_quantity === null ? 'Belum dilaporkan' : number_format($order->delivered_quantity, 0, ',', '.') }}</p>
+            <p>Dana member kembali Rp{{ number_format($order->returnedPrice(), 0, ',', '.') }} · Biaya bersih member Rp{{ number_format($order->price - $order->returnedPrice(), 0, ',', '.') }} · Modal kembali sebagian Rp{{ number_format($order->refunded_cost, 0, ',', '.') }}</p>
+        @endif
         <p>Harga Rp{{ number_format($order->price, 0, ',', '.') }} · Modal Rp{{ number_format($order->cost, 0, ',', '.') }} · SN {{ $order->sn ?: 'Belum tersedia' }}</p>
         @foreach ($entries as $entry)<p class="text-sm">{{ $entry->type }}: Rp{{ number_format($entry->amount, 0, ',', '.') }} · Saldo akhir Rp{{ number_format($entry->balance_after, 0, ',', '.') }}</p>@endforeach
     </x-admin.card>

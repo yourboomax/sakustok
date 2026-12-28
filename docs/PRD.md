@@ -6,7 +6,7 @@ Sumber: Proposal SakuStok v1.0 (16 Desember 2026), disusun ulang untuk agent pen
 
 ## 1. Ringkasan produk
 
-SakuStok adalah platform pemasok produk digital dengan model host-to-host (H2H). Member mendaftar, mengisi saldo deposit, lalu membeli top-up game, voucher, pulsa, dan PPOB melalui panel web atau API. Semua produk diambil dari Omnisaku pada harga modal, tanpa margin antaraplikasi, dan harga jualnya diatur di panel SakuStok. Akun Digiflazz hanya menyediakan satu tujuan webhook dan tujuan itu dipakai Omnisaku, jadi SakuStok tidak mengirim pesanan baru ke sana. Member tidak perlu menambah produk atau memilih seller sendiri.
+SakuStok adalah platform pemasok produk digital dengan model host-to-host (H2H). Member mendaftar, mengisi saldo deposit, lalu membeli top-up game, voucher, pulsa, PPOB, produk digital, dan layanan sosial media melalui panel web atau API. Semua produk diambil dari Omnisaku pada harga modal, tanpa margin antaraplikasi, dan harga jualnya diatur di panel SakuStok. Akun Digiflazz hanya menyediakan satu tujuan webhook dan tujuan itu dipakai Omnisaku, jadi SakuStok tidak mengirim pesanan baru ke sana. Member tidak perlu menambah produk atau memilih seller sendiri.
 
 Setiap produk punya satu SKU, satu harga untuk level dan kanal yang dipilih, serta satu format respons terlepas dari seller di belakangnya. Jalur Digiflazz dan VIP Payment tetap ada di kode sebagai pilihan konfigurasi. Aturan yang menyebut keduanya berlaku bila jalur itu dipakai.
 
@@ -81,8 +81,9 @@ Bagian ini paling penting. Kesalahan di sini langsung menyebabkan rugi uang.
 15. **Binance Pay manual.** Metode nonaktif secara bawaan. Hanya akun yang disetujui dapat memperoleh penawaran dari sumber kurs yang masih segar. Nominal USDT dikunci saat penerbitan. Bukti tepat waktu tetap memakai kuota dan belum menghasilkan saldo. Kredit memerlukan dua admin berbeda yang memeriksa riwayat penerima dan mencocokkan ID penerimaan. Satu bukti dan satu penerimaan hanya boleh dipakai sekali. Callback TriPay tidak memproses tagihan manual.
 16. **Transfer dan voucher.** Izin Premium diberikan admin secara terpisah dari level harga. Pengirim wajib mengonfirmasi nominal dan downline langsung yang aktif serta terverifikasi, menggunakan PIN dan OTP bila 2FA aktif. Transfer mendebit dan mengkredit tepat sekali. Voucher mendebit saldo saat penerbitan dan hanya dapat ditukar oleh penerima dalam 24 jam. Pembatalan atau kedaluwarsa mengembalikan dana sekali. Penggunaan dan pengembalian dana saling meniadakan.
 17. **Urutan pemasok.** Bila Omnisaku menjadi sumber utama, semua pesanan baru dikirim ke Omnisaku dan pemasok lama hanya menyelesaikan pesanan yang sudah ada. Bila Digiflazz sumber utamanya, Digiflazz selalu didahulukan, juga saat VIP Payment lebih murah. VIP Payment hanya dipakai bila tidak ada seller Digiflazz yang layak atau Digiflazz jelas menyatakan gagal. VIP tidak mengenali referensi SakuStok, jadi satu upaya dikirim paling banyak sekali dan sesudahnya hanya dibaca statusnya. Kode VIP yang berganti paket ditahan sampai admin mencocokkannya. Kode Omnisaku tidak pernah dipakai ulang untuk paket lain.
-18. **Produk Omnisaku.** Modal Omnisaku dipakai apa adanya tanpa margin antaraplikasi. Harga jual diatur di panel SakuStok. Pesanan mengirim ulang wilayah dan versi isian persis seperti katalog, dengan modal sebagai batas harga. Dana member hanya kembali bila Omnisaku menolak kiriman pertama atau sudah mengembalikan modalnya penuh. Kode token atau voucher yang menyusul sesudah sukses diteruskan sekali kepada pembeli. Data akun produk digital dibaca langsung saat pemilik membukanya dan tidak pernah masuk basis data, log, webhook, SN atau CSV.
+18. **Produk Omnisaku.** Modal Omnisaku dipakai apa adanya tanpa margin antaraplikasi. Harga jual diatur di panel SakuStok. Pesanan mengirim ulang wilayah dan versi isian persis seperti katalog, dengan modal sebagai batas harga. Pengembalian penuh ke member memerlukan penolakan kiriman pertama atau bukti bahwa Omnisaku sudah mengembalikan seluruh modal. Pengembalian sebagian mengikuti aturan 20. Kode token atau voucher yang menyusul sesudah sukses diteruskan sekali kepada pembeli. Data akun produk digital dibaca langsung saat pemilik membukanya dan tidak pernah masuk basis data, log, webhook, SN atau CSV.
 19. **Paket yang belum pasti tidak dijual.** Paket Omnisaku dengan kategori atau format tujuan yang tidak dikenal, saldo e-money, serta paket Mobile Legends dan Magic Chess tanpa wilayah tidak menjadi produk. Satu baris yang melanggar kontrak membatalkan seluruh sinkronisasi, dan harga terakhir dipertahankan.
+20. **Layanan per 1.000.** Harga jual dan modal masing-masing dihitung dari tarif per 1.000 dikali `quantity`, dibagi 1.000 dan dibulatkan ke atas ke rupiah penuh. `max_price` membatasi total. Periksa syarat SKU dan batas jumlah sebelum debit. Jumlah dan `extra_data` yang dinormalisasi ikut mengikat `ref_id`. Simpan isi tambahan terenkripsi, jangan tampilkan dalam respons, log, webhook, SN atau CSV. `partial` tanpa bukti modal kembali tidak menghasilkan kredit. Setelah pengembalian sebagian terverifikasi, status member `success` dan saldo bertambah sekali melalui `partial_refund`, sebesar pembulatan ke bawah dari harga bruto member × modal kembali / modal bruto. Jangan memakai jumlah yang belum terkirim. Kredit dan pencatatan pengembalian harus atomik. Bukti yang datang sesudah sukses tidak mengubah status akhir; kirim webhook lanjutan. Jangan gabungkan pengembalian sebagian dan penuh.
 
 ### Pengujian aturan bisnis
 
@@ -100,6 +101,7 @@ Gunakan kelas di `tests/Feature` berikut saat mengubah alur terkait. Jalankan pe
 | 16     | Hak Premium, penerima dan pengembalian voucher                        | `MemberTransfersTest`, `WalletRaceTest`, `LedgerInspectionTest`                                      |
 | 17     | Urutan pemasok, perpindahan dan kode yang berganti paket              | `VipSupplierTest`, `ProductMonitorTest`, `OmnisakuCatalogTest`                                       |
 | 18–19  | Modal, wilayah, pesanan, pengembalian dana dan kerahasiaan data       | `OmnisakuCatalogTest`, `OmnisakuDigitalTest`, `ResellerApiTest`                                      |
+| 20     | Tarif, jumlah, isian tambahan dan pengembalian sebagian satu kali     | `SocialOrderTest`, `ClientCatalogTest`, `ApiDocumentationTest`                                       |
 
 ## 6. Kebutuhan fungsional
 
@@ -128,7 +130,7 @@ Gunakan kelas di `tests/Feature` berikut saat mengubah alur terkait. Jalankan pe
 - FR-21 Transaksi gagal otomatis menghasilkan mutasi refund.
 - FR-22 Kombinasi member dan ref_id unik. Request ulang mengembalikan transaksi yang sama.
 - FR-23 Cek nickname game tersedia langsung (sinkron) dengan cache.
-- FR-24 Riwayat transaksi bisa difilter dan diekspor CSV.
+- FR-24 Riwayat transaksi bisa difilter dan diekspor CSV. Untuk layanan per 1.000, tampilkan jumlah pesanan, jumlah terkirim bila diketahui, dan dana kembali. Laporan pendapatan dan modal memperhitungkan pengembalian sebagian.
 
 ### Produk, harga, engine
 
@@ -138,6 +140,7 @@ Gunakan kelas di `tests/Feature` berikut saat mengubah alur terkait. Jalankan pe
 - FR-33 Paket gim disimpan bersama wilayah akunnya. Panel, katalog, API dan CSV tidak mencampur wilayah. Paket Mobile Legends dan Magic Chess yang wilayahnya belum pasti tidak digabung dengan paket Indonesia. Pada gim lain, paket tanpa wilayah tampil sebagai Reguler.
 - FR-34 Memilih layanan langsung menampilkan nominalnya. Filter berjalan saat pilihan berubah, tanpa tombol. Nominal yang sama hanya tampil sekali di halaman beli, yaitu SKU termurah yang dapat dipesan.
 - FR-35 Setiap SKU memiliki rincian paket dan format tujuan, misalnya User ID + Zone ID untuk Mobile Legends. Nominal utama dan bonus ditampilkan untuk semua gim. Rincian yang tertulis pada SKU itu selalu didahulukan. Paket yang hanya menulis total memakai rincian paket setara dari Omnisaku, yaitu gim, wilayah, satuan dan total yang sama. Bonus yang belum diketahui tidak ditebak dan tidak ditulis sebagai nol. Paket bersyarat, berpengali, pass dan bundel tidak disatukan dengan nominal reguler, dan satuan berbeda tidak dijumlahkan. Katalog publik dan daftar harga menampilkan setiap SKU. Pilihan beli menyatukan nominal setara mengikuti FR-34, kecuali rincian bonusnya berbeda.
+- FR-36 Layanan sosial media dikelompokkan menurut platform dan jenis. Jangan gabungkan layanan dengan nama serupa. Tampilkan tarif per 1.000, jumlah minimum dan maksimum, petunjuk isian, dan total sebelum konfirmasi pesanan. Baca katalog besar secara bertahap.
 - FR-40 Router memilih seller berdasarkan urutan pemasok, prioritas, harga modal, dan status aktif.
 - FR-41 Failover hanya pada gagal yang pasti. Timeout tetap pending.
 - FR-42 Poller memeriksa transaksi pending berkala dan menandai yang terlalu lama (lebih dari 15 menit) untuk ditinjau. Produk digital yang sudah diterima Omnisaku ikut ditandai, tetapi tidak mengubah status layanan publik menjadi terganggu.
@@ -179,7 +182,8 @@ Mode `production` hanya menerima IP yang terdaftar di whitelist. Mode `sandbox` 
 | Metode | Endpoint                        | Fungsi                                 |
 | ------ | ------------------------------- | -------------------------------------- |
 | GET    | `/api/v1/balance`               | Cek saldo                              |
-| GET    | `/api/v1/products`              | Daftar harga dan status produk         |
+| GET    | `/api/v1/products`              | Produk dengan harga per pesanan        |
+| GET    | `/api/v1/services`              | Layanan sosial media per 1.000         |
 | POST   | `/api/v1/check-id`              | Cek nickname atau ID tujuan game       |
 | POST   | `/api/v1/transactions`          | Buat transaksi dengan `ref_id` unik    |
 | GET    | `/api/v1/transactions/{ref_id}` | Cek status transaksi                   |
@@ -190,6 +194,8 @@ Mode `production` hanya menerima IP yang terdaftar di whitelist. Mode `sandbox` 
 | POST   | `/api/v1/mutations/search`      | Riwayat mutasi saldo dengan filter     |
 
 Filter dan referensi pada endpoint baru dikirim lewat body `POST` karena tanda tangan hanya mengikat body, bukan URL.
+
+Kedua katalog memiliki ETag terpisah per akun dan mode. `GET /services` dibatasi 10 kali per menit per kunci. Untuk `price_unit=per_1000`, isi `quantity` dari `min_qty` sampai `max_qty`. Kirim teks `extra_data` hanya bila katalog memberikan petunjuk. Ikuti `one_line_per_unit` untuk jenis yang memerlukan satu baris per unit. Lihat [OpenAPI](openapi.yaml) untuk format setiap kolom.
 
 Contoh request transaksi:
 
@@ -219,11 +225,11 @@ Contoh respons:
 
 ### Status transaksi
 
-| Status  | Arti                                                         | Saldo                 |
-| ------- | ------------------------------------------------------------ | --------------------- |
-| pending | Sedang diproses                                              | Sudah terpotong       |
-| success | Berhasil. SN kosong bila layanannya tidak memberi nomor seri | Tetap terpotong       |
-| failed  | Gagal dengan alasan                                          | Dikembalikan otomatis |
+| Status  | Arti                                                         | Saldo                                       |
+| ------- | ------------------------------------------------------------ | ------------------------------------------- |
+| pending | Sedang diproses                                              | Sudah terpotong                             |
+| success | Berhasil. SN kosong bila layanannya tidak memberi nomor seri | Harga bruto dikurangi dana kembali bila ada |
+| failed  | Gagal dengan alasan                                          | Dikembalikan otomatis                       |
 
 ### Kode respons platform (usulan awal)
 
@@ -244,7 +250,7 @@ Contoh respons:
 
 ### Webhook ke member
 
-- Dikirim saat status final ke `webhook_url` member.
+- Dikirim saat status final ke `webhook_url` member. Webhook lanjutan dapat membawa nomor seri atau pengembalian sebagian. Deduplikasi berdasarkan ID event; jumlah `refunded_amount` bersifat kumulatif. `delivered_quantity` boleh `null` bila jumlah terkirim belum diketahui.
 - Header `X-SakuStok-Signature: hex(HMAC_SHA256(secret, raw_body))` dan `X-SakuStok-Event: transaction.updated`.
 - Retry dengan exponential backoff sampai member membalas HTTP 2xx (misalnya 1, 5, 15, 60 menit, lalu 6 jam, maksimal 8 percobaan).
 - Semua percobaan tercatat di `webhook_deliveries`, tampil di panel member, dan bisa dikirim ulang manual.
@@ -269,7 +275,7 @@ Verifikasi ulang detail berikut dengan dokumentasi resmi: https://developer.my.d
 ### Pemasok lain
 
 - VIP Payment: `POST` form ke `https://vip-reseller.co.id/api`, endpoint `game-feature` dan `prepaid`, sign `md5(API ID + API key)`. Status dibaca dengan `trxid` dari VIP. SakuStok tidak menerima webhook akun bersama ini.
-- Omnisaku: API privat H2H v1 untuk gim, PPOB dan produk digital dengan HMAC-SHA256, nonce sekali pakai, dan kunci uji serta kunci nyata yang terpisah. Kuncinya bukan kunci Digiflazz atau VIP. Dipilih sebagai sumber utama dengan `H2H_DRIVER=omnisaku`. Sosial media dijual per seribu dan belum memiliki alur pesanan.
+- Omnisaku: API privat H2H v1 untuk gim, PPOB, produk digital, dan sosial media dengan HMAC-SHA256, nonce sekali pakai, dan kunci uji serta kunci nyata yang terpisah. Kuncinya bukan kunci Digiflazz atau VIP. Dipilih sebagai sumber utama dengan `H2H_DRIVER=omnisaku`. Pesanan sosial media memakai referensi, jumlah, dan isi yang sama pada pengiriman ulang yang diizinkan.
 - Keduanya mati secara bawaan, dan pesanan nyata Omnisaku punya saklar sendiri. Konfigurasi, urutan aktivasi dan cara menguji ada di [alur H2H bersama Omnisaku](h2h-omnisaku.md).
 
 ## 9. Model data
@@ -279,11 +285,11 @@ Verifikasi ulang detail berikut dengan dokumentasi resmi: https://developer.my.d
 | users                | Akun member dan admin           | name, email, phone, role (member, admin), h2h_level, status (active, frozen), two_factor_secret                                                                                                                                         |
 | api_credentials      | Kunci API                       | user_id, mode (production, sandbox), api_key_hash, api_key_prefix, secret (encrypted), ip_whitelist (json), webhook_url, last_used_at                                                                                                   |
 | balances             | Saldo terkini (cache)           | user_id (unique), amount (bigint, rupiah)                                                                                                                                                                                               |
-| balance_mutations    | Jejak saldo                     | user_id, type (deposit, purchase, refund, adjustment, transfer dan voucher), amount (signed), balance_after, reference_type, reference_id, note                                                                                         |
+| balance_mutations    | Jejak saldo                     | user_id, type (deposit, purchase, refund, partial_refund, adjustment, transfer dan voucher), amount (signed), balance_after, reference_type, reference_id, note                                                                         |
 | deposits             | Tagihan deposit                 | user_id, amount (saldo bersih), fee, admin_fee, unique_code, deduction, merchant_fee, quote_id, terms_accepted_at, method, gateway_ref, invoice_mac, payment_data, manual_submitted_at, manual_approval_id, status, paid_at, expired_at |
 | member_transfers     | Pengiriman saldo dan voucher    | sender_id, recipient_id, request_id, amount, kind, status, code_hash, source_mac, expires_at, completed_at                                                                                                                              |
-| categories           | Kategori produk                 | name, slug, type (game, pulsa, data, voucher, ppob)                                                                                                                                                                                     |
-| products             | SKU internal                    | sku (unique), name, brand, region, nominal (json: base, bonus, total, unit, source), category_id, status (active, inactive, disturbed), locked, needs_zone                                                                              |
+| categories           | Kategori produk                 | name, slug, type (game, pulsa, data, voucher, ppob, social, streaming, digital, sandbox)                                                                                                                                                |
+| products             | SKU internal                    | sku (unique), name, brand, region, nominal (json: base, bonus, total, unit, source), category_id, status (active, inactive, disturbed), locked, needs_zone, service, min_qty, max_qty, extra_input                                      |
 | product_prices       | Harga jual per tier             | product_id, tier (default `public`), price, min_margin, markup_bps, special_bps, special_price                                                                                                                                          |
 | h2h_brand_markups    | Tarif H2H per merek             | environment, brand, basic_bps, special_bps                                                                                                                                                                                              |
 | catalog_changes      | Perubahan harga dan layanan     | product_id, previous_price, price, previous_special_price, special_price, previous_status, status, created_at                                                                                                                           |
@@ -297,7 +303,7 @@ Verifikasi ulang detail berikut dengan dokumentasi resmi: https://developer.my.d
 | audit_logs           | Jejak aksi admin                | actor_id, action, subject_type, subject_id, before (json), after (json), ip. Tidak bisa diubah atau dihapus dari panel                                                                                                                  |
 | settings             | Konfigurasi                     | key, value (misalnya min_deposit, default_margin)                                                                                                                                                                                       |
 
-Semua nominal uang disimpan sebagai integer rupiah (bigint), bukan float.
+Untuk layanan per 1.000, `transactions` juga menyimpan `quantity`, `extra_data` (terenkripsi), `service_snapshot`, `delivered_quantity`, `refunded_amount`, dan `refunded_cost`. Semua nominal uang disimpan sebagai integer rupiah (bigint), bukan float.
 
 ## 10. Antrean dan job
 

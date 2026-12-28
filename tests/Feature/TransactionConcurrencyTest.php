@@ -10,6 +10,7 @@ use App\Models\Transaction;
 use App\Models\TransactionAttempt;
 use App\Models\User;
 use App\Services\ApprovalService;
+use App\Services\CatalogSyncService;
 use App\Services\CredentialService;
 use App\Services\EvidenceArtifact;
 use App\Services\H2hException;
@@ -31,6 +32,7 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\Process\Process;
+use Tests\Concerns\FakesOmnisaku;
 use Tests\RaceTestCase;
 
 /**
@@ -43,6 +45,8 @@ use Tests\RaceTestCase;
  */
 class TransactionConcurrencyTest extends RaceTestCase
 {
+    use FakesOmnisaku;
+
     private const PLN = 'Token: 1234-5678-9012-3456-7890/BUDI SANTOSO/R1/1300VA/25,5 kWh';
 
     private User $member;
@@ -176,6 +180,52 @@ class TransactionConcurrencyTest extends RaceTestCase
         $this->assertNotSame(DB::getPdo(), $holder->getPdo());
 
         return $holder;
+    }
+
+    public function test_two_late_partial_confirmations_credit_the_member_once(): void
+    {
+        config(['h2h.driver' => 'omnisaku', 'h2h.shared_account' => false]);
+        $this->prepareKeys(['orders' => true]);
+        $service = ['type' => 'sosmed', 'origin' => 'omnisaku', 'category' => 'instagram', 'product' => 'Instagram', 'region' => null,
+            'variant_id' => 7, 'sku' => 'SOC-7', 'name' => 'Instagram Views', 'available' => true, 'stock' => null,
+            'price_unit' => 'per_1000', 'unit_cost_idr' => 5001, 'min_qty' => 100, 'max_qty' => 10000, 'nickname_check' => false,
+            'fields' => [$this->field('target', 'Tujuan', null), $this->field('quantity', 'Jumlah', '^[0-9]+$')],
+            'input_kind' => 'text', 'input_version' => hash('sha256', 'input')];
+        $response = ['ref_id' => 'P-1', 'variant_id' => 7, 'type' => 'sosmed', 'sku' => 'SOC-7', 'target' => 'contoh_akun',
+            'region' => null, 'target_zone' => null, 'quantity' => 333, 'total_cost_idr' => 1666, 'refunded' => false];
+        $this->partner(function ($endpoint, $body) use ($service, $response) {
+            if ($endpoint === 'catalog') {
+                return $this->catalog($body['type'] === 'sosmed' ? [$service] : []);
+            }
+            $this->assertSame('orders', $endpoint);
+
+            return [201, ['data' => $response + ['reference' => $body['reference'], 'status' => 'success', 'delivered_quantity' => 333, 'refunded_amount_idr' => 0]]];
+        });
+        app(CatalogSyncService::class)->run();
+        $user = User::factory()->create();
+        app(WalletService::class)->creditDeposit($user->id, 2, 100000);
+        $order = app(TransactionService::class)->create($user, ['ref_id' => 'SOCIAL-1', 'sku' => 'SOC-7', 'destination' => 'contoh_akun', 'quantity' => 333]);
+        app(TransactionProcessor::class)->process($order->id);
+        $this->assertSame('success', $order->refresh()->status);
+        $op = ['mode' => 'social-status', 'directory' => $this->directory, 'response' => $response + [
+            'reference' => $order->attempts()->sole()->supplier_ref_id, 'status' => 'partial', 'delivered_quantity' => 200, 'refunded_amount_idr' => 400,
+        ]];
+        $holder = $this->holder();
+        $holder->beginTransaction();
+        $holder->table('transactions')->where('id', $order->id)->lockForUpdate()->first();
+        $first = $this->actor($op);
+        $this->assertWaiting($first, 'row');
+        // Pembaca kedua belum bisa mencapai baris transaksi: pembaca pertama masih memegang kunci pengiriman.
+        $second = $this->actor($op);
+        $this->assertWaiting($second, 'get_lock');
+        $holder->commit();
+        foreach ([$first, $second] as $child) {
+            $this->assertSame(['ok', 0], $this->finish($child));
+        }
+        $this->assertSame(['success', 400, 439, 200, false], [$order->refresh()->status, $order->refunded_cost, $order->refunded_amount, $order->delivered_quantity, $order->needs_review]);
+        $this->assertSame(98607, app(WalletService::class)->amount($user->id));
+        $this->assertSame(['purchase', 'partial_refund'], BalanceMutation::where('reference_type', 'transaction')->where('reference_id', $order->id)->orderBy('id')->pluck('type')->all());
+        $this->assertSame(1, DB::table('audit_logs')->where('action', 'transaction.partial_refunded')->where('subject_id', $order->id)->count());
     }
 
     private function supplier(callable $reply): void

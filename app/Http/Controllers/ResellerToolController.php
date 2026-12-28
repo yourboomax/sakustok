@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\Member\CalculatorRequest;
 use App\Services\ResellerTools;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -16,16 +17,9 @@ final class ResellerToolController extends Controller
         return view('member.guide', $this->tools->guide($request->user()));
     }
 
-    public function calculator(Request $request): View
+    public function calculator(CalculatorRequest $request): View
     {
-        $input = $request->validate([
-            'q' => ['nullable', 'string', 'max:64'], 'sku' => ['nullable', 'string', 'regex:/\A[A-Za-z0-9_-]{1,64}\z/'],
-            'channel' => ['nullable', 'in:api,panel'], 'markup' => ['nullable', 'string', 'max:6'],
-            'fee' => ['nullable', 'integer', 'between:0,1000000000'], 'quantity' => ['nullable', 'integer', 'between:1,10000'],
-            'round' => ['nullable', 'in:1,100,500,1000'],
-        ], ['fee.*' => 'Periksa biaya per pesanan.', 'quantity.*' => 'Isi jumlah pesanan antara 1 dan 10.000.']);
-
-        return view('member.calculator', $this->tools->calculator($request->user(), $input));
+        return view('member.calculator', $this->tools->calculator($request->user(), $request->validated()));
     }
 
     public function reminder(Request $request): View

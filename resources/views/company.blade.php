@@ -67,7 +67,7 @@
                     </nav>
                 @endif
                 @forelse (isset($typeFilter) ? array_intersect_key($types, [$typeFilter => true]) : $types as $type => $label)
-                    @php($brands = $catalog[$type]->sortBy(fn ($item) => ServiceBrand::order($item->brand)))
+                    @php($brands = $catalog[$type]->sortBy(fn ($item) => ServiceBrand::order($item->brand, $type)))
                     <section id="{{ $type }}" class="type-section">
                         <div class="shop-heading">
                             <div>

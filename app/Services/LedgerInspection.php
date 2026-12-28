@@ -32,6 +32,9 @@ final class LedgerInspection
                 SELECT 'transaction', id, 'refund', user_id, price, 1 FROM transactions
                     WHERE mode = 'production' AND status = 'failed'
                 UNION ALL
+                SELECT 'transaction', id, 'partial_refund', user_id, refunded_amount, 1 FROM transactions
+                    WHERE mode = 'production' AND status = 'success' AND refunded_amount <> 0
+                UNION ALL
                 SELECT 'member_transfer', id, CASE WHEN kind = 'voucher' THEN 'voucher_hold' ELSE 'transfer_out' END,
                     sender_id, -amount, 1 FROM member_transfers
                 UNION ALL

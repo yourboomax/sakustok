@@ -346,6 +346,12 @@
 .nominal-grid {
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 12.6rem), 1fr));
 }
+.nominal-grid.social-options {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
+}
+.social-options .variant-code {
+    margin-bottom: 4px;
+}
 .nominal-option {
     position: relative;
     display: flex;

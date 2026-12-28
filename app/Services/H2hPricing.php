@@ -9,6 +9,33 @@ use Illuminate\Support\Str;
 
 final class H2hPricing
 {
+    /** Layanan yang dijual per jumlah menyimpan modal, margin dan harganya untuk satuan ini. */
+    public const UNIT = 1000;
+
+    /** Batas nilai satu pesanan. */
+    public const MAX_PRICE = 10_000_000_000;
+
+    /**
+     * Nilai untuk jumlah tertentu, dibulatkan ke atas dalam rupiah. Tanpa jumlah, nilainya sudah untuk satu pesanan.
+     * Perkaliannya dipecah agar jumlah terbesar tetap muat di integer.
+     */
+    public static function line(int $unit, ?int $quantity): int
+    {
+        return $quantity === null ? $unit
+            : $unit * intdiv($quantity, self::UNIT) + intdiv($unit * ($quantity % self::UNIT) + self::UNIT - 1, self::UNIT);
+    }
+
+    /** Bagian harga yang sebanding dengan modal yang kembali, dibulatkan ke bawah. Hasil kali penuhnya dapat melampaui integer. */
+    public static function share(int $price, int $returned, int $cost): int
+    {
+        if ($price <= 0 || $price > self::MAX_PRICE || $cost <= 0 || $cost > self::MAX_PRICE || $returned < 0 || $returned > $cost) {
+            throw new H2hException('23', 'Nilai pengembalian di luar batas.');
+        }
+        $high = $price * intdiv($returned, 100_000);
+
+        return intdiv($high, $cost) * 100_000 + intdiv(($high % $cost) * 100_000 + $price * ($returned % 100_000), $cost);
+    }
+
     public static function brand(string $name): string
     {
         $normalized = mb_strtolower(Str::squish($name));
@@ -43,7 +70,7 @@ final class H2hPricing
 
     public static function price(int $cost, int $minimum, int $points): int
     {
-        if ($cost < 0 || $cost > 10_000_000_000 || $points < 0 || $points > 10_000 || $minimum > 10_000_000_000) {
+        if ($cost < 0 || $cost > self::MAX_PRICE || $points < 0 || $points > 10_000 || $minimum > self::MAX_PRICE) {
             throw new H2hException('23', 'Modal atau aturan harga di luar batas.');
         }
 
@@ -53,7 +80,7 @@ final class H2hPricing
     /** Batas aman juga berlaku untuk seller cadangan dan biaya yang berubah sesudah order. */
     public static function ceiling(int $price, int $minimum, int $points): int
     {
-        if ($price <= 0 || $price > 10_000_000_000 || $points < 0 || $points > 10_000) {
+        if ($price <= 0 || $price > self::MAX_PRICE || $points < 0 || $points > 10_000) {
             return 0;
         }
 

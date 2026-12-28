@@ -10,8 +10,9 @@ info:
         X-SakuStok-Sequence (desimal naik per event) dan X-SakuStok-Signature-V2 (HMAC-SHA256 hex).
         Input persis v2.EVENT_ID.transaction.updated.SEQUENCE.BODY_MENTAH. Tolak downgrade setelah migrasi.
         V1 tetap mengirim X-SakuStok-Signature (HMAC-SHA256 heksadesimal atas body mentah).
-        X-SakuStok-Event-Id tetap selama retry. Satu trx_id dapat memiliki lebih dari satu event (misalnya SN menyusul):
-        deduplikasi dengan ID event, efek keuangan sekali per trx_id. Balas 2xx. Jeda ulang 1, 5, 15, 60, 360, 360, 360 menit.
+        X-SakuStok-Event-Id tetap selama retry. Satu trx_id dapat memiliki beberapa event bila SN atau pengembalian sebagian menyusul.
+        Deduplikasi per ID event. Catat debit dan pengembalian masing-masing sekali per trx_id. Jangan menimpa data baru dengan event lama.
+        Balas 2xx. Jeda ulang 1, 5, 15, 60, 360, 360, 360 menit.
 servers:
     - url: /api/v1
 security:
@@ -37,7 +38,7 @@ paths:
                 '503': { $ref: '#/components/responses/Http503' }
     /products:
         get:
-            summary: Ambil katalog lengkap
+            summary: Katalog produk dengan harga per pesanan
             operationId: getProducts
             description: |
                 Harga produksi berlaku untuk pesanan API akun ini. Level awal Basic.
@@ -51,7 +52,7 @@ paths:
                   schema: { type: string }
             responses:
                 '200':
-                    description: Ambil katalog lengkap
+                    description: Katalog produk dengan harga per pesanan
                     headers:
                         ETag: { schema: { type: string } }
                     content:
@@ -67,13 +68,45 @@ paths:
                 '429': { $ref: '#/components/responses/Http429' }
                 '500': { $ref: '#/components/responses/Http500' }
                 '503': { $ref: '#/components/responses/Http503' }
+    /services:
+        get:
+            summary: Katalog layanan sosial media dengan tarif per 1.000
+            operationId: getServices
+            description: |
+                Katalog terpisah dari /products, termasuk layanan nonaktif. Maksimal 10 permintaan per menit per kunci.
+                Harga mengikuti level akun saat pengambilan. Simpan ETag per endpoint, akun dan mode.
+                Nonaktifkan SKU yang hilang hanya setelah memvalidasi meta.full, meta.count, mode dan satuan harga.
+            parameters:
+                - name: If-None-Match
+                  in: header
+                  description: ETag katalog layanan sebelumnya, termasuk tanda kutip.
+                  schema: { type: string }
+            responses:
+                '200':
+                    description: Tarif dan syarat jumlah untuk setiap SKU layanan
+                    headers:
+                        ETag: { schema: { type: string } }
+                    content:
+                        application/json:
+                            schema: { $ref: '#/components/schemas/Services' }
+                '304':
+                    description: Katalog layanan tidak berubah, tanpa body.
+                    headers:
+                        ETag: { schema: { type: string } }
+                '401': { $ref: '#/components/responses/Http401' }
+                '403': { $ref: '#/components/responses/Http403' }
+                '422': { $ref: '#/components/responses/Http422' }
+                '429': { $ref: '#/components/responses/Http429' }
+                '500': { $ref: '#/components/responses/Http500' }
+                '503': { $ref: '#/components/responses/Http503' }
     /products/{sku}:
         get:
             summary: Periksa satu produk sebelum memesan
             operationId: getProduct
             description: |
                 Mengembalikan harga akun ini, ketersediaan dan format tujuan. Cocokkan destination dan zone
-                dengan pattern sebelum mengirim pesanan.
+                dengan pattern sebelum mengirim pesanan. Berlaku juga untuk SKU dari /services. Pada SKU tersebut
+                price adalah tarif per 1.000 dan respons juga memuat price_unit, min_qty, max_qty, service dan extra_data.
             parameters:
                 - name: sku
                   in: path
@@ -140,8 +173,10 @@ paths:
             operationId: postOrder
             description: |
                 Pesanan Production membutuhkan saldo deposit yang cukup. Kirim max_price untuk
-                membatasi harga. Pesanan ulang dengan ref_id dan rincian yang sama mengembalikan
-                hasil sebelumnya. Transaksi Development tidak mengubah level member.
+                membatasi total pesanan. Untuk per_1000, total = pembulatan ke atas (price × quantity / 1.000).
+                Jangan kirim quantity atau extra_data untuk paket biasa. Pengulangan dengan ref_id sama harus memakai
+                mode, SKU, tujuan, zona, jumlah dan isian yang sama. Jika berbeda, HTTP 409 kode 24.
+                Transaksi Development tidak mengubah level member.
             requestBody:
                 required: true
                 content:
@@ -333,7 +368,7 @@ components:
                     {
                         type: string,
                         minLength: 2,
-                        maxLength: 100,
+                        maxLength: 191,
                         description: 'Format sesuai produk. Lihat GET /products/{sku}',
                         example: '0012345',
                     }
@@ -352,7 +387,26 @@ components:
                   required: [ref_id]
                   properties:
                       ref_id: { $ref: '#/components/schemas/Reference' }
-                      max_price: { type: integer, format: int64, minimum: 1, maximum: 10000000000, example: 1500 }
+                      max_price:
+                          type: integer
+                          format: int64
+                          minimum: 1
+                          maximum: 10000000000
+                          description: Batas total debit pesanan dalam rupiah, bukan tarif per 1.000.
+                          example: 1500
+                      quantity:
+                          type: integer
+                          format: int64
+                          minimum: 1
+                          maximum: 4294967295
+                          description: Hanya dan wajib untuk tarif per_1000. Ikuti min_qty dan max_qty pada SKU.
+                      extra_data:
+                          type: string
+                          maxLength: 5000
+                          description: |
+                              Hanya dan wajib bila extra_data pada SKU berisi petunjuk. Kirim teks, bukan objek petunjuk.
+                              Pisahkan baris dengan LF. Abaikan spasi tepi setiap baris dan baris kosong saat menghitung jumlah.
+                              Ikuti multiline serta one_line_per_unit. Isi tidak diteruskan ke respons maupun webhook.
         Ok:
             type: object
             required: [success, code, data]
@@ -387,6 +441,63 @@ components:
                               currency: { type: string, enum: [IDR] }
                               count: { type: integer }
                               full: { type: boolean, enum: [true] }
+        Services:
+            allOf:
+                - { $ref: '#/components/schemas/Ok' }
+                - type: object
+                  required: [meta]
+                  properties:
+                      data:
+                          type: array
+                          items: { $ref: '#/components/schemas/Service' }
+                      meta:
+                          type: object
+                          required: [mode, currency, count, full, price_unit]
+                          properties:
+                              mode: { $ref: '#/components/schemas/Mode' }
+                              currency: { type: string, enum: [IDR] }
+                              count: { type: integer, minimum: 0 }
+                              full: { type: boolean, enum: [true] }
+                              price_unit: { type: string, enum: [per_1000] }
+        ServiceTerms:
+            type: object
+            description: Kelima kolom ini hanya muncul bersama pada SKU dengan tarif per 1.000.
+            properties:
+                price_unit: { type: string, enum: [per_1000] }
+                service: { type: string, description: Jenis layanan pada platform, example: views }
+                min_qty: { type: integer, format: int64, minimum: 1, maximum: 4294967295 }
+                max_qty: { type: integer, format: int64, minimum: 1, maximum: 4294967295 }
+                extra_data:
+                    type: object
+                    nullable: true
+                    description: Petunjuk isian tambahan. Jika null, jangan kirim extra_data saat memesan.
+                    required: [type, label, help, multiline, one_line_per_unit]
+                    properties:
+                        type:
+                            type: string
+                            enum: [comments, usernames, groups, keywords, hashtags, username, answer_number, media]
+                            description: Untuk answer_number gunakan nomor 1–999, untuk media gunakan URL lengkap.
+                        label: { type: string }
+                        help: { type: string }
+                        multiline: { type: boolean, description: Mengizinkan beberapa baris teks. }
+                        one_line_per_unit:
+                            { type: boolean, description: Jika true maka jumlah baris harus sama dengan quantity. }
+        Service:
+            allOf:
+                - { $ref: '#/components/schemas/ServiceTerms' }
+                - type: object
+                  required:
+                      [sku, name, brand, category, price, status, price_unit, service, min_qty, max_qty, extra_data]
+                  properties:
+                      sku: { type: string }
+                      name: { type: string }
+                      brand: { type: string, description: Nama platform }
+                      category: { type: string, enum: [social] }
+                      price: { type: integer, format: int64, description: Tarif per 1.000 unit dalam rupiah. }
+                      status: { type: string, enum: [active, inactive] }
+                      description: { type: string, nullable: true, maxLength: 1000 }
+                      notes: { type: string, nullable: true, maxLength: 500 }
+                      process_estimate: { type: integer, nullable: true, minimum: 1, maximum: 65535 }
         Product:
             type: object
             required: [sku, name, brand, needs_zone, category, price, status]
@@ -451,6 +562,7 @@ components:
                       data:
                           allOf:
                               - { $ref: '#/components/schemas/Product' }
+                              - { $ref: '#/components/schemas/ServiceTerms' }
                               - type: object
                                 required: [destination, zone]
                                 properties:
@@ -512,6 +624,7 @@ components:
                                       deposit,
                                       purchase,
                                       refund,
+                                      partial_refund,
                                       adjustment,
                                       transfer_out,
                                       transfer_in,
@@ -613,7 +726,24 @@ components:
                 sku: { type: string }
                 destination: { type: string }
                 zone: { type: string, nullable: true }
-                price: { type: integer, format: int64 }
+                price: { type: integer, format: int64, description: Total bruto dalam rupiah sebelum pengembalian. }
+                quantity:
+                    type: integer
+                    format: int64
+                    description: Jumlah yang dipesan. Hanya untuk layanan per 1.000.
+                delivered_quantity:
+                    type: integer
+                    format: int64
+                    nullable: true
+                    description: Jumlah terkirim untuk layanan per 1.000. Null bila belum diketahui, bukan nol.
+                refunded_amount:
+                    type: integer
+                    format: int64
+                    minimum: 0
+                    description: |
+                        Hanya untuk layanan per 1.000. Total kumulatif yang kembali ke saldo, sebesar price bila failed.
+                        Pengembalian sebagian tetap berstatus success dan dapat menyusul lewat callback. Gunakan angka ini,
+                        bukan selisih quantity dan delivered_quantity. Biaya bersih adalah price dikurangi refunded_amount.
                 status: { type: string, enum: [pending, success, failed] }
                 sn:
                     {

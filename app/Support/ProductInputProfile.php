@@ -108,6 +108,15 @@ final class ProductInputProfile
             'inputmode' => 'email',
             'placeholder' => 'Contoh: nama@email.com',
         ],
+        'social' => [
+            'label' => 'Tautan atau username',
+            'field' => 'Tautan atau username tujuan',
+            // Panjangnya mengikuti kolom tujuan pesanan. Tanda yang tidak pernah ada di tautan biasa ditolak.
+            'regex' => '/\A[^\s<>"\'`\\\\|{}\p{C}]{2,191}\z/u',
+            'pattern' => '[^\\s<>"\'`\\\\\\|\\{\\}]{2,191}',
+            'inputmode' => 'url',
+            'placeholder' => 'Contoh: https://instagram.com/p/… atau username',
+        ],
     ];
 
     public const ZONE_PROFILES = [

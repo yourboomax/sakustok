@@ -88,12 +88,8 @@ class ImportAllCatalogOffers
                             : ProductInputProfile::forOffer($offer->brand, $category?->type);
                         $product = Product::create([
                             'sku' => $sku, 'environment' => $mode, 'category_id' => $category?->id,
-                            'name' => Str::limit($offer->product_name, 120, ''), 'brand' => Str::limit($offer->brand, 100, ''),
-                            ...array_intersect_key($inputRule, ['region' => true, 'nominal' => true]),
-                            'needs_zone' => $inputRule['needs_zone'],
-                            'input_profile' => $inputRule['input_profile'],
-                            'zone_profile' => $inputRule['zone_profile'],
-                            'zone_label' => $inputRule['zone_label'],
+                            'name' => Str::limit($offer->product_name, isset($inputRule['min_qty']) ? 190 : 120, ''), 'brand' => Str::limit($offer->brand, 100, ''),
+                            ...array_diff_key($inputRule, ['curated' => true]),
                             // Produk tanpa aturan input jelas masuk kurasi (nonaktif + terkunci).
                             'status' => $inputRule['curated'] ? 'active' : 'inactive',
                             'locked' => ! $inputRule['curated'],

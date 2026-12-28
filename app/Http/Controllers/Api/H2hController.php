@@ -28,12 +28,32 @@ class H2hController
     public function products(Request $request, CatalogService $catalog): JsonResponse
     {
         $mode = $request->attributes->get('mode');
-        $products = $catalog->products($mode, ['special' => $request->user()->isSpecial()]);
+        $products = $catalog->products($mode, ['special' => $request->user()->isSpecial(), 'per_thousand' => false]);
         $response = response()->json([
             ...$this->ok($products),
             'meta' => ['mode' => $mode, 'currency' => 'IDR', 'count' => count($products), 'full' => true],
         ]);
         $response->setEtag(hash('sha256', $response->getContent()));
+        $response->isNotModified($request);
+
+        return $response;
+    }
+
+    /**
+     * Layanan per 1.000 dipisah dari products() supaya klien lama tidak membacanya sebagai harga satu pesanan.
+     * Isinya puluhan ribu baris, jadi JSON disusun bertahap tanpa menampung seluruh baris.
+     */
+    public function services(Request $request, CatalogService $catalog): JsonResponse
+    {
+        $mode = $request->attributes->get('mode');
+        $count = 0;
+        $body = '{"success":true,"code":"00","data":[';
+        foreach ($catalog->lazy($mode, ['special' => $request->user()->isSpecial(), 'per_thousand' => true]) as $row) {
+            $body .= ($count++ === 0 ? '' : ',').json_encode(array_diff_key($row, ['region' => true, 'nominal' => true, 'needs_zone' => true]), JSON_THROW_ON_ERROR);
+        }
+        $body .= '],"meta":'.json_encode(['mode' => $mode, 'currency' => 'IDR', 'count' => $count, 'full' => true, 'price_unit' => 'per_1000'], JSON_THROW_ON_ERROR).'}';
+        $response = JsonResponse::fromJsonString($body);
+        $response->setEtag(hash('sha256', $body));
         $response->isNotModified($request);
 
         return $response;

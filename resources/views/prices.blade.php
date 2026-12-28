@@ -14,12 +14,12 @@
     </x-slot:actions>
     <main class="site-width page-body">
         <section class="price-catalog public-prices" data-live data-live-top>
-            @php($filters = array_filter(['kategori' => $category, 'brand' => $brand, 'region' => $region, 'jenis_paket' => $kind, 'q' => $search], fn ($value) => filled($value)))
+            @php($filters = array_filter(['kategori' => $category, 'brand' => $brand, 'region' => $region, 'jenis_paket' => $kind, 'tipe' => $service, 'q' => $search], fn ($value) => filled($value)))
             <div class="shop-heading">
                 <h2 tabindex="-1" data-live-focus>{{ $brand ? ServiceBrand::label($brand) : 'Cari produk' }}@if ($region) · {{ GameRegion::label($region, $brand) }}@endif</h2>
                 <a href="{{ route('prices.index', $filters) }}" class="site-text-link">Lihat harga pilihan ini <x-sks-icon name="arrow" size="16" /></a>
             </div>
-            <x-price-filter :$categories :$counts :$brands :$brand :$regions :$region :$kinds :$kind :$search />
+            <x-price-filter :$categories :$counts :$brands :$brand :$regions :$region :$kinds :$kind :$services :$service :$search />
             <p class="price-count" data-live-summary>{{ number_format($products->total(), 0, ',', '.') }} produk ditemukan.</p>
             <div class="directory-list">
                 <div class="directory-head" aria-hidden="true"><span>Produk &amp; kode</span><span>Wilayah / kategori</span><span>Format tujuan</span><span>Rincian</span></div>
@@ -37,7 +37,7 @@
                         @if ($product->region)
                             <span class="region-badge"><x-region-flag :code="$product->region" size="16" />{{ GameRegion::label($product->region) }}</span>
                         @else
-                            <span>{{ $variant['facts']['Wilayah akun'] ?? $categories[$product->category] }}</span>
+                            <span>{{ $variant['facts']['Jenis layanan'] ?? $variant['facts']['Wilayah akun'] ?? $categories[$product->category] }}</span>
                         @endif
                         <span class="directory-target">{{ $variant['target'] }}</span>
                         <x-product-detail-button :$product :$variant />

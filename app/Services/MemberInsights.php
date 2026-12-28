@@ -50,7 +50,7 @@ final class MemberInsights
         $start = now('Asia/Jakarta')->startOfMonth()->utc();
         $items = $this->orders($user, $group)->where('status', 'success')->where('created_at', '>=', $start)
             ->with('product:id,brand,name,sku,deleted_at')
-            ->selectRaw('product_id, sku, COUNT(*) AS total, SUM(price) AS spent')
+            ->selectRaw('product_id, sku, COUNT(*) AS total, SUM('.Transaction::NET_PRICE.') AS spent')
             ->groupBy('product_id', 'sku')->orderByDesc('total')->orderBy('sku')->orderBy('product_id')
             ->limit(10)->get();
 
@@ -63,7 +63,7 @@ final class MemberInsights
             ->join('products as p', 'p.id', '=', 'h.product_id')->join('categories as c', 'c.id', '=', 'p.category_id')
             ->where('p.environment', TradingMode::guard())->whereNull('p.deleted_at')
             ->whereIn('c.type', self::categories($group))
-            ->select('p.name', 'p.brand', 'p.sku', 'h.price', 'h.previous_price', 'h.special_price', 'h.previous_special_price',
+            ->select('p.name', 'p.brand', 'p.sku', 'p.min_qty', 'h.price', 'h.previous_price', 'h.special_price', 'h.previous_special_price',
                 'h.status', 'h.previous_status', 'h.created_at')
             ->latest('h.id')->simplePaginate(25)->withQueryString();
 

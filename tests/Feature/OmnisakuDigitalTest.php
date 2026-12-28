@@ -568,6 +568,7 @@ class OmnisakuDigitalTest extends TestCase
         $packages = [
             1 => ['UJIGAME-1', 'game', 'topup-game', 'id', 20000, [$this->field('target', 'User ID', '^[0-9]{6,20}$'), $this->field('target_zone', 'Zone ID', '^[0-9]{1,8}$')]],
             4 => ['UJIPPOB-4', 'ppob', 'pulsa-reguler', 'id', 10500, [$this->field('target', 'Nomor HP', '^08[1-9][0-9]{7,10}$')]],
+            7 => ['UJISOSMED-7', 'sosmed', 'instagram', null, 5000, [$this->field('target', 'Tujuan', null), $this->field('quantity', 'Jumlah', '^[0-9]+$')]],
             8 => ['UJIDIGITAL-8', 'digital', 'digital', null, 25000, [$this->field('target', 'Email atau nama pembeli', null)]],
         ];
         $stored = [];
@@ -576,6 +577,7 @@ class OmnisakuDigitalTest extends TestCase
                 $items = [];
                 foreach ($packages as $id => [$sku, $type, $category, $region, $cost, $fields]) {
                     $items[] = $this->item(['variant_id' => $id, 'input_version' => $type === 'digital' ? null : hash('sha256', 'uji-'.$id), 'unit_cost_idr' => $cost,
+                        ...($type === 'sosmed' ? ['name' => 'Instagram Followers', 'input_kind' => 'text', 'min_qty' => 100, 'max_qty' => 10000, 'price_unit' => 'per_1000'] : []),
                         'stock' => null, ...compact('sku', 'type', 'category', 'region', 'fields')]);
                 }
 
@@ -594,10 +596,11 @@ class OmnisakuDigitalTest extends TestCase
             }
             [$sku, $type, , $region, $cost] = $packages[$body['variant_id']];
             $this->assertSame([$sku, $region, $type === 'digital' ? null : hash('sha256', 'uji-'.$body['variant_id'])], [$body['sku'], $body['region'], $body['input_version']]);
-            $status = ['0001' => 'failed', '0002' => 'processing'][substr($body['target'], -4)] ?? 'success';
+            $status = ['0001' => 'failed', '0002' => 'processing', '0004' => 'partial'][substr($body['target'], -4)] ?? 'success';
             $stored[$body['reference']] = $this->state($body['reference'], $status, ['ref_id' => 'UJI-'.count($stored), 'variant_id' => $body['variant_id'],
                 'target' => $body['target'], 'target_zone' => $body['target_zone'] ?? null, 'total_cost_idr' => $cost, 'refunded' => $status === 'failed',
-                'refunded_amount_idr' => $status === 'failed' ? $cost : 0, 'sn' => $status === 'success' && $type !== 'digital' ? '1234-5678-9012-3456-7890' : null,
+                'quantity' => $body['quantity'] ?? 1, 'delivered_quantity' => $status === 'partial' ? 500 : null,
+                'refunded_amount_idr' => match ($status) { 'failed' => $cost, 'partial' => intdiv($cost, 2), default => 0 }, 'sn' => $status === 'success' && $type !== 'digital' ? '1234-5678-9012-3456-7890' : null,
                 ...compact('sku', 'type', 'region')])['data'];
 
             return [201, ['data' => $stored[$body['reference']]]];

@@ -11,6 +11,7 @@ use App\Services\Suppliers\SharedCatalog;
 use App\Services\Suppliers\SupplierClosed;
 use App\Services\Suppliers\SupplierDriver;
 use App\Services\Suppliers\SupplierRegistry;
+use App\Support\SocialInput;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -22,7 +23,7 @@ class CatalogSyncService
     private const FULL_HOURS = 6;
 
     /** Naikkan bila aturan penerjemahan penawaran berubah, supaya katalog yang sama diolah ulang. */
-    private const REVISION = 3;
+    private const REVISION = 4;
 
     public static function source(): string
     {
@@ -122,7 +123,12 @@ class CatalogSyncService
                     }
                 }
                 $shared = $source === 'digiflazz' && SharedCatalog::enabled() ? SharedCatalog::read() : null;
-                $offers = $this->normalize($shared['rows'] ?? $driver->pricelist());
+                $rows = $shared['rows'] ?? $driver->pricelist();
+                $offers = $this->normalize($rows);
+                if ($driver instanceof OmnisakuDriver && $shared === null) {
+                    $version = $this->version($rows->getReturn(), $mode);
+                }
+                unset($rows);
 
                 // Satu transaksi untuk seluruh katalog: harga dan ketersediaan berganti sekaligus, dan
                 // pencabutan akses atau audit yang gagal membatalkan semuanya.
@@ -181,15 +187,15 @@ class CatalogSyncService
     private function unchanged(string $mode, string $source, ?string $version): ?array
     {
         $last = $version === null ? null : DB::table('catalog_syncs')->where('source', $source)->where('environment', $mode)
-            ->where('status', 'success')->whereNotNull('version')->latest('id')->first(['version', 'received', 'mapped', 'unavailable', 'created_at']);
+            ->where('status', 'success')->whereNotNull('version')->where(fn ($q) => $q->whereNull('message')->orWhere('message', '!=', 'Katalog tidak berubah.'))->latest('id')->first(['version', 'received', 'mapped', 'unavailable', 'created_at']);
 
         return $last && $last->version === $version && $last->created_at > now()->subHours(self::FULL_HOURS)->toDateTimeString()
             ? ['received' => (int) $last->received, 'mapped' => (int) $last->mapped, 'repriced' => 0, 'unavailable' => (int) $last->unavailable] : null;
     }
 
-    private function normalize(array $rows): array
+    private function normalize(iterable $rows): CatalogSnapshot
     {
-        if (! array_is_list($rows) || ! $rows) {
+        if (is_array($rows) && (! array_is_list($rows) || ! $rows)) {
             $message = match ($rows['rc'] ?? $rows['error'] ?? null) {
                 '41' => 'Signature ditolak. Pastikan key yang dipasang sesuai mode koneksi aktif di Digiflazz (Development atau Production).',
                 '42' => 'Username Buyer belum sesuai dengan pengaturan koneksi.',
@@ -200,8 +206,7 @@ class CatalogSyncService
             };
             throw new H2hException('99', $message);
         }
-        $offers = [];
-        $codes = [];
+        $offers = new CatalogSnapshot;
         foreach ($rows as $row) {
             if (! is_array($row)) {
                 throw new H2hException('99', 'Baris katalog tidak valid.');
@@ -214,12 +219,6 @@ class CatalogSyncService
                 }
                 $record[$field] = trim($value);
             }
-            $code = $record['buyer_sku_code'];
-            $identity = mb_strtolower($code);
-            if (isset($codes[$identity])) {
-                throw new H2hException('99', 'Ada kode pembeli ganda. Periksa pemetaan di akun Buyer.');
-            }
-            $codes[$identity] = true;
             foreach (['buyer_product_status', 'seller_product_status', 'unlimited_stock'] as $field) {
                 if (! is_bool($row[$field] ?? null)) {
                     throw new H2hException('99', 'Status atau stok katalog tidak valid.');
@@ -227,14 +226,19 @@ class CatalogSyncService
             }
             $cost = $row['price'] ?? null;
             $stock = $row['stock'] ?? null;
-            if (! $this->wholeNumber($cost) || (int) $cost > 1000000000 || (! $row['unlimited_stock'] && ! $this->wholeNumber($stock))) {
+            if (! $this->wholeNumber($cost) || (int) $cost > (($row['terms']['type'] ?? null) === 'sosmed' ? H2hPricing::MAX_PRICE : 1000000000) || (! $row['unlimited_stock'] && ! $this->wholeNumber($stock))) {
                 throw new H2hException('99', 'Harga atau stok katalog tidak valid. Perubahan dibatalkan.');
             }
-            $offers[$code] = [...$record, 'cost' => (int) $cost,
+            if (! $offers->append([...$record, 'cost' => (int) $cost,
                 'available' => $cost > 0 && $row['buyer_product_status'] && $row['seller_product_status']
                     && ($row['unlimited_stock'] || (int) $stock > 0),
                 'terms' => $row['terms'] ?? null,
-            ];
+            ])) {
+                throw new H2hException('99', 'Ada kode pembeli ganda. Periksa pemetaan di akun Buyer.');
+            }
+        }
+        if (! count($offers)) {
+            throw new H2hException('99', 'Katalog kosong atau tidak valid. Harga terakhir dipertahankan.');
         }
 
         return $offers;
@@ -245,10 +249,10 @@ class CatalogSyncService
         return (is_int($value) || is_string($value)) && ctype_digit((string) $value);
     }
 
-    private function storeOffers(int $id, string $mode, string $source, array $offers): void
+    private function storeOffers(int $id, string $mode, string $source, CatalogSnapshot $offers): void
     {
         $now = now();
-        foreach (array_chunk($offers, 100) as $batch) {
+        foreach ($offers->batches(100) as $batch) {
             $records = array_map(fn ($offer) => [
                 ...$offer, 'terms' => $offer['terms'] === null ? null : json_encode($offer['terms'], JSON_THROW_ON_ERROR), 'source' => $source, 'environment' => $mode, 'catalog_sync_id' => $id,
                 'created_at' => $now, 'updated_at' => $now,
@@ -267,7 +271,7 @@ class CatalogSyncService
      *
      * @return array<string, array{before: string, after: string}> kode terpetakan yang isinya berganti
      */
-    private function changedPackages(string $mode, string $source, array $offers): array
+    private function changedPackages(string $mode, string $source, CatalogSnapshot $offers): array
     {
         $changed = [];
         $label = fn (string $brand, string $name) => trim(preg_replace('/\s+/u', ' ', $brand.' · '.$name));
@@ -275,7 +279,7 @@ class CatalogSyncService
             ->on('s.supplier', '=', 'o.source')->on('s.buyer_sku_code', '=', 'o.buyer_sku_code'))
             ->where('o.source', $source)->where('o.environment', $mode)->get(['o.buyer_sku_code', 'o.brand', 'o.product_name']);
         foreach ($known as $old) {
-            $offer = $offers[$old->buyer_sku_code] ?? null;
+            $offer = $offers->get($old->buyer_sku_code);
             $before = $label($old->brand, $old->product_name);
             $after = $offer ? $label($offer['brand'], $offer['product_name']) : $before;
             if (mb_strtolower($before) !== mb_strtolower($after)) {
@@ -291,12 +295,12 @@ class CatalogSyncService
      *
      * @return array<string, array{name: string, brand: string}>
      */
-    private function renamed(string $mode, string $source, array $offers): array
+    private function renamed(string $mode, string $source, CatalogSnapshot $offers): array
     {
         $renamed = [];
         $known = DB::table('catalog_offers')->where('source', $source)->where('environment', $mode)->select('buyer_sku_code', 'product_name', 'brand');
-        foreach ($known->cursor() as $old) {
-            $offer = $offers[$old->buyer_sku_code] ?? null;
+        foreach ($known->addSelect('id')->lazyById(500) as $old) {
+            $offer = $offers->get($old->buyer_sku_code);
             if ($offer && [$offer['product_name'], $offer['brand']] !== [$old->product_name, $old->brand]) {
                 $renamed[$old->buyer_sku_code] = ['name' => $old->product_name, 'brand' => $old->brand];
             }
@@ -305,7 +309,7 @@ class CatalogSyncService
         return $renamed;
     }
 
-    private function updateMappings(string $mode, string $source, array $offers, array $changed, array $renamed): array
+    private function updateMappings(string $mode, string $source, CatalogSnapshot $offers, array $changed, array $renamed): array
     {
         $stats = ['received' => count($offers), 'mapped' => 0, 'repriced' => 0, 'unavailable' => 0];
         $rules = H2hPricing::rules($mode);
@@ -325,7 +329,7 @@ class CatalogSyncService
                         if ($seller->supplier !== $source) {
                             continue;
                         }
-                        $offer = $offers[$seller->buyer_sku_code] ?? null;
+                        $offer = $offers->get($seller->buyer_sku_code);
                         if ($offer) {
                             $stats['mapped']++;
                             $seller->seller_name = $offer['seller_name'];
@@ -335,20 +339,21 @@ class CatalogSyncService
                             if ($offer['terms'] !== null) {
                                 $seller->terms = $offer['terms'];
                                 // Isian yang berubah di pemasok harus diminta dengan format baru sejak pesanan berikutnya.
-                                if (! $product->locked && $offer['terms']['input'] !== null) {
+                                if (! $product->locked && $offer['terms']['input'] !== null
+                                    && $product->perThousand() === ($offer['terms']['type'] === 'sosmed')) {
                                     $product->fill(OmnisakuOffer::attributes($offer['terms']));
                                 }
                             }
                         }
-                        if (! $product->locked && isset($renamed[$seller->buyer_sku_code])) {
+                        if (! $product->locked && isset($renamed[$seller->buyer_sku_code]) && ! isset($offer['terms']['held'])) {
                             // Nama yang sudah ditulis ulang admin tidak lagi sama dengan nama lamanya, jadi dibiarkan.
-                            foreach (['name' => ['product_name', 120], 'brand' => ['brand', 100]] as $field => [$key, $limit]) {
+                            foreach (['name' => ['product_name', $product->perThousand() ? 190 : 120], 'brand' => ['brand', 100]] as $field => [$key, $limit]) {
                                 if (Str::limit($renamed[$seller->buyer_sku_code][$field], $limit, '') === $product->$field) {
                                     $product->$field = Str::limit($offer[$key], $limit, '');
                                 }
                             }
                         }
-                        $seller->is_active = $offer['available'] ?? false;
+                        $seller->is_active = ($offer['available'] ?? false) && SocialInput::compatible($product, $offer['terms']);
                         if (isset($changed[$seller->buyer_sku_code])) {
                             $package = $changed[$seller->buyer_sku_code];
                             // Blokir admin tidak pernah dibuka sinkronisasi, jadi kode ini menunggu keputusan manusia.

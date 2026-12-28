@@ -65,6 +65,15 @@ final class ProductVariant
                 $condition = 'Buka data produk dari detail pesanan setelah transaksi berhasil.';
             }
         }
+        if (($min = data_get($product, 'min_qty')) !== null) {
+            $range = number_format((int) $min, 0, ',', '.').' sampai '.number_format((int) data_get($product, 'max_qty'), 0, ',', '.');
+            $extra = data_get($product, 'extra_data') ?? SocialInput::describe(data_get($product, 'extra_input'));
+            $facts = [...$facts, 'Jenis layanan' => SocialService::TYPES[data_get($product, 'service')] ?? null, 'Satuan harga' => 'Per 1.000',
+                'Jumlah pesanan' => $range, 'Contoh tujuan' => SocialService::target(data_get($product, 'service')),
+                'Isian tambahan' => $extra === null ? null : $extra['label'].'. '.$extra['help']];
+            $summary = 'Jumlah '.$range;
+            $condition = 'Akun atau konten tujuan harus publik sampai pesanan selesai. Jangan memesan layanan yang sama untuk tujuan yang sama sebelum pesanan pertama selesai.';
+        }
         $facts['Format tujuan'] = $format;
         if ($zone !== null) {
             $facts['Wajib diisi'] = $target.' dan '.$zone.' di kolom terpisah.';

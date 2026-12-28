@@ -109,6 +109,15 @@ echo DB::selectOne('select connection_id() as id')->id."\n";
 flush();
 
 $result = match ($op['mode']) {
+    'social-status' => (function () use ($op) {
+        config(['h2h.driver' => 'omnisaku', 'h2h.shared_account' => false,
+            'partners.omnisaku' => ['mode' => 'live', 'orders' => false, 'directory' => $op['directory']]]);
+        Http::fake(['https://omnisaku.com/api/partner/v1/h2h/status' => Http::response([
+            'success' => true, 'environment' => 'live', 'data' => $op['response'],
+        ])]);
+
+        return app(TransactionProcessor::class)->refreshPartnerOrder($op['response']['reference']) ? 'ok' : 'rejected';
+    })(),
     'prune' => (function () {
         app(LogRetention::class)->prune([], false);
 
