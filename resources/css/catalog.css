@@ -49,8 +49,32 @@
     overflow-wrap: anywhere;
     text-wrap: balance;
 }
+.brand-card .card-market {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+    margin: 0.45rem auto 0;
+    color: #392dad;
+    font-weight: 710;
+    font-size: 0.82rem;
+    overflow-wrap: anywhere;
+}
+.brand-card .card-market .region-flag {
+    flex: none;
+}
+.brand-results:has(.card-market) {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr));
+}
+@media (max-width: 700px) {
+    .brand-results:has(.card-market),
+    .public-brand-grid:has(.card-market),
+    .brand-grid:has(.card-market) {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
 .brand-card small {
-    font-size: 0.71rem;
+    font-size: 0.75rem;
     font-weight: 560;
     color: var(--sks-muted);
 }

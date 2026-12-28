@@ -90,6 +90,32 @@ class ServiceRegionTest extends TestCase
         $this->assertEquals($before, DB::table('products')->orderBy('id')->get(['sku', 'brand', 'name', 'status', 'updated_at'])->all());
     }
 
+    public function test_search_and_service_cards_open_the_exact_market_without_inflating_product_totals(): void
+    {
+        $this->offer('ML14MY', 'Mobile Legends 14 Diamonds (Malaysia)');
+        $this->offer('ML15MY', 'Mobile Legends 15 Diamonds (Malaysia)');
+        $this->offer('ML1SG', 'Mobile Legends 12 Diamonds (Singapura)');
+        $this->offer('ML1BR', 'Mobile Legends 22 Diamonds (Brasil)')->update(['status' => 'inactive']);
+        $this->offer('ML1ADV', '40 Diamonds', 20000, 'Mobile Legends Adventure');
+        $this->offer('FFTH', 'Free Fire 70 Diamonds', 20000, 'Free Fire')->update(['region' => 'th']);
+        $home = $this->get('/')->assertOk();
+        $cards = collect($home->viewData('directory'));
+        $ml = $cards->where('name', 'Mobile Legends');
+        $this->assertSame(['id' => 2, 'my' => 2, 'sg' => 1], $ml->pluck('total', 'region')->all());
+        $this->assertSame(['Indonesia', 'Malaysia', 'Singapura'], $ml->pluck('market')->all());
+        $this->assertSame(['Reguler', 'Thailand'], $cards->where('name', 'Free Fire')->pluck('market')->all());
+        $this->assertSame(1, $cards->where('name', 'Mobile Legends Adventure')->count());
+        $this->assertSame($home->viewData('totals')['game'], $cards->where('type', 'game')->sum('total'));
+        foreach ($ml as $item) {
+            $response = $this->get($item['url'])->assertOk()->assertViewHas('region', $item['region']);
+            $this->assertSame($item['total'], $response->viewData('products')->total());
+        }
+        $this->get('/produk/game')->assertOk()->assertSee('brand=Mobile%20Legends&amp;region=my', false);
+        $this->get('/katalog/game')->assertOk()->assertSee('/katalog/game/mobile-legends?region=my', false);
+        $this->assertSame(1, substr_count($this->get('/sitemap.xml')->getContent(), '/katalog/game/mobile-legends</loc>'));
+        $this->actingAs(User::factory()->create())->get('/beli?layanan=game')->assertSee('brand=Mobile%20Legends&amp;region=my', false);
+    }
+
     public function test_every_variant_discloses_its_own_package_region_and_required_target_fields(): void
     {
         $this->offer('MY86', 'Mobile Legends 78 + 8 Diamonds (Malaysia)');

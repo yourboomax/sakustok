@@ -80,10 +80,8 @@
                         </div>
                         <div class="public-brand-grid">
                             @foreach (isset($typeFilter) ? $brands : $brands->take(12) as $item)
-                                <a class="brand-card" href="{{ route('prices.public', ['kategori' => $type, 'brand' => $item->brand]) }}">
-                                    <x-brand-logo :brand="$item->brand" :$type size="60" />
-                                    <strong>{{ ServiceBrand::label($item->brand) }}</strong>
-                                    <small>{{ number_format($item->total, 0, ',', '.') }} produk</small>
+                                <a class="brand-card" href="{{ route('prices.public', ['kategori' => $type, 'brand' => $item->brand, 'region' => $item->region]) }}">
+                                    <x-brand-card-content :brand="$item->brand" :$type :region="$item->region" :total="$item->total" />
                                 </a>
                             @endforeach
                         </div>

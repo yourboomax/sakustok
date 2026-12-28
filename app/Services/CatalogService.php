@@ -39,12 +39,13 @@ class CatalogService
     /** Ringkasan layanan per kategori: [kategori => [[brand, jumlah produk], ...]]. */
     public function brands(string $mode, array $slugs = []): array
     {
-        return DB::table('products as p')->whereNull('p.deleted_at')->join('categories as c', 'c.id', '=', 'p.category_id')
+        $query = DB::table('products as p')->whereNull('p.deleted_at')->join('categories as c', 'c.id', '=', 'p.category_id')
             ->where('p.environment', $this->environment($mode))->whereNotNull('p.brand')
             ->when($slugs, fn ($query) => $query->whereIn('c.slug', $slugs))
-            ->groupBy('c.type', 'p.brand')->orderBy('c.type')->orderBy('p.brand')
-            ->get(['c.type', 'p.brand', DB::raw('COUNT(*) AS total')])
-            ->groupBy('type')->map(fn ($rows) => $rows->map(fn ($row) => ['brand' => $row->brand, 'total' => (int) $row->total])->values()->all())
+            ->orderBy('c.type')->orderBy('p.brand');
+
+        return GameRegion::cards($query, ['c.type', 'p.brand'])
+            ->groupBy('type')->map(fn ($rows) => $rows->map(fn ($row) => ['brand' => $row->brand, 'total' => (int) $row->total, 'region' => $row->region])->values()->all())
             ->all();
     }
 

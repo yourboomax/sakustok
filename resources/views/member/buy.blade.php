@@ -56,16 +56,15 @@
                         @if ($brands)
                             <div class="brand-grid" data-live-links>
                                 @foreach ($brands as $item)
-                                    @php($name = ServiceBrand::label($item['brand']))
-                                    <a class="brand-card" href="{{ route('orders.create', ['layanan' => $initialCategory, 'brand' => $item['brand'], 'jenis' => $initialSection]) }}"
-                                       x-show="!q || @js(mb_strtolower($item['brand'].' '.$name)).includes(q.trim().toLowerCase())">
-                                        <x-brand-logo :brand="$item['brand']" :type="$initialCategory" size="60" />
-                                        <span class="brand-name">{{ $name }}</span>
-                                        <small>{{ number_format($item['total'], 0, ',', '.') }} produk</small>
+                                    <a class="brand-card" href="{{ route('orders.create', ['layanan' => $initialCategory, 'brand' => $item['brand'], 'jenis' => $initialSection, 'region' => $item['region']]) }}"
+                                       data-label="{{ ServiceBrand::label($item['brand']) }}" data-region="{{ $item['region'] }}"
+                                       data-market="{{ $item['region'] ? GameRegion::label($item['region'], $item['brand']) : '' }}"
+                                       x-show="!q || $matchesService($el.dataset.label, $el.dataset.market, $el.dataset.region, q)">
+                                        <x-brand-card-content :brand="$item['brand']" :type="$initialCategory" :region="$item['region']" :total="$item['total']" />
                                     </a>
                                 @endforeach
                             </div>
-                            <p class="sks-empty" x-cloak x-show="q && ![...$root.querySelectorAll('.brand-card')].some(card => card.textContent.toLowerCase().includes(q.trim().toLowerCase()))">Layanan tidak ditemukan. Coba kata lain atau cari SKU di <a class="font-bold text-indigo-700 underline" href="{{ route('prices.index') }}">Daftar harga</a>.</p>
+                            <p class="sks-empty" x-cloak x-show="q && ![...$root.querySelectorAll('.brand-card')].some(card => $matchesService(card.dataset.label, card.dataset.market, card.dataset.region, q))">Layanan tidak ditemukan. Coba kata lain atau cari SKU di <a class="font-bold text-indigo-700 underline" href="{{ route('prices.index') }}">Daftar harga</a>.</p>
                         @else
                             <p class="sks-empty">Belum ada produk di kategori ini.</p>
                         @endif

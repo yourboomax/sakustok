@@ -35,9 +35,7 @@ class CompanyService
             // Mode tak dikenali. Halaman publik tetap dapat dibuka tanpa penawaran.
             return [];
         }
-        $rows = $query
-            ->groupBy('c.type', 'p.brand')->orderBy('p.brand')
-            ->get(['c.type', 'p.brand', DB::raw('COUNT(*) AS total')]);
+        $rows = GameRegion::cards($query->orderBy('p.brand'), ['c.type', 'p.brand']);
 
         return $rows->groupBy('type')->all();
     }
@@ -49,26 +47,27 @@ class CompanyService
         $directory = [];
         $totals = array_fill_keys(array_keys($categories), 0);
         try {
-            $rows = $this->sellable()->whereIn('c.type', array_keys($categories))
-                ->groupBy('c.type', 'c.slug', 'c.name', 'p.brand')->orderBy('p.brand')->orderBy('c.slug')
-                ->get(['c.type', 'c.slug', 'c.name as category', 'p.brand', DB::raw('COUNT(*) AS total')]);
+            $rows = GameRegion::cards($this->sellable()->whereIn('c.type', array_keys($categories))->orderBy('p.brand')->orderBy('c.slug'),
+                ['c.type', 'c.slug', 'c.name', 'p.brand']);
         } catch (H2hException) {
             return compact('categories', 'directory', 'totals');
         }
         foreach ($rows as $row) {
             $url = preg_match('/^[a-z0-9-]{1,40}$/D', $row->slug)
-                ? route('catalog.brand', [$row->slug, Seo::slug($row->brand)])
+                ? route('catalog.brand', [$row->slug, Seo::slug($row->brand), 'region' => $row->region])
                 : route('products.type', $row->type);
             $totals[$row->type] += (int) $row->total;
             $directory[] = [
-                'type' => $row->type, 'slug' => $row->slug, 'category' => CategoryLabel::for($row->slug, $row->category),
+                'type' => $row->type, 'slug' => $row->slug, 'category' => CategoryLabel::for($row->slug, $row->name),
                 'name' => $row->brand, 'total' => (int) $row->total, 'url' => $url,
                 'label' => ServiceBrand::label($row->brand),
+                ...($row->region ? ['region' => $row->region, 'market' => GameRegion::label($row->region, $row->brand)] : []),
                 'logo' => ($logo = ServiceBrand::logo($row->brand)) === null ? null : asset($logo),
             ];
         }
-        // Satu merek dapat ada di beberapa kategori. Yang produknya paling banyak mewakili merek itu di daftar awal.
-        usort($directory, fn (array $a, array $b) => [ServiceBrand::order($a['name']), $b['total']] <=> [ServiceBrand::order($b['name']), $a['total']]);
+        // Pertahankan urutan wilayah, bukan urutan besar kecilnya jumlah paket.
+        usort($directory, fn (array $a, array $b) => [ServiceBrand::order($a['name']), isset($a['region']) ? 0 : -$a['total']]
+            <=> [ServiceBrand::order($b['name']), isset($b['region']) ? 0 : -$b['total']]);
 
         return compact('categories', 'directory', 'totals');
     }
@@ -77,14 +76,13 @@ class CompanyService
      * Satu kategori untuk halaman /produk/{kategori}, atau null bila tidak ada produk siap jual.
      * Slug kategori dibatasi huruf, angka, dan tanda hubung agar aman dipakai di URL.
      */
-    public function category(string $slug): ?array
+    public function category(string $slug, bool $byRegion = false): ?array
     {
         if (! preg_match('/\A[a-z0-9-]{1,40}\z/D', $slug)) {
             return null;
         }
-        $rows = $this->sellable()->where('c.slug', $slug)
-            ->groupBy('c.id', 'c.slug', 'c.name', 'c.type', 'p.brand')->orderBy('p.brand')
-            ->get(['c.slug', 'c.name', 'c.type', 'p.brand', DB::raw('COUNT(*) AS total')]);
+        $rows = GameRegion::cards($this->sellable()->where('c.slug', $slug)->orderBy('p.brand'),
+            ['c.slug', 'c.name', 'c.type', 'p.brand'], $byRegion);
 
         return $rows->isEmpty() ? null : [
             'slug' => $rows[0]->slug, 'name' => CategoryLabel::for($rows[0]->slug, $rows[0]->name), 'type' => $rows[0]->type, 'brands' => $rows,

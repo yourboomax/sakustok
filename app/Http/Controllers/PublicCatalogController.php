@@ -43,7 +43,7 @@ class PublicCatalogController extends Controller
 
     public function category(string $category, CompanyService $company): View
     {
-        $found = $company->category($category);
+        $found = $company->category($category, byRegion: true);
         abort_if($found === null, 404);
 
         return view('catalog', [
@@ -57,8 +57,9 @@ class PublicCatalogController extends Controller
                 ['name' => $found['name'], 'url' => Seo::url('katalog/'.$found['slug'])],
             ],
             'brands' => $found['brands']->sortBy(fn ($row) => ServiceBrand::order($row->brand))->map(fn ($row) => [
-                'name' => ServiceBrand::label($row->brand), 'brand' => $row->brand, 'slug' => Seo::slug($row->brand), 'total' => (int) $row->total,
-                'url' => Seo::url('katalog/'.$found['slug'].'/'.Seo::slug($row->brand)),
+                'name' => ServiceBrand::label($row->brand).($row->region ? ' · '.GameRegion::label($row->region, $row->brand) : ''),
+                'brand' => $row->brand, 'region' => $row->region, 'total' => (int) $row->total,
+                'url' => Seo::url('katalog/'.$found['slug'].'/'.Seo::slug($row->brand)).($row->region ? '?region='.rawurlencode($row->region) : ''),
             ])->values(),
             'category' => $found,
         ]);
