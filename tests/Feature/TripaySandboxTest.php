@@ -3,8 +3,11 @@
 namespace Tests\Feature;
 
 use App\Models\User;
+use App\Services\Deposits\DepositAmounts;
+use App\Services\Deposits\DepositTariff;
 use App\Services\Deposits\TripayDriver;
 use App\Services\Deposits\TripaySandbox;
+use App\Services\H2hException;
 use App\Services\TradingMode;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
@@ -39,6 +42,18 @@ class TripaySandboxTest extends TestCase
 
     private int $matches = 1;
 
+    private string $method = 'MANDIRIVA';
+
+    private int $customer = 0;
+
+    private int $merchant = 4250;
+
+    private array $channels = [
+        ['active' => true, 'code' => 'MANDIRIVA', 'name' => 'Mandiri Virtual Account'],
+        ['active' => true, 'code' => 'BRIVA', 'name' => 'BRI Virtual Account', 'minimum_amount' => 11000],
+        ['active' => true, 'code' => 'QRIS2', 'name' => 'QRIS', 'maximum_amount' => 5000000],
+    ];
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -53,14 +68,17 @@ class TripaySandboxTest extends TestCase
             $this->assertTrue($request->hasHeader('Authorization', 'Bearer DEV-test'));
             $this->assertStringStartsWith(self::API, $request->url());
             $path = explode('?', substr($request->url(), strlen(self::API)))[0];
-            if ($path === 'merchant/fee-calculator') {
+            if ($path === 'merchant/payment-channel') {
                 $this->assertSame('GET', $request->method());
-                $this->assertSame('MANDIRIVA', $request['code']);
-                $data = [['code' => 'MANDIRIVA', 'total_fee' => ['customer' => 0, 'merchant' => 4250]]];
+                $data = $this->channels;
+            } elseif ($path === 'merchant/fee-calculator') {
+                $this->assertSame('GET', $request->method());
+                $this->assertSame($this->method, $request['code']);
+                $data = [['code' => $this->method, 'total_fee' => ['customer' => $this->customer, 'merchant' => $this->merchant]]];
             } elseif ($path === 'transaction/create') {
                 $this->sends++;
                 $this->assertSame('POST', $request->method());
-                $this->assertSame('MANDIRIVA', $request['method']);
+                $this->assertSame($this->method, $request['method']);
                 $this->assertSame('sakustok-sandbox@example.com', $request['customer_email']);
                 $this->assertSame('http://localhost/api/tripay/callback', $request['callback_url']);
                 $this->assertSame('http://localhost/deposit/verifikasi-tripay/'.$request['merchant_ref'], $request['return_url']);
@@ -69,10 +87,11 @@ class TripaySandboxTest extends TestCase
                 $this->assertSame(hash_hmac('sha256', 'TEST'.$request['merchant_ref'].'50000', self::TEST_KEY), $request['signature']);
                 $data = $this->transaction = $changes + [
                     'reference' => 'UJI001', 'merchant_ref' => $request['merchant_ref'],
-                    'customer_email' => $request['customer_email'], 'payment_method' => 'MANDIRIVA',
+                    'customer_email' => $request['customer_email'], 'payment_method' => $this->method,
                     'callback_url' => $request['callback_url'], 'return_url' => $request['return_url'],
                     'status' => 'UNPAID', 'pay_code' => '00123456789', 'expired_time' => $request['expired_time'],
-                    'amount' => 50000, 'fee_merchant' => 4250, 'fee_customer' => 0, 'total_fee' => 4250, 'amount_received' => 45750,
+                    'amount' => 50000 + $this->customer, 'fee_merchant' => $this->merchant, 'fee_customer' => $this->customer,
+                    'total_fee' => $this->merchant + $this->customer, 'amount_received' => 50000 - $this->merchant,
                 ];
                 if ($timeout) {
                     return Http::failedConnection()($request);
@@ -88,7 +107,7 @@ class TripaySandboxTest extends TestCase
                 $this->detailReads++;
                 $this->assertSame('transaction/detail', $path);
                 $this->assertSame('GET', $request->method());
-                $this->assertSame('UJI001', $request['reference']);
+                $this->assertSame($this->transaction['reference'], $request['reference']);
                 $data = $this->detailChanges + ['status' => $this->status, 'paid_at' => $this->status === 'PAID' ? now()->timestamp : null] + $this->transaction;
             }
 
@@ -98,7 +117,7 @@ class TripaySandboxTest extends TestCase
 
     private function preview(): string
     {
-        return $this->post(self::PAGE.'/rincian', ['amount' => 50000])->assertOk()
+        return $this->post(self::PAGE.'/rincian', ['amount' => 50000, 'method' => $this->method])->assertOk()
             ->assertSee('Rp50.000')->assertSee('Buat tagihan')->assertDontSee(self::TEST_KEY)
             ->viewData('review')['quote'];
     }
@@ -117,9 +136,10 @@ class TripaySandboxTest extends TestCase
     {
         $body = json_encode($changes + [
             'merchant_ref' => $this->transaction['merchant_ref'] ?? 'UNKNOWN', 'reference' => 'UJI001',
-            'payment_method_code' => 'MANDIRIVA', 'is_closed_payment' => 1,
-            'total_amount' => 50000, 'fee_customer' => 0, 'fee_merchant' => 4250, 'total_fee' => 4250,
-            'amount_received' => 45750, 'status' => 'PAID', 'paid_at' => now()->timestamp,
+            'payment_method_code' => $this->method, 'is_closed_payment' => 1,
+            'total_amount' => 50000 + $this->customer, 'fee_customer' => $this->customer, 'fee_merchant' => $this->merchant,
+            'total_fee' => $this->customer + $this->merchant, 'amount_received' => 50000 - $this->merchant,
+            'status' => 'PAID', 'paid_at' => now()->timestamp,
         ], JSON_THROW_ON_ERROR);
 
         return $this->call('POST', $path, [], [], [], [
@@ -168,7 +188,8 @@ class TripaySandboxTest extends TestCase
         $this->actingAs($member)->get('/deposit')->assertOk()->assertSee('TriPay Sandbox')
             ->assertSee('Jangan transfer uang')->assertSee('Pilih nominal')->assertSee('Mandiri Virtual Account')
             ->assertSee('Periksa rincian')->assertDontSee('Buka simulasi')->assertDontSee('Belum ada metode pembayaran')
-            ->assertSee(route('tripay.sandbox.review'), false)->assertDontSee('name="method"', false);
+            ->assertSee(route('tripay.sandbox.review'), false)->assertSee('name="method"', false)
+            ->assertSee('BRI Virtual Account')->assertSee('QRIS');
         $ref = $this->issue();
         $this->assertStringStartsWith('SKS-DEP-', $ref);
         $this->get('/deposit')->assertSee('Lihat tagihan')->assertSee(route('tripay.sandbox.show', $ref), false)->assertDontSee('Pilih nominal');
@@ -179,6 +200,150 @@ class TripaySandboxTest extends TestCase
         $this->actingAs(User::factory()->unverified()->create())->get(self::PAGE)->assertForbidden();
         $this->actingAs(User::factory()->create(['status' => 'frozen']))->get(self::PAGE)->assertForbidden();
         $this->actingAs($member)->get(self::PAGE.'/'.$ref)->assertOk();
+        $this->noMoney();
+    }
+
+    public function test_only_active_merchant_channels_with_eligible_amounts_can_issue_an_invoice(): void
+    {
+        $this->channels[] = ['active' => false, 'name' => 'Disabled VA', 'code' => 'BNIVA'];
+        $this->channels[] = ['active' => true, 'name' => 'Outside VA', 'code' => 'BCAVA', 'minimum_amount' => 500000];
+        $this->channels[] = ['active' => true, 'name' => '<img src=bad>', 'code' => 'BAD'];
+        $this->channels[1]['minimum_amount'] = 100000;
+        $this->gateway();
+        $this->actingAs(User::factory()->create());
+        $page = $this->get(self::PAGE)->assertOk()->assertSee('QRIS')->assertSee('BRI Virtual Account')
+            ->assertDontSee('Disabled VA')->assertDontSee('Outside VA')->assertDontSee('src=bad');
+        $this->assertSame([100000, 250000], $page->viewData('channels')['BRIVA']['amounts']);
+        $this->post(self::PAGE.'/rincian', ['amount' => 50000])->assertSessionHasErrors('method');
+        foreach (['BNIVA', 'BCAVA', 'BRIVA', 'BAD', 'UNKNOWN', 'QRIS'] as $method) {
+            $this->post(self::PAGE.'/rincian', ['amount' => 50000, 'method' => $method])->assertSessionHasErrors('h2h');
+        }
+        $this->assertSame(0, $this->sends);
+        $this->noMoney();
+    }
+
+    public function test_unavailable_channel_feed_does_not_invent_a_payment_method(): void
+    {
+        Http::fake([self::API.'merchant/payment-channel' => Http::response([], 503)]);
+        $this->actingAs(User::factory()->create())->get('/deposit')->assertOk()->assertSee('Muat ulang')
+            ->assertDontSee('Mandiri Virtual Account')->assertDontSee('Periksa rincian');
+        $this->post(self::PAGE.'/rincian', ['amount' => 50000, 'method' => 'MANDIRIVA'])->assertSessionHasErrors('h2h');
+        $this->assertDatabaseCount(self::TABLE, 0);
+        $this->noMoney();
+    }
+
+    public function test_method_consent_availability_and_fees_are_rechecked_before_issue(): void
+    {
+        $this->gateway();
+        $this->actingAs(User::factory()->create());
+        $payload = ['quote' => $this->preview(), 'terms' => '1'];
+        $this->post(self::PAGE.'/tagihan', $payload + ['method' => 'BRIVA'])->assertSessionHasErrors('method');
+        $this->channels[0]['active'] = false;
+        $this->post(self::PAGE.'/tagihan', $payload)->assertSessionHasErrors('sandbox');
+        $this->channels[0]['active'] = true;
+        $this->merchant++;
+        $this->post(self::PAGE.'/tagihan', $payload)->assertSessionHasErrors('sandbox');
+        $this->merchant--;
+        $this->customer++;
+        $this->post(self::PAGE.'/tagihan', $payload)->assertSessionHasErrors('sandbox');
+        $this->assertSame(0, $this->sends);
+        $this->assertDatabaseCount(self::TABLE, 0);
+        $this->noMoney();
+    }
+
+    public function test_bri_is_preserved_for_status_and_callback_after_channel_deactivation(): void
+    {
+        $this->method = 'BRIVA';
+        $this->gateway();
+        $this->actingAs(User::factory()->create());
+        $ref = $this->issue();
+        $this->channels = [];
+        $this->get(self::PAGE.'/'.$ref)->assertSee('Nomor VA BRI')->assertSee('00123456789')->assertDontSee('Mandiri');
+        $this->notify(['payment_method_code' => 'MANDIRIVA'])->assertConflict();
+        $this->detailChanges = ['payment_method' => 'MANDIRIVA'];
+        $this->post(self::PAGE.'/'.$ref.'/status')->assertSessionHasErrors('h2h');
+        $this->assertDatabaseHas(self::TABLE, ['method' => 'BRIVA', 'status' => 'unpaid']);
+        $this->notify()->assertOk();
+        $this->assertDatabaseHas(self::TABLE, ['method' => 'BRIVA', 'status' => 'paid']);
+        $this->noMoney();
+    }
+
+    public function test_qris_uses_the_sandbox_breakdown_and_a_verified_dynamic_code_without_credit(): void
+    {
+        $this->method = 'QRIS2';
+        $this->customer = 1100;
+        $this->merchant = 0;
+        $qr = '00020101021253033605405511005802ID63049002';
+        $this->gateway(['qr_string' => $qr, 'pay_code' => null]);
+        $this->actingAs(User::factory()->create());
+        $review = $this->post(self::PAGE.'/rincian', ['method' => 'QRIS2', 'amount' => 50000])
+            ->assertOk()->assertSee('QRIS')->assertSee('Rp1.100')->assertSee('Rp51.100')->assertDontSee('Mandiri');
+        $this->post(self::PAGE.'/tagihan', ['terms' => 1, 'quote' => $review->viewData('review')['quote']])->assertRedirect();
+        $ref = $this->transaction['merchant_ref'];
+        $this->assertDatabaseHas(self::TABLE, ['method' => 'QRIS2', 'fee_customer' => 1100, 'status' => 'unpaid']);
+        $this->assertStringNotContainsString($qr, DB::table(self::TABLE)->value('payment_code'));
+        $this->get(self::PAGE.'/'.$ref)->assertOk()->assertSee($qr)->assertSee('Unduh QRIS')->assertDontSee('Nomor VA');
+        $this->notify(['total_amount' => 50000])->assertConflict();
+        $this->notify(['payment_method_code' => 'QRIS'])->assertConflict();
+        $this->notify()->assertOk();
+        $this->notify()->assertOk();
+        $this->get(self::PAGE.'/'.$ref)->assertSee('Pembayaran berhasil')->assertDontSee($qr);
+        $this->noMoney();
+        $this->expectException(H2hException::class);
+        DepositAmounts::quote(DepositTariff::withoutFees(), 'QRIS2', 50000, 1100, 0, 0);
+    }
+
+    #[TestWith(['00020101021253033605405500005802ID6304AE00'])]
+    #[TestWith(['00020101021253033605405511005802ID63049003'])]
+    #[TestWith([null])]
+    public function test_invalid_qr_and_external_images_are_not_displayed(?string $code): void
+    {
+        $this->method = 'QRIS2';
+        $this->customer = 1100;
+        $this->merchant = 0;
+        $this->gateway(['qr_string' => $code, 'qr_url' => 'https://example.org/untrusted', 'pay_code' => null]);
+        $this->actingAs(User::factory()->create());
+        $ref = $this->issue();
+        $this->get(self::PAGE.'/'.$ref)->assertSee('Cari tagihan')->assertDontSee('Unduh QRIS')->assertDontSee('example.org');
+        $this->assertDatabaseHas(self::TABLE, ['status' => 'review', 'payment_code' => null]);
+        $this->noMoney();
+    }
+
+    public function test_qris_recovery_reuses_the_same_order_and_never_displays_another_channel(): void
+    {
+        $this->method = 'QRIS2';
+        $this->gateway(['qr_string' => '00020101021253033605405500005802ID6304AE00', 'pay_code' => null], true);
+        $this->actingAs(User::factory()->create());
+        $ref = $this->issue();
+        $this->detailChanges = ['payment_method' => 'BRIVA'];
+        $this->post(self::PAGE.'/'.$ref.'/status')->assertSessionHasErrors('h2h');
+        $this->detailChanges = [];
+        $this->post(self::PAGE.'/'.$ref.'/status')->assertRedirect();
+        $this->get(self::PAGE.'/'.$ref)->assertSee('Unduh QRIS');
+        $this->status = 'PAID';
+        $this->post(self::PAGE.'/'.$ref.'/status')->assertRedirect();
+        $this->get(self::PAGE.'/'.$ref)->assertSee('Pembayaran berhasil')->assertDontSee('Unduh QRIS');
+        $this->assertSame(1, $this->sends);
+        $this->noMoney();
+    }
+
+    #[TestWith(['QRIS2', 'https://tripay.co.id/checkout/DEV-TEST0001', true])]
+    #[TestWith(['DANA', 'https://tripay.co.id/checkout/DEV-TEST0001', true])]
+    #[TestWith(['DANA', 'https://tripay.co.id/checkout/DEV-OTHER', false])]
+    #[TestWith(['QRIS2', 'https://tripay.co.id.example.org/checkout/DEV-TEST0001', false])]
+    public function test_hosted_payment_is_only_used_for_an_exact_sandbox_reference(string $method, string $url, bool $valid): void
+    {
+        $this->channels[] = ['active' => true, 'code' => 'DANA', 'name' => 'DANA'];
+        $this->method = $method;
+        $this->gateway(['reference' => 'DEV-TEST0001', 'checkout_url' => $url, 'qr_string' => null, 'pay_code' => null]);
+        $this->actingAs(User::factory()->create());
+        $ref = $this->issue();
+        $page = $this->get(self::PAGE.'/'.$ref)->assertOk();
+        if ($valid) {
+            $page->assertSee($url)->assertSee('rel="noopener noreferrer"', false)->assertDontSee('Nomor VA');
+        } else {
+            $page->assertDontSee($url)->assertSee('Cari tagihan');
+        }
         $this->noMoney();
     }
 

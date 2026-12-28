@@ -11,29 +11,28 @@
             <a href="{{ route('deposits.history') }}" class="sks-secondary"><x-sks-icon name="history" size="17" />Riwayat deposit</a>
         </x-slot:actions>
         @if (isset($tripayEntry))
-            <div class="fund-layout" x-data="{ nominal: {{ (int) $tripayEntry['amounts'][0] }} }" @change="if ($event.target.name === 'amount') nominal = Number($event.target.value)">
+            <div class="fund-layout" x-data="{ choice: null }" @tripay-choice="choice = $event.detail">
                 <section id="deposit" class="member-card fund-entry">
                     <div class="fund-title">
-                        <h2>Metode pembayaran</h2>
+                        <h2>Deposit TriPay</h2>
                         <span class="fund-balance"><x-sks-icon name="wallet" size="17" /><span class="sr-only">Saldo saat ini</span>Rp{{ number_format($balance, 0, ',', '.') }}</span>
                     </div>
                     <x-tripay-notice />
-                    <div class="flex items-center gap-2 text-sm font-bold"><x-sks-icon name="bank" size="21" />Mandiri Virtual Account</div>
                     @if ($tripayEntry['active'])
                         <p class="fund-caption">Anda masih memiliki tagihan aktif. Buka tagihan untuk melihat rincian dan status pembayaran.</p>
                         <a class="sks-primary w-full" href="{{ route('tripay.sandbox.show', $tripayEntry['active']) }}">Lihat tagihan</a>
                     @else
-                        <x-tripay-amounts :amounts="$tripayEntry['amounts']" />
+                        <x-tripay-amounts :amounts="$tripayEntry['amounts']" :channels="$tripayEntry['channels']" />
                     @endif
                 </section>
                 <section class="member-card fund-review">
                     <div class="fund-title"><h2>Rincian deposit</h2></div>
                     <dl class="fund-lines">
-                        <div><dt>Metode</dt><dd>Mandiri VA</dd></div>
                         <div><dt>Penyedia</dt><dd>TriPay</dd></div>
-                        @unless ($tripayEntry['active'])
-                            <div x-cloak class="fund-total"><dt>Nominal deposit</dt><dd x-text="'Rp' + nominal.toLocaleString('id-ID')"></dd></div>
-                        @endunless
+                        @if ($tripayEntry['channels'])
+                            <div x-cloak x-show="choice"><dt>Metode</dt><dd x-text="choice?.label"></dd></div>
+                            <div x-cloak x-show="choice" class="fund-total"><dt>Nominal deposit</dt><dd x-text="'Rp' + choice?.nominal.toLocaleString('id-ID')"></dd></div>
+                        @endif
                     </dl>
                     @unless ($tripayEntry['active'])
                         <p class="fund-caption">Biaya kanal dan total bayar ditampilkan sebelum Anda membuat tagihan.</p>

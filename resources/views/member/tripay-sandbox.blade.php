@@ -24,7 +24,7 @@
         </header>
         <section class="member-card fund-review" aria-labelledby="sandbox-title">
             <ol aria-label="Tahap deposit" class="flex gap-2 text-xs font-bold">
-                @foreach (['Nominal', 'Rincian', 'Tagihan'] as $label)
+                @foreach (['Pilihan', 'Rincian', 'Tagihan'] as $label)
                     <li @if ($loop->iteration === $step) aria-current="step" @endif
                         @class(['flex-1 border-t-4 pt-2', 'border-indigo-600 text-indigo-800' => $loop->iteration <= $step, 'border-slate-200 text-slate-600' => $loop->iteration > $step])>
                         {{ $loop->iteration }}. {{ $label }}
@@ -38,15 +38,15 @@
             @if ($errors->any())
                 <p role="alert" class="rounded-lg bg-rose-50 p-3 text-sm font-semibold text-rose-900">{{ $errors->first() }}</p>
             @endif
-            <div class="fund-title">
-                <h2 class="flex items-center gap-2"><x-sks-icon name="bank" size="21" />Mandiri Virtual Account</h2>
-                @if ($state)
-                    <span @class(['fund-balance' => $state === 'paid', 'fund-method' => $state !== 'paid']) role="status">{{ $labels[$state] }}</span>
-                @endif
-            </div>
             @if (isset($amounts))
-                <x-tripay-amounts :amounts="$amounts" />
+                <x-tripay-amounts :amounts="$amounts" :channels="$channels" />
             @else
+                <div class="fund-title">
+                    <h2 class="flex items-center gap-2"><x-sks-icon :name="$summary['kind']" size="21" />{{ $summary['label'] }}</h2>
+                    @if ($state)
+                        <span @class(['fund-balance' => $state === 'paid', 'fund-method' => $state !== 'paid']) role="status">{{ $labels[$state] }}</span>
+                    @endif
+                </div>
                 <dl class="fund-lines">
                     <div><dt>Nominal deposit</dt><dd>{{ $money($summary['nominal']) }}</dd></div>
                     <div><dt>Biaya kanal</dt><dd>{{ $money($summary['channel']) }}</dd></div>
@@ -64,14 +64,29 @@
                         </label>
                         <button class="sks-primary w-full" type="submit" :disabled="sent" x-text="sent ? 'Menerbitkan…' : 'Buat tagihan'">Buat tagihan</button>
                     </form>
-                    <a class="reseller-link self-center" href="{{ auth()->check() ? route('deposits.create') : route('tripay.sandbox.index') }}">Ubah nominal</a>
+                    <a class="reseller-link self-center" href="{{ auth()->check() ? route('deposits.create') : route('tripay.sandbox.index') }}">Ubah metode atau nominal</a>
                 @else
                     @if ($bill['code'])
-                        <div class="rounded-xl bg-indigo-50 p-4 text-indigo-950">
-                            <p class="text-sm font-semibold">Nomor VA Mandiri</p>
-                            <p class="mt-1 break-all text-xl font-extrabold tabular-nums">{{ $bill['code'] }}</p>
-                            <p class="mt-2 text-sm">Berlaku sampai {{ $bill['until'] }} WIB</p>
-                        </div>
+                        @if ($bill['checkout'])
+                            <a class="sks-secondary w-full" href="{{ $bill['code'] }}" target="_blank" rel="noopener noreferrer">
+                                {{ $bill['kind'] === 'qr' ? 'Lihat QRIS di TriPay' : 'Lihat petunjuk di TriPay' }}
+                            </a>
+                        @elseif ($bill['kind'] === 'qr')
+                            <div x-data="paymentCode" x-init="draw()" class="fund-qr mx-auto text-center">
+                                <canvas x-cloak x-ref="canvas" data-payload="{{ $bill['code'] }}" x-show="ready"
+                                        role="img" aria-label="QRIS untuk tagihan ini"></canvas>
+                                <button x-cloak x-show="ready" type="button" class="reseller-link min-h-11" @click="download()">Unduh QRIS</button>
+                                <p x-cloak x-show="failed" role="alert">QRIS belum dapat ditampilkan. Muat ulang halaman.</p>
+                                <noscript>Aktifkan JavaScript untuk melihat kode QRIS.</noscript>
+                            </div>
+                        @elseif ($bill['kind'] === 'bank')
+                            <div x-data="paymentCode" class="rounded-xl bg-indigo-50 p-4 text-indigo-950">
+                                <p class="text-sm font-semibold">Nomor VA {{ str_replace(' Virtual Account', '', $bill['label']) }}</p>
+                                <p x-ref="account" class="mt-1 break-all text-xl font-extrabold tabular-nums">{{ $bill['code'] }}</p>
+                                <button x-cloak class="reseller-link mt-1 min-h-11" type="button" @click="copy()" x-text="copied ? 'Tersalin' : 'Salin nomor VA'">Salin nomor VA</button>
+                            </div>
+                        @endif
+                        <p class="text-sm">Berlaku sampai {{ $bill['until'] }} WIB</p>
                         <p class="text-sm leading-6">Gunakan referensi di bawah untuk mencocokkan pembayaran di dasbor TriPay.</p>
                     @elseif ($state === 'paid')
                         <p class="rounded-xl bg-emerald-50 p-4 font-semibold text-emerald-900">TriPay sudah mengonfirmasi pembayaran ini.</p>

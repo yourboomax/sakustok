@@ -61,8 +61,14 @@ final class DepositPayment
         if (in_array($deposit->method, ['BRIVA', 'BNIVA'], true)) {
             return preg_match('/\A[0-9]{6,32}\z/', $value) === 1;
         }
+
+        return $deposit->method === 'QRIS' && self::validQr($value, DepositAmounts::stored($deposit)?->total());
+    }
+
+    public static function validQr(string $value, ?int $total): bool
+    {
         $length = strlen($value);
-        if ($deposit->method !== 'QRIS' || $length > 1800 || ! str_starts_with($value, '000201')
+        if ($length > 1800 || ! str_starts_with($value, '000201')
             || ! preg_match('/\A[ -~]+6304[A-Fa-f0-9]{4}\z/', $value)) {
             return false;
         }
@@ -81,7 +87,6 @@ final class DepositPayment
             $tags[$tag] = substr($value, $i + 4, $size);
             $i += 4 + $size;
         }
-        $total = DepositAmounts::stored($deposit)?->total();
 
         return $total !== null && ($tags['01'] ?? '') === '12' && ($tags['53'] ?? '') === '360'
             && ($tags['58'] ?? '') === 'ID' && array_key_last($tags) === 63

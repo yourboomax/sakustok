@@ -14,12 +14,16 @@
 
 ## Simulasi untuk verifikasi merchant TriPay
 
-Simulasi memakai Mandiri Virtual Account di TriPay Sandbox. **Jangan transfer uang.** Tagihan uji tersimpan di `tripay_sandbox_invoices` dan tidak menambah saldo, membuat mutasi, membuka deposit produksi, atau meneruskan pesanan ke pemasok.
+Daftar metode berasal dari kanal aktif merchant TriPay Sandbox melalui `merchant/payment-channel`. Daftar tarif umum bisa memuat kanal yang belum diaktifkan. **Jangan transfer uang.** Tagihan tersimpan di `tripay_sandbox_invoices` dan tidak menambah saldo, membuat mutasi, membuka deposit produksi, atau meneruskan pesanan ke pemasok.
+
+SakuStok menyimpan daftar kanal per merchant selama satu menit. Nominal di luar batas kanal tidak bisa dipilih. Saat penerbitan, server memeriksa ulang kanal dan kalkulator tarif. Perubahan biaya atau metode memerlukan persetujuan baru. Tagihan lama tetap memakai kode dan nama kanal saat diterbitkan, termasuk Mandiri VA sebelum migrasi 000018.
+
+QRIS memakai kode kanal asli, termasuk `QRIS2`. Kalkulator Sandbox dapat menempatkan sebagian biaya pada pelanggan. Jumlah tersebut hanya ditampilkan pada simulasi. Pengaman biaya QRIS produksi tetap berlaku. Kode QR dinamis diperiksa terhadap nominal total dan checksum sebelum digambar di peramban. Bila TriPay hanya memberikan tautan pembayaran, SakuStok hanya menerima halaman checkout resmi yang memuat referensi Sandbox persis sama. Untuk virtual account, salin nomor VA yang tampil pada tagihan.
 
 1. Operator mengisi `TRIPAY_SANDBOX_MERCHANT_CODE`, `TRIPAY_SANDBOX_API_KEY` dan `TRIPAY_SANDBOX_PRIVATE_KEY` dari merchant Sandbox di lingkungan privat. Gunakan `TRIPAY_SANDBOX_ENABLED=true`, biarkan `TRIPAY_LIVE=false`, jalankan migrasi dan muat ulang konfigurasi. Jangan gunakan kunci ini di kolom produksi.
 2. Di dasbor **Sandbox → Merchant**, arahkan callback ke `/api/tripay/callback` pada alamat HTTPS aplikasi. Biarkan validasi konsistensi nominal aktif. Endpoint produksi tetap `/api/callbacks/tripay` dan menggunakan kunci berbeda.
 3. Member aktif dengan email terverifikasi membuka **Isi saldo**. Untuk peninjau tanpa akun, operator dapat menerbitkan tautan sementara dari konsol privat dengan `URL::temporarySignedRoute('tripay.sandbox.invite', now()->addDays(7))`. Bagikan tautan secara privat. Setiap sesi hanya dapat melihat simulasi miliknya dan undangan tidak memberikan akses ke panel member.
-4. Pilih nominal, periksa biaya dan setujui rincian dalam lima menit. Pilih **Buat tagihan**. Di **Sandbox → Transaksi**, gunakan simulator sebelum tenggat yang tertera di tagihan. Kembali ke SakuStok, lalu pilih **Cek status**. Status pembayaran dan penerimaan notifikasi bertanda tangan ditampilkan terpisah.
+4. Pilih metode dan nominal, periksa biaya dan setujui rincian dalam lima menit. Pilih **Buat tagihan**. Di **Sandbox → Transaksi**, gunakan simulator sebelum tenggat yang tertera di tagihan. Kembali ke SakuStok, lalu pilih **Cek status**. Status pembayaran dan penerimaan notifikasi bertanda tangan ditampilkan terpisah.
 5. Bila penerbitan belum terkonfirmasi, pilih **Cari tagihan**. SakuStok membaca daftar dan detail transaksi Sandbox berdasarkan referensi awal. Bila tidak ada tepat satu kecocokan, tagihan tetap ditahan. Jangan membuat ulang tagihan secara manual.
 6. Untuk menutup akses, ubah `TRIPAY_SANDBOX_ENABLED=false` dan muat ulang konfigurasi. Aktivasi mode produksi juga menutup halaman ini. Notifikasi sah untuk tagihan yang telanjur terbit tetap terbatas pada tabel simulasi.
 
