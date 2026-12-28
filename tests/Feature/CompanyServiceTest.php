@@ -14,6 +14,36 @@ class CompanyServiceTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_support_whatsapp_has_a_public_chat_link_and_can_be_changed_independently(): void
+    {
+        Http::preventStrayRequests();
+        $admin = User::factory()->create(['role' => 'admin']);
+        $input = ['address' => null, 'hotline' => null, 'support_email' => null];
+        $url = 'https://wa.me/6281234567890';
+        $this->actingAs($admin)->get('/admin/company')->assertSee('WhatsApp Support');
+        $this->post('/admin/company', $input + ['support_whatsapp' => '0812-3456-7890'])->assertSessionHas('notice');
+        $this->assertDatabaseHas('settings', ['key' => 'support_whatsapp', 'value' => '6281234567890']);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'company.updated', 'actor_id' => $admin->id]);
+        $this->post('/admin/company', $input)->assertSessionHas('notice');
+        $this->get('/deposit')->assertOk()->assertSee($url);
+        auth()->logout();
+        foreach (['/', '/kontak', '/tentang', '/harga'] as $page) {
+            $response = $this->get($page)->assertOk()->assertSee('WhatsApp Support')->assertSee('081234567890')
+                ->assertSee('href="'.$url.'" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer"', false);
+            if (in_array($page, ['/', '/kontak'], true)) {
+                $this->assertSame(2, substr_count($response->getContent(), $url));
+            }
+        }
+        $this->actingAs($admin)->post('/admin/company', $input + ['support_whatsapp' => 'https://example.org/6281234567890'])
+            ->assertSessionHasErrors('support_whatsapp');
+        $this->get('/kontak')->assertSee($url);
+        $this->post('/admin/company', $input + ['support_whatsapp' => null])->assertSessionHas('notice');
+        $this->get('/kontak')->assertDontSee($url);
+        DB::table('settings')->insert(['key' => 'support_whatsapp', 'value' => '6281234567890?text=private']);
+        $this->get('/kontak')->assertDontSee('wa.me/');
+        Http::assertNothingSent();
+    }
+
     public function test_public_help_shows_only_configured_channels_and_delivers_references_to_the_admin_inbox(): void
     {
         Http::preventStrayRequests();

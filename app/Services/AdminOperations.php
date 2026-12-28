@@ -77,7 +77,7 @@ class AdminOperations
     {
         DB::transaction(function () use ($actor, $input) {
             AdminAudit::authorize($actor);
-            $keys = ['address', 'hotline', 'support_email'];
+            $keys = array_keys(array_intersect_key(CompanyService::CONTACT_RULES, $input));
             $before = DB::table('settings')->whereIn('key', $keys)->pluck('value', 'key')->all();
             $after = [];
             foreach ($keys as $key) {

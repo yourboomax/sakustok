@@ -178,5 +178,6 @@
             </div>
             <x-deposit-rows :deposits="$recent" />
         </section>
+        <x-support-whatsapp class="mt-4" />
     </x-member-page>
 </x-app-layout>
