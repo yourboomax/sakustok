@@ -189,9 +189,12 @@ final class TripaySandboxGateway
             $data = $detail;
         }
 
+        // TriPay bisa mengirim penanda ini sebagai pengganti QR dinamis. Checkout tetap harus
+        // berasal dari detail tagihan dan memuat referensi Sandbox yang sama persis.
+        $qr = $data['qr_string'] ?? null;
         $code = match ($kind) {
             'bank' => $data['pay_code'] ?? null,
-            'qr' => filled($data['qr_string'] ?? null) ? $data['qr_string'] : ($data['checkout_url'] ?? null),
+            'qr' => in_array($qr, [null, '', 'SANDBOX MODE'], true) ? ($data['checkout_url'] ?? null) : $qr,
             default => $data['checkout_url'] ?? null,
         };
         if (! is_string($code) || ! self::validInstruction($method, $code, $amounts->total(), $data['reference'])) {

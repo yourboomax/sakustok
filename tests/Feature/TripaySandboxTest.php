@@ -327,6 +327,53 @@ class TripaySandboxTest extends TestCase
         $this->noMoney();
     }
 
+    #[TestWith([false])]
+    #[TestWith([true])]
+    public function test_sandbox_qr_marker_uses_the_confirmed_checkout_for_the_same_invoice(bool $recover): void
+    {
+        $this->method = 'QRIS2';
+        $this->customer = 1100;
+        $this->merchant = 0;
+        $url = 'https://tripay.co.id/checkout/DEV-TEST0001';
+        $this->gateway(['reference' => 'DEV-TEST0001', 'pay_code' => null], $recover);
+        $this->detailChanges = ['qr_string' => 'SANDBOX MODE', 'checkout_url' => $url];
+        $this->actingAs(User::factory()->create());
+        $ref = $this->issue();
+        if ($recover) {
+            $this->get(self::PAGE.'/'.$ref)->assertSee('Cari tagihan');
+            $this->post(self::PAGE.'/'.$ref.'/status')->assertRedirect(self::PAGE.'/'.$ref);
+        }
+        $this->get(self::PAGE.'/'.$ref)->assertOk()->assertSee('Lihat QRIS di TriPay')->assertSee($url)
+            ->assertSee('Rp51.100')->assertSee('Menunggu pembayaran')->assertDontSee('SANDBOX MODE')->assertDontSee('Unduh QRIS');
+        $this->assertSame(1, $this->sends);
+        $this->assertSame(1, $this->detailReads);
+        $this->assertStringNotContainsString($url, DB::table(self::TABLE)->value('payment_code'));
+        $this->status = 'PAID';
+        $this->post(self::PAGE.'/'.$ref.'/status')->assertRedirect();
+        $this->get(self::PAGE.'/'.$ref)->assertSee('Pembayaran berhasil')->assertDontSee($url);
+        $this->noMoney();
+    }
+
+    #[TestWith(['SANDBOX MODE', null])]
+    #[TestWith(['SANDBOX MODE', 'https://tripay.co.id/checkout/DEV-OTHER'])]
+    #[TestWith(['SANDBOX MODE', 'https://tripay.co.id.example.org/checkout/DEV-TEST0001'])]
+    #[TestWith(['00020101021253033605405500005802ID6304AE00', 'https://tripay.co.id/checkout/DEV-TEST0001'])]
+    #[TestWith(['00020101021253033605405511005802ID63049003', 'https://tripay.co.id/checkout/DEV-TEST0001'])]
+    #[TestWith(['SANDBOX MODE!', 'https://tripay.co.id/checkout/DEV-TEST0001'])]
+    public function test_checkout_never_masks_a_corrupt_qr_or_mismatched_detail(string $qr, ?string $url): void
+    {
+        $this->method = 'QRIS2';
+        $this->customer = 1100;
+        $this->merchant = 0;
+        $this->gateway(['reference' => 'DEV-TEST0001', 'qr_string' => $qr, 'checkout_url' => 'https://tripay.co.id/checkout/DEV-TEST0001']);
+        $this->detailChanges = ['checkout_url' => $url];
+        $this->actingAs(User::factory()->create());
+        $ref = $this->issue();
+        $this->get(self::PAGE.'/'.$ref)->assertSee('Cari tagihan')->assertDontSee('Lihat QRIS di TriPay')->assertDontSee('Unduh QRIS');
+        $this->assertDatabaseHas(self::TABLE, ['status' => 'review', 'payment_code' => null]);
+        $this->noMoney();
+    }
+
     #[TestWith(['QRIS2', 'https://tripay.co.id/checkout/DEV-TEST0001', true])]
     #[TestWith(['DANA', 'https://tripay.co.id/checkout/DEV-TEST0001', true])]
     #[TestWith(['DANA', 'https://tripay.co.id/checkout/DEV-OTHER', false])]
