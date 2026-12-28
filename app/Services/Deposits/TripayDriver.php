@@ -27,6 +27,11 @@ class TripayDriver
             }
         }
 
+        if (str_starts_with(strtoupper(config('h2h.tripay.key')), 'DEV-')
+            || config('h2h.tripay.private_key') === config('h2h.tripay_sandbox.private_key')) {
+            return 'Kunci uji tidak dapat dipakai untuk pembayaran produksi.';
+        }
+
         return null;
     }
 

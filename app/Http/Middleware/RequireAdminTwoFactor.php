@@ -2,17 +2,16 @@
 
 namespace App\Http\Middleware;
 
+use App\Services\AdminTwoFactorPolicy;
 use App\Services\IntegrityKey;
-use App\Services\TradingMode;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Seluruh route admin.* memerlukan 2FA aktif dan sesi yang benar-benar melewati kode 2FA.
- * Admin tanpa 2FA hanya dapat membuka halaman pengaturan 2FA. Sesi yang masuk lewat cookie
- * "ingat saya" tidak pernah melewati kode, jadi harus masuk ulang.
+ * Terapkan kebijakan pendaftaran hanya untuk admin tanpa autentikator.
+ * Sesi admin yang sudah memakai 2FA selalu memerlukan bukti verifikasi.
  */
 class RequireAdminTwoFactor
 {
@@ -25,6 +24,15 @@ class RequireAdminTwoFactor
             return $next($request);
         }
         if (! $user->hasTwoFactor()) {
+            if (AdminTwoFactorPolicy::postponed()) {
+                $request->session()->forget(['2fa.setup', '2fa.setup_admin']);
+                if ($request->routeIs('two-factor.show')) {
+                    return redirect()->route('admin.index');
+                }
+                abort_if($request->routeIs('two-factor.confirm', 'two-factor.destroy'), 403);
+
+                return $next($request);
+            }
             if (! self::required() || $request->routeIs('two-factor.show', 'two-factor.confirm')) {
                 return $next($request);
             }
@@ -42,14 +50,9 @@ class RequireAdminTwoFactor
         return $next($request);
     }
 
-    /**
-     * Pemilik dapat menunda kewajiban ini selama penyiapan. Penundaan berakhir sendiri begitu uang dapat
-     * bergerak, walaupun sakelarnya lupa dimatikan. Hanya nilai false yang menunda, supaya konfigurasi
-     * yang kosong atau salah ketik tetap mengunci panel.
-     */
     public static function required(): bool
     {
-        return config('h2h.admin_2fa_required') !== false || TradingMode::transportReady() || TradingMode::depositActivated();
+        return AdminTwoFactorPolicy::required();
     }
 
     /** Perubahan sandi atau aktivasi ulang 2FA juga membatalkan bukti sesi yang ditulis ulang permintaan paralel. */
@@ -61,6 +64,6 @@ class RequireAdminTwoFactor
     private function deny(Request $request, string $route, string $message): Response
     {
         return $request->expectsJson() ? response()->json(['message' => $message], 403)
-            : redirect()->route($route)->withErrors(['h2h' => $message, 'email' => $message]);
+            : redirect()->route($route)->withErrors([$route === 'login' ? 'email' : 'h2h' => $message]);
     }
 }

@@ -40,6 +40,11 @@
         <!-- Tanpa verbatim, putenv menerima string kosong. Laravel membaca $_SERVER sebelum $_ENV. -->
         <env name="TRIPAY_LIVE" value="false" force="true" verbatim="true"/>
         <server name="TRIPAY_LIVE" value="false" verbatim="true"/>
+        <env name="TRIPAY_SANDBOX_ENABLED" value="false" force="true" verbatim="true"/>
+        <server name="TRIPAY_SANDBOX_ENABLED" value="false" verbatim="true"/>
+        <env name="TRIPAY_SANDBOX_MERCHANT_CODE" value="" force="true"/>
+        <env name="TRIPAY_SANDBOX_API_KEY" value="" force="true"/>
+        <env name="TRIPAY_SANDBOX_PRIVATE_KEY" value="" force="true"/>
         <env name="DEPOSIT_EXPIRY_MINUTES" value="" force="true"/>
         <env name="BOT_GUARD_ENABLED" value="false" force="true"/>
         <env name="TURNSTILE_SITE_KEY" value="" force="true"/>

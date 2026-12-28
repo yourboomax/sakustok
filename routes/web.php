@@ -17,6 +17,7 @@ use App\Http\Controllers\ResellerToolController;
 use App\Http\Controllers\SitemapController;
 use App\Http\Controllers\TicketController;
 use App\Http\Controllers\TransferController;
+use App\Http\Controllers\TripaySandboxController;
 use App\Http\Controllers\TwoFactorController;
 use App\Services\MemberInsights;
 use App\Support\CategoryLabel;
@@ -46,6 +47,17 @@ Route::get('/{page}', [HomeController::class, 'page'])->whereIn('page', array_di
 Route::post('/kontak', [HomeController::class, 'contact'])->middleware(['throttle:5,1,contact-store', 'bot:contact'])->name('company.contact');
 Route::post('/newsletter', [HomeController::class, 'subscribe'])->middleware(['throttle:5,1,newsletter-store', 'bot:newsletter'])->name('company.subscribe');
 Route::post('/testimoni', [HomeController::class, 'testimonial'])->middleware(['auth', 'verified', 'throttle:3,1,testimonials-store', 'bot:testimonial'])->name('company.testimonial');
+
+// Verifikator dengan undangan hanya mendapat simulasi tersendiri, tanpa sesi member atau hak atas saldo.
+Route::prefix('deposit/verifikasi-tripay')->name('tripay.sandbox.')->controller(TripaySandboxController::class)
+    ->where(['ref' => 'SKS-UJI-[0-9A-HJKMNP-TV-Z]{26}'])->group(function () {
+        Route::get('/', 'index')->name('index');
+        Route::get('/akses', 'invite')->middleware(['signed', 'throttle:12,1,tripay-invite'])->name('invite');
+        Route::post('/rincian', 'review')->middleware('throttle:10,1,tripay-preview')->name('review');
+        Route::post('/tagihan', 'store')->middleware('throttle:4,1,tripay-create')->name('store');
+        Route::get('/{ref}', 'show')->name('show');
+        Route::post('/{ref}/status', 'refresh')->middleware('throttle:10,1,tripay-status')->name('refresh');
+    });
 
 Route::middleware(['auth', 'verified', 'can:access-panel'])->group(function () {
     Route::view('/panduan/printer', 'member.printer')->name('tools.printer');

@@ -121,7 +121,7 @@
     </form>
     </nav>
     <template x-ref="more">
-        <a href="{{ route('two-factor.show') }}">Keamanan 2FA</a>
+        @can('manage-two-factor')<a href="{{ route('two-factor.show') }}">Keamanan 2FA</a>@endcan
         <a href="{{ route('profile.edit') }}#sandi" data-match="password">Ganti kata sandi</a>
         <a href="{{ route('member.sessions') }}">Akses Login</a>
         @if (auth()->user()->hasVerifiedEmail())<a href="{{ route('member.activity') }}">Aktivitas Login</a>@endif
