@@ -41,7 +41,7 @@
             <div class="foot-brand">
                 <a href="{{ route('home') }}"><img src="{{ asset('images/sakustok/sakustok-h2h-dark.svg') }}" width="200" height="36" alt="SakuStok H2H"></a>
                 <p>Pulsa, paket data, token PLN, voucher, dan top up game untuk Anda, pelanggan toko Anda, atau aplikasi yang terhubung lewat API H2H.</p>
-                <x-support-whatsapp :$company footer />
+                <x-support-whatsapp :company="$company ?? []" footer />
                 @foreach (['support_email' => 'mailto:', 'hotline' => 'tel:'] as $key => $scheme)
                     @continue(blank($company[$key] ?? null))
                     <a class="foot-contact" href="{{ $scheme.preg_replace('/[^\w.@+-]/', '', $company[$key]) }}">{{ $company[$key] }}</a>
