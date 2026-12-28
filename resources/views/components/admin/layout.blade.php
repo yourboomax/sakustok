@@ -19,6 +19,7 @@
         ],
         'Sistem' => [
             'monitor.alerts' => ['Anti-fraud', 'shield'], 'monitor.logs' => ['Semua log', 'pages'],
+            'team.index' => ['Pengguna admin', 'people'],
             'audit' => ['Log audit', 'history'], 'settings' => ['Pengaturan', 'settings'],
         ],
     ];
@@ -30,19 +31,30 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
     <meta name="robots" content="noindex,nofollow">
     <title>{{ $title }} · Admin SakuStok</title>
     <x-site-icons />
     @vite(['resources/css/app.css','resources/js/app.js'])
 </head>
-<body class="portal-panel admin-panel min-h-screen font-sans antialiased" x-data="{ open: false }" @keydown.escape.window="open = false">
+<body class="portal-panel admin-panel min-h-screen font-sans antialiased" x-data="adminNotifications(@js(route('admin.notifications.index', absolute: false)), @js(route('admin.notifications.read', absolute: false)))"
+      @keydown.escape.window="open = false; bell = false">
     <header class="sticky top-0 z-30 border-b border-indigo-100 bg-white/95 backdrop-blur">
         <div class="mx-auto flex h-16 max-w-screen-2xl items-center justify-between gap-3 px-4 sm:px-7">
-            <a href="{{ route('admin.index') }}"><x-application-logo class="h-auto w-40 sm:w-48" /></a>
-            <div class="flex items-center gap-3 text-sm font-semibold">
-                <span class="hidden text-slate-600 sm:inline">{{ auth()->user()->name }}</span>
-                <span class="admin-chip"><x-sks-icon name="shield" size="15" /> Admin</span>
-                <button type="button" @click="open = !open" :aria-expanded="open" aria-controls="admin-menu" class="inline-flex min-h-11 items-center gap-2 px-1 lg:hidden"><x-sks-icon name="menu" />Menu</button>
+            <a href="{{ route('admin.index') }}"><x-application-logo class="h-auto w-32 sm:w-48" /></a>
+            <div class="flex min-w-0 items-center gap-2 text-sm font-semibold sm:gap-3">
+                <span class="hidden max-w-48 truncate text-slate-600 sm:inline">{{ auth()->user()->name }}</span>
+                <span class="hidden sm:inline-flex"><span class="admin-chip"><x-sks-icon name="shield" size="15" /> Admin</span></span>
+                <div class="sm:relative" @click.outside="bell = false">
+                    <button type="button" class="admin-bell" @click="toggleBell()" :aria-expanded="bell" aria-controls="admin-feed" aria-label="Notifikasi admin">
+                        <x-sks-icon name="bell" size="22" />
+                        <span x-cloak x-show="unread" x-text="badge"></span>
+                    </button>
+                    <section id="admin-feed" role="dialog" aria-label="Notifikasi admin" x-show="bell" x-cloak x-trap="bell" class="admin-feed-popover">
+                        <x-admin.notifications />
+                    </section>
+                </div>
+                <button type="button" @click="bell = false; open = !open" :aria-expanded="open" aria-controls="admin-menu" class="inline-flex min-h-11 items-center gap-2 px-1 lg:hidden"><x-sks-icon name="menu" />Menu</button>
             </div>
         </div>
     </header>

@@ -2,7 +2,10 @@
 
 namespace App\Providers;
 
+use App\Models\Deposit;
+use App\Models\Transaction;
 use App\Models\User;
+use App\Services\AdminNotifications;
 use App\Services\AdminTwoFactorPolicy;
 use App\Services\Games\MimihRegionLookup;
 use App\Services\Games\RegionLookup;
@@ -17,6 +20,7 @@ use Illuminate\Auth\Events\Failed;
 use Illuminate\Auth\Events\Lockout;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\Logout;
+use Illuminate\Auth\Events\Verified;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Foundation\Http\Events\RequestHandled;
 use Illuminate\Http\Request;
@@ -47,6 +51,22 @@ class AppServiceProvider extends ServiceProvider
             Lockout::class, Logout::class,
         ], [SecurityEvents::class, 'authentication']);
         Event::listen(RequestHandled::class, [SecurityEvents::class, 'response']);
+
+        Event::listen(Verified::class, static function (Verified $event) {
+            if ($event->user->role === 'member') {
+                AdminNotifications::publish('member.verified', $event->user->id);
+            }
+        });
+        Deposit::saved([AdminNotifications::class, 'deposit']);
+        Transaction::created(static fn (Transaction $order) => AdminNotifications::order($order, 'new'));
+        Transaction::updated(static function (Transaction $order) {
+            if ($order->wasChanged('needs_review') && $order->needs_review) {
+                AdminNotifications::order($order, 'review');
+            }
+            if ($order->wasChanged('refunded_amount') && $order->refunded_amount > 0) {
+                AdminNotifications::order($order, 'partial');
+            }
+        });
 
         // Batas per IP melengkapi batas per email bawaan login, untuk menahan credential stuffing dan pendaftaran massal.
         RateLimiter::for('login-ip', fn (Request $request) => Limit::perMinute(20)->by('login:'.$request->ip()));

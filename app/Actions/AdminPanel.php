@@ -186,6 +186,7 @@ class AdminPanel
                 'quote_id', 'terms_accepted_at', 'manual_submitted_at', 'admin_fee', 'merchant_fee', 'deduction_bps', 'deduction', 'unique_code',
                 'status', 'needs_review', 'created_at', 'expired_at', 'paid_at',
             ])
+            ->when($filters['deposit_id'] ?? null, fn ($query, $id) => $query->whereKey($id))
             ->when(filled($reference), fn ($query) => $query->where(fn ($query) => $query
                 ->where('merchant_ref', 'like', "%$reference%")->orWhere('gateway_ref', $reference)))
             ->when($filters['status'] ?? null, fn ($query, $status) => $query->where('status', $status))

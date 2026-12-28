@@ -1,9 +1,11 @@
-<div class="sks-alerts" x-data="memberNotifications(@js(route('member.notifications')))" x-cloak
+<div class="sks-alerts" x-data="memberNotifications(@js(route('member.notifications')), @js(request()->routeIs('dashboard')))" x-cloak
      @keydown.escape="if (visible) { visible = false; $refs.bell.focus() }" @click.outside="visible = false"
      @focusin.window="if (!$el.contains($event.target)) visible = false">
-    <button type="button" x-ref="bell" class="sks-alerts-trigger" aria-label="Notifikasi" @click="toggle"
+    <button type="button" x-ref="bell" class="sks-alerts-trigger relative" aria-label="Notifikasi" @click="toggle"
             aria-controls="sks-notifications" :aria-expanded="visible">
         <x-sks-icon name="bell" />
+        <span x-show="unread" class="absolute right-1 top-1 h-3 w-3 rounded-full border-2 border-white bg-rose-600" aria-hidden="true"></span>
+        <span x-show="unread" class="sr-only" role="status">Ada notifikasi baru</span>
     </button>
     <section x-show="visible" id="sks-notifications" class="sks-alerts-pop" aria-labelledby="sks-notification-title">
         <div class="flex items-center justify-between gap-3 border-b px-4 py-2">
@@ -13,12 +15,12 @@
             </button>
         </div>
         <div class="sks-alerts-list" :aria-busy="busy">
-            <p class="p-4 text-slate-600" role="status" x-show="busy || error || !items.length"
+            <p class="p-4 text-slate-600" role="status" x-show="error || !items.length"
                x-text="busy ? 'Memuat notifikasi…' : error ? 'Notifikasi belum bisa dimuat. Coba lagi nanti.' : 'Belum ada notifikasi.'"></p>
             <template x-for="item in items" :key="item.url">
                 <a :href="item.url">
                     <span class="sks-alert-icon" aria-hidden="true">
-                        @foreach (['wallet', 'chat', 'bell'] as $icon)
+                        @foreach (['wallet', 'chat', 'bell', 'order'] as $icon)
                             <span x-show="item.icon === '{{ $icon }}'"><x-sks-icon :name="$icon" size="17" /></span>
                         @endforeach
                     </span>

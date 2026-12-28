@@ -106,6 +106,7 @@ class TripayChannelsTest extends TestCase
     #[DataProvider('methods')]
     public function test_every_method_issues_one_closed_invoice_and_one_credit(string $code): void
     {
+        config(['h2h.admin_notifications' => true]);
         $kind = TripayChannels::kind($code);
         $this->fee = match ($kind) {
             'qr' => 0, 'store' => 3500, 'wallet' => 3000, default => $code === 'BCAVA' ? 5500 : 4250,
@@ -150,6 +151,8 @@ class TripayChannelsTest extends TestCase
             ], $raw)->assertOk();
         }
         $this->assertDatabaseCount('balance_mutations', 1);
+        $this->assertDatabaseCount('admin_notifications', 2);
+        $this->assertDatabaseHas('admin_notifications', ['kind' => 'deposit.paid', 'source_id' => $bill->id, 'amount' => 100000]);
         $this->assertDatabaseHas('balances', ['user_id' => $this->member->id, 'amount' => 100000]);
         if ($kind === 'wallet') {
             $this->getJson($local)->assertStatus(409);

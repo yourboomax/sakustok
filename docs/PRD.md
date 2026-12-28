@@ -109,6 +109,8 @@ Gunakan kelas di `tests/Feature` berikut saat mengubah alur terkait. Jalankan pe
 
 - FR-01 Pendaftaran wajib diverifikasi email (atau OTP WA) sebelum bisa deposit.
 - FR-02 Percobaan login dibatasi. Login dari perangkat baru memicu notifikasi.
+- Admin menambah rekan melalui undangan email khusus admin. Verifikasi sandi, 2FA, persetujuan berbeda saat sudah ada dua admin, kode satu kali dan jejak audit dijelaskan di [akses admin](akses-admin.md). Cakupan pengujian ada di `AdminInvitationTest`.
+- Dashboard admin dan member memperbarui notifikasi setiap lima detik ketika aktif. Email operasional mengikuti preferensi setiap admin. Kegagalan dan pengulangan notifikasi tidak boleh mengubah saldo, status pesanan, atau pemberian kredit. Lihat `AdminNotificationsTest`, `MemberInsightsTest` dan `TripayChannelsTest`.
 - FR-03 2FA TOTP opsional bagi member. Pendaftaran admin mengikuti [kebijakan akses](akses-admin.md). Penundaan pemasangan tidak membebaskan akun yang sudah mengaktifkan 2FA dari verifikasi kode.
 - FR-04 Admin bisa membekukan akun. Akun beku tidak bisa transaksi maupun memanggil API.
 

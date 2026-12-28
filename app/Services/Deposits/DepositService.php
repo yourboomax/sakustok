@@ -5,6 +5,7 @@ namespace App\Services\Deposits;
 use App\Models\Deposit;
 use App\Models\User;
 use App\Services\ActiveAccount;
+use App\Services\AdminNotifications;
 use App\Services\AdminOperations;
 use App\Services\H2hException;
 use App\Services\TradingMode;
@@ -201,6 +202,9 @@ class DepositService
             $deposit->save();
         } catch (UniqueConstraintViolationException) {
             Deposit::whereKey($deposit->id)->update(['needs_review' => true]);
+            if ($deposit->environment === 'live') {
+                AdminNotifications::publish('deposit.review', $deposit->id, $deposit->amount);
+            }
             throw new H2hException('99', 'Referensi tagihan perlu diperiksa admin.', 503);
         }
 

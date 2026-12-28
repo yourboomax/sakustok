@@ -1,12 +1,14 @@
 import './bootstrap';
 import './live';
 import orderForm from './order';
+import adminNotifications from './admin-notifications';
 import depositForm, { depositTracker, depositPopup, paymentCode } from './deposit';
 
 import Alpine from 'alpinejs';
 import focus from '@alpinejs/focus';
 
 Alpine.plugin(focus);
+Alpine.data('adminNotifications', adminNotifications);
 Alpine.data('orderForm', orderForm);
 Alpine.data('depositForm', depositForm);
 Alpine.data('depositTracker', depositTracker);
@@ -33,38 +35,83 @@ Alpine.data('depositTariff', (admin, percent, unique) => ({
     },
 }));
 
-Alpine.data('memberNotifications', (endpoint) => ({
-    visible: false,
-    busy: false,
-    error: false,
-    items: [],
-    async toggle() {
-        this.visible = !this.visible;
-        if (!this.visible || this.busy) return;
-        this.busy = true;
-        this.error = false;
-        this.items = [];
-        const request = new AbortController();
-        const timeout = setTimeout(() => request.abort(), 7000);
-        try {
-            const response = await fetch(endpoint, {
-                headers: { Accept: 'application/json' },
-                signal: request.signal,
-                credentials: 'same-origin',
-                cache: 'no-store',
-                redirect: 'error',
-            });
-            if (!response.ok) throw new Error('Notifikasi belum tersedia');
-            const { items } = await response.json();
-            this.items = items.filter((item) => new URL(item.url, location.origin).origin === location.origin);
-        } catch {
-            this.error = true;
-        } finally {
-            clearTimeout(timeout);
-            this.busy = false;
-        }
-    },
-}));
+Alpine.data('memberNotifications', (endpoint, dashboard) => {
+    let timer;
+    let lastActive = Date.now();
+    let refresh;
+    const active = () => {
+        const paused = Date.now() - lastActive >= 15 * 60 * 1000;
+        lastActive = Date.now();
+        if (paused) refresh();
+    };
+    let known;
+    return {
+        visible: false,
+        busy: false,
+        error: false,
+        unread: false,
+        items: [],
+        init() {
+            if (!dashboard) return;
+            refresh = () => {
+                if (!document.hidden && Date.now() - lastActive < 15 * 60 * 1000) this.fetchItems();
+            };
+            document.addEventListener('visibilitychange', refresh);
+            window.addEventListener('online', refresh);
+            window.addEventListener('pointerdown', active);
+            window.addEventListener('keydown', active);
+            timer = setInterval(refresh, 5000);
+            refresh();
+        },
+        destroy() {
+            if (!dashboard) return;
+            clearInterval(timer);
+            document.removeEventListener('visibilitychange', refresh);
+            window.removeEventListener('online', refresh);
+            window.removeEventListener('pointerdown', active);
+            window.removeEventListener('keydown', active);
+        },
+        toggle() {
+            this.visible = !this.visible;
+            if (!this.visible) return;
+            this.unread = false;
+            this.fetchItems();
+        },
+        async fetchItems() {
+            if (this.busy) return;
+            this.busy = true;
+            this.error = false;
+            const request = new AbortController();
+            const timeout = setTimeout(() => request.abort(), 7000);
+            try {
+                const response = await fetch(endpoint, {
+                    headers: { Accept: 'application/json' },
+                    signal: request.signal,
+                    credentials: 'same-origin',
+                    cache: 'no-store',
+                    redirect: 'error',
+                });
+                if ([401, 403, 404, 419].includes(response.status)) {
+                    clearInterval(timer);
+                    this.items = [];
+                    this.unread = false;
+                }
+                if (!response.ok) throw new Error('Notifikasi belum tersedia');
+                const { items } = await response.json();
+                const current = items.filter((item) => new URL(item.url, location.origin).origin === location.origin);
+                const keys = new Set(current.map((item) => JSON.stringify([item.url, item.title, item.stamp])));
+                if (!this.visible && known && [...keys].some((key) => !known.has(key))) this.unread = true;
+                known = keys;
+                this.items = current;
+            } catch {
+                this.error = true;
+            } finally {
+                clearTimeout(timeout);
+                this.busy = false;
+            }
+        },
+    };
+});
 
 // Indeks hanya tautan yang sudah diizinkan oleh Blade untuk sesi ini.
 Alpine.data('menuFinder', () => ({
