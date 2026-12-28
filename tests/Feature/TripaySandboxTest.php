@@ -33,6 +33,12 @@ class TripaySandboxTest extends TestCase
 
     private int $sends = 0;
 
+    private int $detailReads = 0;
+
+    private array $detailChanges = [];
+
+    private int $matches = 1;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -61,20 +67,29 @@ class TripaySandboxTest extends TestCase
                 $this->assertSame(50000, $request['amount']);
                 $this->assertSame($request['amount'], $request['order_items'][0]['price']);
                 $this->assertSame(hash_hmac('sha256', 'TEST'.$request['merchant_ref'].'50000', self::TEST_KEY), $request['signature']);
-                if ($timeout) {
-                    return Http::failedConnection()($request);
-                }
                 $data = $this->transaction = $changes + [
                     'reference' => 'UJI001', 'merchant_ref' => $request['merchant_ref'],
                     'customer_email' => $request['customer_email'], 'payment_method' => 'MANDIRIVA',
+                    'callback_url' => $request['callback_url'], 'return_url' => $request['return_url'],
                     'status' => 'UNPAID', 'pay_code' => '00123456789', 'expired_time' => $request['expired_time'],
                     'amount' => 50000, 'fee_merchant' => 4250, 'fee_customer' => 0, 'total_fee' => 4250, 'amount_received' => 45750,
                 ];
+                if ($timeout) {
+                    return Http::failedConnection()($request);
+                }
+            } elseif ($path === 'merchant/transactions') {
+                $this->assertSame('GET', $request->method());
+                $this->assertSame($this->transaction['merchant_ref'], $request['merchant_ref']);
+                $row = $this->transaction;
+                $row['expired_at'] = $row['expired_time'];
+                unset($row['expired_time']);
+                $data = array_fill(0, $this->matches, $row);
             } else {
+                $this->detailReads++;
                 $this->assertSame('transaction/detail', $path);
                 $this->assertSame('GET', $request->method());
                 $this->assertSame('UJI001', $request['reference']);
-                $data = ['status' => $this->status, 'paid_at' => $this->status === 'PAID' ? now()->timestamp : null] + $this->transaction;
+                $data = $this->detailChanges + ['status' => $this->status, 'paid_at' => $this->status === 'PAID' ? now()->timestamp : null] + $this->transaction;
             }
 
             return Http::response(['success' => true, 'data' => $data]);
@@ -84,7 +99,7 @@ class TripaySandboxTest extends TestCase
     private function preview(): string
     {
         return $this->post(self::PAGE.'/rincian', ['amount' => 50000])->assertOk()
-            ->assertSee('Rp50.000')->assertSee('Buat tagihan uji')->assertDontSee(self::TEST_KEY)
+            ->assertSee('Rp50.000')->assertSee('Buat tagihan')->assertDontSee(self::TEST_KEY)
             ->viewData('review')['quote'];
     }
 
@@ -150,8 +165,15 @@ class TripaySandboxTest extends TestCase
     {
         $this->gateway();
         $member = User::factory()->create();
-        $this->actingAs($member)->get('/deposit')->assertOk()->assertSee('Buka simulasi');
+        $this->actingAs($member)->get('/deposit')->assertOk()->assertSee('TriPay Sandbox')
+            ->assertSee('Jangan transfer uang')->assertSee('Pilih nominal')->assertSee('Mandiri Virtual Account')
+            ->assertSee('Periksa rincian')->assertDontSee('Buka simulasi')->assertDontSee('Belum ada metode pembayaran')
+            ->assertSee(route('tripay.sandbox.review'), false)->assertDontSee('name="method"', false);
         $ref = $this->issue();
+        $this->assertStringStartsWith('SKS-DEP-', $ref);
+        $this->get('/deposit')->assertSee('Lihat tagihan')->assertSee(route('tripay.sandbox.show', $ref), false)->assertDontSee('Pilih nominal');
+        $this->get(self::PAGE.'/'.$ref)->assertSee('Cek status')->assertSee('Total bayar')->assertSee('Nomor VA Mandiri')
+            ->assertDontSee('tagihan uji')->assertDontSee('simulasi')->assertSee('TriPay Sandbox');
         $this->actingAs(User::factory()->create())->get(self::PAGE.'/'.$ref)->assertNotFound();
         $this->post(self::PAGE.'/'.$ref.'/status')->assertNotFound();
         $this->actingAs(User::factory()->unverified()->create())->get(self::PAGE)->assertForbidden();
@@ -213,7 +235,7 @@ class TripaySandboxTest extends TestCase
         $this->notify(['paid_at' => $now])->assertOk();
         $this->assertSame($updated, DB::table(self::TABLE)->value('updated_at'));
         $this->notify(['status' => 'FAILED', 'paid_at' => null])->assertConflict();
-        $this->get(self::PAGE.'/'.$ref)->assertSee('Simulasi berhasil')->assertSee('Tanda tangan terverifikasi')->assertDontSee('00123456789');
+        $this->get(self::PAGE.'/'.$ref)->assertSee('Pembayaran berhasil')->assertSee('Tanda tangan terverifikasi')->assertDontSee('00123456789');
         $this->noMoney();
     }
 
@@ -228,7 +250,7 @@ class TripaySandboxTest extends TestCase
         $this->post(self::PAGE.'/'.$ref.'/status')->assertRedirect();
         $this->assertDatabaseHas(self::TABLE, ['status' => 'paid', 'callback_at' => null]);
         $this->notify()->assertOk();
-        $this->get(self::PAGE.'/'.$ref)->assertSee('Simulasi berhasil')->assertSee('Tanda tangan terverifikasi');
+        $this->get(self::PAGE.'/'.$ref)->assertSee('Pembayaran berhasil')->assertSee('Tanda tangan terverifikasi');
         $this->assertSame(1, $this->sends);
         $this->noMoney();
     }
@@ -245,6 +267,83 @@ class TripaySandboxTest extends TestCase
         $this->notify(['paid_at' => $at])->assertOk();
         $this->notify(['paid_at' => $at])->assertOk();
         $this->assertDatabaseHas(self::TABLE, ['status' => 'review']);
+        $this->noMoney();
+    }
+
+    public function test_adjusted_sandbox_expiry_is_verified_before_showing_the_va_and_pinned_for_subsequent_reads(): void
+    {
+        $expiry = now()->addHour()->addSeconds(61);
+        $this->gateway(['expired_time' => $expiry->timestamp]);
+        $this->actingAs(User::factory()->create());
+        $ref = $this->issue();
+        $this->assertSame(1, $this->detailReads);
+        $this->assertDatabaseHas(self::TABLE, ['status' => 'unpaid', 'expired_at' => $expiry->toDateTimeString()]);
+        $this->get(self::PAGE.'/'.$ref)->assertOk()->assertSee('00123456789')->assertSee($expiry->copy()->timezone('Asia/Jakarta')->format('H:i:s'));
+        $this->detailChanges = ['expired_time' => $expiry->timestamp + 1];
+        $this->status = 'PAID';
+        $this->post(self::PAGE.'/'.$ref.'/status')->assertSessionHasErrors('h2h');
+        $this->assertDatabaseHas(self::TABLE, ['status' => 'unpaid']);
+        $this->detailChanges = [];
+        $this->post(self::PAGE.'/'.$ref.'/status')->assertRedirect(self::PAGE.'/'.$ref);
+        $this->notify()->assertOk();
+        $this->assertDatabaseHas(self::TABLE, ['status' => 'paid']);
+        $this->assertSame(1, $this->sends);
+        $this->noMoney();
+    }
+
+    #[TestWith([['pay_code' => '9900123456789']])]
+    #[TestWith([['callback_url' => 'https://example.test/wrong']])]
+    #[TestWith([['amount' => 51000]])]
+    #[TestWith([['expired_time' => 123456]])]
+    public function test_time_adjustment_needs_an_exact_second_response(array $changes): void
+    {
+        $this->gateway(['expired_time' => now()->timestamp + 3661]);
+        $this->detailChanges = $changes;
+        $this->actingAs(User::factory()->create());
+        $ref = $this->issue();
+        $this->get(self::PAGE.'/'.$ref)->assertSee('Cari tagihan')->assertDontSee('00123456789');
+        $this->assertSame(1, $this->detailReads);
+        $this->assertDatabaseHas(self::TABLE, ['status' => 'review', 'reference' => null, 'payment_code' => null]);
+        $this->noMoney();
+    }
+
+    #[TestWith([-1])]
+    #[TestWith([121])]
+    public function test_shortened_or_unbounded_sandbox_expiry_is_rejected(int $extension): void
+    {
+        $this->gateway(['expired_time' => now()->timestamp + 3600 + $extension]);
+        $this->actingAs(User::factory()->create());
+        $this->issue();
+        $this->assertSame(0, $this->detailReads);
+        $this->assertDatabaseHas(self::TABLE, ['status' => 'review', 'reference' => null]);
+        $this->noMoney();
+    }
+
+    public function test_recovery_reads_a_unique_existing_invoice_and_never_reissues_after_timeout(): void
+    {
+        $this->gateway(['expired_time' => now()->timestamp + 3661], true);
+        $owner = User::factory()->create();
+        $this->actingAs($owner);
+        $ref = $this->issue();
+        $url = self::PAGE.'/'.$ref;
+        $this->get($url)->assertSee('Cari tagihan')->assertDontSee('00123456789');
+        $this->actingAs(User::factory()->create())->post($url.'/status')->assertNotFound();
+        $this->actingAs($owner);
+        foreach ([0, 2] as $n) {
+            $this->matches = $n;
+            $this->post($url.'/status')->assertSessionHasErrors('h2h');
+            $this->assertDatabaseHas(self::TABLE, ['status' => 'review', 'reference' => null]);
+        }
+        $this->matches = 1;
+        $this->detailChanges = ['reference' => 'OTHER'];
+        $this->post($url.'/status')->assertSessionHasErrors('h2h');
+        $this->assertDatabaseHas(self::TABLE, ['status' => 'review', 'reference' => null]);
+        $this->detailChanges = [];
+        $this->post($url.'/status')->assertRedirect($url);
+        $this->get($url)->assertOk()->assertSee('00123456789')->assertDontSee('Cari tagihan');
+        $this->assertDatabaseHas(self::TABLE, ['status' => 'unpaid', 'reference' => 'UJI001']);
+        $this->assertDatabaseCount(self::TABLE, 1);
+        $this->assertSame(1, $this->sends);
         $this->noMoney();
     }
 

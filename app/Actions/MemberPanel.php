@@ -13,6 +13,7 @@ use App\Services\CatalogService;
 use App\Services\Deposits\BinancePay;
 use App\Services\Deposits\DepositMethods;
 use App\Services\Deposits\DepositService;
+use App\Services\Deposits\TripaySandbox;
 use App\Services\MemberInsights;
 use App\Services\MemberServices;
 use App\Services\ResellerTools;
@@ -299,6 +300,7 @@ class MemberPanel
         return [
             'balance' => $this->wallet->amount($user->id),
             'depositsEnabled' => $groups !== [] && TradingMode::depositProcessingEnabled(),
+            'tripayEntry' => app(TripaySandbox::class)->memberEntry($user),
             'minimum' => app(AdminOperations::class)->settings()['min_deposit'],
             'methodGroups' => $groups,
             'recent' => Deposit::where('user_id', $user->id)->latest('id')->limit(5)->get(),
