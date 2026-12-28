@@ -263,3 +263,28 @@ html:has(.fund-popup[open]) { overflow: hidden; }
     .fund-popup .fund-figure { font-size: 1.45rem; }
     .fund-signal { min-height: 2.65rem; }
 }
+.fund-wallet { display: grid; gap: .75rem; width: 100%; }
+.fund-options { display: grid; gap: 1rem; }
+.fund-options legend { display: flex; align-items: center; gap: .45rem; margin-bottom: .55rem; }
+.fund-options legend svg { color: var(--sks-brand); }
+.fund-channel-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(7.3rem, 100%), 1fr)); gap: .45rem; }
+.fund-channel-list label {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+    border: 1px solid #cfd6e4;
+    min-height: 44px;
+    padding: .55rem .65rem;
+    border-radius: .75rem;
+    font-size: .78rem;
+    font-weight: 650;
+    line-height: 1.35;
+    cursor: pointer;
+}
+.fund-channel-list input { flex: none; width: 1rem; height: 1rem; color: var(--sks-brand); }
+.fund-channel-list label:has(:checked) { color: #3730a3; background: var(--sks-soft); border-color: #635bdf; }
+.fund-channel-list label:focus-within { outline: 2px solid var(--sks-brand); outline-offset: 2px; }
+.fund-channel-list .fund-channel-held { background: #f6f8fb; color: #526078; cursor: not-allowed; }
+@media (min-width: 1024px) and (min-height: 800px) {
+    [data-merchant-channels] .fund-review { position: sticky; top: 5.75rem; align-self: flex-start; }
+}

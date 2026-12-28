@@ -13,7 +13,9 @@ use App\Services\CatalogService;
 use App\Services\Deposits\BinancePay;
 use App\Services\Deposits\DepositMethods;
 use App\Services\Deposits\DepositService;
+use App\Services\Deposits\TripayChannels;
 use App\Services\Deposits\TripaySandbox;
+use App\Services\H2hException;
 use App\Services\MemberInsights;
 use App\Services\MemberServices;
 use App\Services\ResellerTools;
@@ -287,19 +289,35 @@ class MemberPanel
         $service = app(DepositService::class);
         $quota = $service->quota();
         $count = $service->activeInvoiceCount($user->id);
-        $groups = [];
-        foreach (DepositMethods::forMember($user) as $code => $label) {
-            if ($code === BinancePay::METHOD) {
-                $groups['Binance Pay'][$code] = $label;
-
-                continue;
+        $groups = $channels = $held = [];
+        $unavailable = false;
+        $enabled = TradingMode::depositProcessingEnabled();
+        if ($enabled && TripayChannels::enabled()) {
+            try {
+                $channels = app(TripayChannels::class)->available();
+            } catch (H2hException) {
+                $unavailable = true;
             }
-            $groups[$code === 'QRIS' ? 'QRIS' : (str_ends_with($code, 'VA') ? 'Virtual Account' : 'Lainnya')][$code] = $label;
+        }
+        $methods = DepositMethods::forMember($user);
+        if (TripayChannels::enabled()) {
+            $held = array_intersect_key($methods, array_filter($channels, fn ($channel) => $channel['held']));
+            $methods = array_diff_key(array_intersect_key($methods, $channels + [BinancePay::METHOD => true]), $held);
+        }
+        foreach ($methods as $code => $label) {
+            $group = match (TripayChannels::kind($code)) {
+                'binance' => 'Binance Pay', 'qr' => 'QRIS', 'va' => 'Virtual Account',
+                'store' => 'Gerai', 'wallet' => 'Dompet digital', default => 'Lainnya',
+            };
+            $groups[$group][$code] = $label;
         }
 
         return [
             'balance' => $this->wallet->amount($user->id),
-            'depositsEnabled' => $groups !== [] && TradingMode::depositProcessingEnabled(),
+            'depositsEnabled' => $groups !== [] && $enabled,
+            'channelLimits' => array_intersect_key($channels, $methods),
+            'channelsUnavailable' => $unavailable,
+            'heldChannels' => $held,
             'tripayEntry' => app(TripaySandbox::class)->memberEntry($user),
             'minimum' => app(AdminOperations::class)->settings()['min_deposit'],
             'methodGroups' => $groups,

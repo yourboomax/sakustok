@@ -36,9 +36,7 @@ final class DepositTracker
         return [
             'id' => $bill->id, 'reference' => $bill->merchant_ref,
             'state' => $view['state'], 'method' => $view['method'],
-            'kind' => match ($bill->method) {
-                'QRIS' => 'qr', BinancePay::METHOD => 'binance', default => 'va'
-            },
+            'kind' => $view['kind'],
             ...($bill->method === BinancePay::METHOD && $view['canPay'] ? [
                 'binance' => $view['binance'], 'submit' => route('deposits.binance', $bill),
             ] : []),
@@ -64,6 +62,9 @@ final class DepositTracker
     public static function summary(Deposit $bill): ?array
     {
         $summary = DepositAmounts::stored($bill)?->memberSummary();
+        if ($summary && ($fee = DepositPayment::cashier($bill)) !== null) {
+            return $summary + ['cashier' => $fee, 'cash_total' => $summary['total'] + $fee];
+        }
         if (! $summary || $bill->method !== BinancePay::METHOD) {
             return $summary;
         }
@@ -87,6 +88,7 @@ final class DepositTracker
 
         return [
             'bill' => $bill,
+            'kind' => TripayChannels::kind($bill->method),
             'state' => $state,
             'canPay' => $canPay,
             'paymentCode' => $canPay ? DepositPayment::read($bill) : null,

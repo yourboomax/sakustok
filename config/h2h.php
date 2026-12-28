@@ -1,7 +1,10 @@
 <?php
 
+use App\Services\Deposits\TripayChannels;
 use App\Support\DepositExpiry;
 use App\Support\DepositQuota;
+
+$merchantChannels = env('TRIPAY_LIVE', false) === true;
 
 return [
     'mlbb' => [
@@ -42,7 +45,8 @@ return [
         // Kuota tagihan deposit aktif (belum dibayar/belum kedaluwarsa) per member.
         // 0 berarti tanpa batas. Nilai negatif atau bukan angka memakai bawaan 3.
         'max_active_invoices' => DepositQuota::limit(env('DEPOSIT_MAX_ACTIVE_INVOICES')),
-        'methods' => ['QRIS' => 'QRIS', 'BRIVA' => 'BRI Virtual Account', 'BNIVA' => 'BNI Virtual Account'],
+        'merchant_channels' => $merchantChannels,
+        'methods' => $merchantChannels ? TripayChannels::METHODS : ['QRIS' => 'QRIS', 'BRIVA' => 'BRI Virtual Account', 'BNIVA' => 'BNI Virtual Account'],
     ],
     // Aturan input produk saat impor massal & validasi pesanan (khusus kategori game).
     // Pencocokan memakai exact match setelah normalisasi + daftar alias eksplisit (tanpa substring longgar).

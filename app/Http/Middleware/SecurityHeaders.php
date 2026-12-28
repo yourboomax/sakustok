@@ -20,7 +20,7 @@ class SecurityHeaders
         // proxy harus diberi perintah sendiri.
         $sensitive = $request->routeIs('private.*', 'tripay.sandbox.*', 'admin.*', 'login', 'register', 'password.*', 'two-factor.*', 'verification.*')
             || $request->user() !== null;
-        if ($request->routeIs('private.*', 'tripay.sandbox.*')) {
+        if ($request->routeIs('private.*', 'tripay.sandbox.*', 'deposits.wallet')) {
             $headers->set('Referrer-Policy', 'no-referrer');
             $headers->set('X-Robots-Tag', 'noindex, nofollow');
         }
