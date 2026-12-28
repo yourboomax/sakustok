@@ -31,7 +31,7 @@ final class TripaySandboxController extends Controller
             return redirect()->route('tripay.sandbox.show', $ref);
         }
 
-        return view('member.tripay-sandbox', ['amounts' => TripaySandbox::AMOUNTS]);
+        return view('member.tripay-sandbox', $this->sandbox->options());
     }
 
     private function owner(Request $request): string
@@ -42,9 +42,12 @@ final class TripaySandboxController extends Controller
     public function review(Request $request): View
     {
         $owner = $this->owner($request);
-        $data = $request->validate(['amount' => ['required', 'integer', Rule::in(TripaySandbox::AMOUNTS)]]);
+        $data = $request->validate([
+            'amount' => ['required', 'integer', Rule::in(TripaySandbox::AMOUNTS)],
+            'method' => ['required', 'string', 'regex:/\A[A-Z][A-Z0-9_]{1,39}\z/'],
+        ], ['method.*' => 'Pilih metode pembayaran yang tersedia.']);
 
-        return view('member.tripay-sandbox', ['review' => $this->sandbox->preview($owner, (int) $data['amount'])]);
+        return view('member.tripay-sandbox', ['review' => $this->sandbox->preview($owner, $data['method'], (int) $data['amount'])]);
     }
 
     public function store(Request $request): RedirectResponse

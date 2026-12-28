@@ -20,15 +20,27 @@ final readonly class DepositAmounts
 
     public static function quote(DepositTariff $tariff, string $method, int $nominal, int $customer, int $merchant, int $unique): self
     {
+        if (str_starts_with($method, 'QRIS') && $customer !== 0) {
+            throw new H2hException('23', 'Biaya QRIS perlu diperiksa admin. Pilih metode lain.');
+        }
+
+        return self::calculate($tariff, $nominal, $customer, $merchant, $unique);
+    }
+
+    /** Kalkulator Sandbox dapat mengalokasikan biaya QRIS ke pelanggan. Tidak berlaku untuk deposit riil. */
+    public static function sandbox(int $nominal, int $customer, int $merchant): self
+    {
+        return self::calculate(DepositTariff::withoutFees(), $nominal, $customer, $merchant, 0);
+    }
+
+    private static function calculate(DepositTariff $tariff, int $nominal, int $customer, int $merchant, int $unique): self
+    {
         if ($unique < 0 || $unique > 999 || ($unique > 0) !== $tariff->unique) {
             throw new H2hException('23', 'Pengaturan kode unik berubah. Periksa kembali rincian deposit.', 409);
         }
         $amounts = new self($nominal, $tariff->admin, $tariff->bps, $tariff->deduction($nominal), $customer, $merchant, $unique);
         if ($amounts->credit() <= 0 || $customer < 0 || $customer > 10_000_000 || $merchant < 0 || $merchant >= $amounts->base()) {
             throw new H2hException('23', 'Rincian biaya tidak valid. Pilih metode lain atau hubungi admin.');
-        }
-        if (str_starts_with($method, 'QRIS') && $customer !== 0) {
-            throw new H2hException('23', 'Biaya QRIS perlu diperiksa admin. Pilih metode lain.');
         }
         if ($amounts->total() > 10_000_000) {
             throw new H2hException('23', 'Total pembayaran melebihi Rp10.000.000. Kurangi nominal deposit.');
