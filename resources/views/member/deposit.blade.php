@@ -5,12 +5,43 @@
     $value = is_scalar(old('amount')) && preg_match('/^[1-9]\d{0,7}$/D', (string) old('amount')) ? (string) old('amount') : '';
 @endphp
 <x-app-layout title="Isi saldo">
-    <x-member-page heading="Isi saldo" description="Pilih metode dan nominal untuk melihat total bayar serta saldo yang akan masuk.">
+    <x-member-page heading="Isi saldo" :description="isset($tripayEntry) ? null : 'Pilih metode dan nominal untuk melihat total bayar serta saldo yang akan masuk.'">
         <x-slot:actions>
             @can('reseller')<a href="{{ route('vouchers.index') }}" class="sks-secondary"><x-sks-icon name="ticket" size="17" />Tukar voucher</a>@endcan
             <a href="{{ route('deposits.history') }}" class="sks-secondary"><x-sks-icon name="history" size="17" />Riwayat deposit</a>
         </x-slot:actions>
-        @if ($depositsEnabled && ! $quotaFull)
+        @if (isset($tripayEntry))
+            <div class="fund-layout" x-data="{ nominal: {{ (int) $tripayEntry['amounts'][0] }} }" @change="if ($event.target.name === 'amount') nominal = Number($event.target.value)">
+                <section id="deposit" class="member-card fund-entry">
+                    <div class="fund-title">
+                        <h2>Metode pembayaran</h2>
+                        <span class="fund-balance"><x-sks-icon name="wallet" size="17" /><span class="sr-only">Saldo saat ini</span>Rp{{ number_format($balance, 0, ',', '.') }}</span>
+                    </div>
+                    <x-tripay-notice />
+                    <div class="flex items-center gap-2 text-sm font-bold"><x-sks-icon name="bank" size="21" />Mandiri Virtual Account</div>
+                    @if ($tripayEntry['active'])
+                        <p class="fund-caption">Anda masih memiliki tagihan aktif. Buka tagihan untuk melihat rincian dan status pembayaran.</p>
+                        <a class="sks-primary w-full" href="{{ route('tripay.sandbox.show', $tripayEntry['active']) }}">Lihat tagihan</a>
+                    @else
+                        <x-tripay-amounts :amounts="$tripayEntry['amounts']" />
+                    @endif
+                </section>
+                <section class="member-card fund-review">
+                    <div class="fund-title"><h2>Rincian deposit</h2></div>
+                    <dl class="fund-lines">
+                        <div><dt>Metode</dt><dd>Mandiri VA</dd></div>
+                        <div><dt>Penyedia</dt><dd>TriPay</dd></div>
+                        @unless ($tripayEntry['active'])
+                            <div x-cloak class="fund-total"><dt>Nominal deposit</dt><dd x-text="'Rp' + nominal.toLocaleString('id-ID')"></dd></div>
+                        @endunless
+                    </dl>
+                    @unless ($tripayEntry['active'])
+                        <p class="fund-caption">Biaya kanal dan total bayar ditampilkan sebelum Anda membuat tagihan.</p>
+                    @endunless
+                    <a class="reseller-link" href="{{ route('company.page', 'ketentuan') }}#deposit">Ketentuan deposit</a>
+                </section>
+            </div>
+        @elseif ($depositsEnabled && ! $quotaFull)
             <form method="POST" action="{{ route('deposits.store') }}" class="fund-layout"
                   x-data="depositForm(@js(route('deposits.preview')), {{ (int) $minimum }}, @js($selected), @js($value))"
                   @submit="submit($event)" @pageshow.window="if ($event.persisted) { sent = false; refresh(0) }">
@@ -129,13 +160,6 @@
                         <p class="reseller-note">Kuota tagihan penuh. Periksa <a href="{{ route('deposits.history') }}" class="reseller-link">riwayat deposit</a>. Jika pembayaran sedang ditinjau, hubungi admin dan jangan membayar ulang.</p>
                     @else
                         <x-service-status service="Deposit" />
-                        @if (\App\Services\Deposits\TripaySandbox::open())
-                            <div class="rounded-xl border border-indigo-200 bg-indigo-50 p-4">
-                                <h3 class="font-bold text-indigo-950">Simulasi deposit TriPay</h3>
-                                <p class="mb-3 mt-1 text-sm leading-6 text-indigo-950">Coba alur pembayaran dengan data uji. Saldo dan riwayat deposit asli tetap sama.</p>
-                                <a class="sks-secondary" href="{{ route('tripay.sandbox.index') }}">Buka simulasi</a>
-                            </div>
-                        @endif
                         @if (! $methodGroups)
                             <p class="fund-caption">Belum ada metode pembayaran yang tersedia untuk tagihan baru. Anda tetap dapat memeriksa tagihan sebelumnya di riwayat deposit.</p>
                         @endif

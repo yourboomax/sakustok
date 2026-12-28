@@ -50,7 +50,7 @@ Route::post('/testimoni', [HomeController::class, 'testimonial'])->middleware(['
 
 // Verifikator dengan undangan hanya mendapat simulasi tersendiri, tanpa sesi member atau hak atas saldo.
 Route::prefix('deposit/verifikasi-tripay')->name('tripay.sandbox.')->controller(TripaySandboxController::class)
-    ->where(['ref' => 'SKS-UJI-[0-9A-HJKMNP-TV-Z]{26}'])->group(function () {
+    ->where(['ref' => 'SKS-(?:DEP|UJI)-[0-9A-HJKMNP-TV-Z]{26}'])->group(function () {
         Route::get('/', 'index')->name('index');
         Route::get('/akses', 'invite')->middleware(['signed', 'throttle:12,1,tripay-invite'])->name('invite');
         Route::post('/rincian', 'review')->middleware('throttle:10,1,tripay-preview')->name('review');

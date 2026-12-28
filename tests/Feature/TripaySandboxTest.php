@@ -99,7 +99,7 @@ class TripaySandboxTest extends TestCase
     private function preview(): string
     {
         return $this->post(self::PAGE.'/rincian', ['amount' => 50000])->assertOk()
-            ->assertSee('Rp50.000')->assertSee('Buat tagihan uji')->assertDontSee(self::TEST_KEY)
+            ->assertSee('Rp50.000')->assertSee('Buat tagihan')->assertDontSee(self::TEST_KEY)
             ->viewData('review')['quote'];
     }
 
@@ -165,8 +165,15 @@ class TripaySandboxTest extends TestCase
     {
         $this->gateway();
         $member = User::factory()->create();
-        $this->actingAs($member)->get('/deposit')->assertOk()->assertSee('Buka simulasi');
+        $this->actingAs($member)->get('/deposit')->assertOk()->assertSee('TriPay Sandbox')
+            ->assertSee('Jangan transfer uang')->assertSee('Pilih nominal')->assertSee('Mandiri Virtual Account')
+            ->assertSee('Periksa rincian')->assertDontSee('Buka simulasi')->assertDontSee('Belum ada metode pembayaran')
+            ->assertSee(route('tripay.sandbox.review'), false)->assertDontSee('name="method"', false);
         $ref = $this->issue();
+        $this->assertStringStartsWith('SKS-DEP-', $ref);
+        $this->get('/deposit')->assertSee('Lihat tagihan')->assertSee(route('tripay.sandbox.show', $ref), false)->assertDontSee('Pilih nominal');
+        $this->get(self::PAGE.'/'.$ref)->assertSee('Cek status')->assertSee('Total bayar')->assertSee('Nomor VA Mandiri')
+            ->assertDontSee('tagihan uji')->assertDontSee('simulasi')->assertSee('TriPay Sandbox');
         $this->actingAs(User::factory()->create())->get(self::PAGE.'/'.$ref)->assertNotFound();
         $this->post(self::PAGE.'/'.$ref.'/status')->assertNotFound();
         $this->actingAs(User::factory()->unverified()->create())->get(self::PAGE)->assertForbidden();
@@ -228,7 +235,7 @@ class TripaySandboxTest extends TestCase
         $this->notify(['paid_at' => $now])->assertOk();
         $this->assertSame($updated, DB::table(self::TABLE)->value('updated_at'));
         $this->notify(['status' => 'FAILED', 'paid_at' => null])->assertConflict();
-        $this->get(self::PAGE.'/'.$ref)->assertSee('Simulasi berhasil')->assertSee('Tanda tangan terverifikasi')->assertDontSee('00123456789');
+        $this->get(self::PAGE.'/'.$ref)->assertSee('Pembayaran berhasil')->assertSee('Tanda tangan terverifikasi')->assertDontSee('00123456789');
         $this->noMoney();
     }
 
@@ -243,7 +250,7 @@ class TripaySandboxTest extends TestCase
         $this->post(self::PAGE.'/'.$ref.'/status')->assertRedirect();
         $this->assertDatabaseHas(self::TABLE, ['status' => 'paid', 'callback_at' => null]);
         $this->notify()->assertOk();
-        $this->get(self::PAGE.'/'.$ref)->assertSee('Simulasi berhasil')->assertSee('Tanda tangan terverifikasi');
+        $this->get(self::PAGE.'/'.$ref)->assertSee('Pembayaran berhasil')->assertSee('Tanda tangan terverifikasi');
         $this->assertSame(1, $this->sends);
         $this->noMoney();
     }
@@ -294,7 +301,7 @@ class TripaySandboxTest extends TestCase
         $this->detailChanges = $changes;
         $this->actingAs(User::factory()->create());
         $ref = $this->issue();
-        $this->get(self::PAGE.'/'.$ref)->assertSee('Cari tagihan uji')->assertDontSee('00123456789');
+        $this->get(self::PAGE.'/'.$ref)->assertSee('Cari tagihan')->assertDontSee('00123456789');
         $this->assertSame(1, $this->detailReads);
         $this->assertDatabaseHas(self::TABLE, ['status' => 'review', 'reference' => null, 'payment_code' => null]);
         $this->noMoney();
@@ -319,7 +326,7 @@ class TripaySandboxTest extends TestCase
         $this->actingAs($owner);
         $ref = $this->issue();
         $url = self::PAGE.'/'.$ref;
-        $this->get($url)->assertSee('Cari tagihan uji')->assertDontSee('00123456789');
+        $this->get($url)->assertSee('Cari tagihan')->assertDontSee('00123456789');
         $this->actingAs(User::factory()->create())->post($url.'/status')->assertNotFound();
         $this->actingAs($owner);
         foreach ([0, 2] as $n) {
@@ -333,7 +340,7 @@ class TripaySandboxTest extends TestCase
         $this->assertDatabaseHas(self::TABLE, ['status' => 'review', 'reference' => null]);
         $this->detailChanges = [];
         $this->post($url.'/status')->assertRedirect($url);
-        $this->get($url)->assertOk()->assertSee('00123456789')->assertDontSee('Cari tagihan uji');
+        $this->get($url)->assertOk()->assertSee('00123456789')->assertDontSee('Cari tagihan');
         $this->assertDatabaseHas(self::TABLE, ['status' => 'unpaid', 'reference' => 'UJI001']);
         $this->assertDatabaseCount(self::TABLE, 1);
         $this->assertSame(1, $this->sends);

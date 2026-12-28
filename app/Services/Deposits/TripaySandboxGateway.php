@@ -36,7 +36,7 @@ final class TripaySandboxGateway
     private function client(): PendingRequest
     {
         if (! self::configured()) {
-            throw new H2hException('99', 'Koneksi uji belum tersedia.', 503);
+            throw new H2hException('99', 'Koneksi TriPay belum tersedia.', 503);
         }
 
         return Http::withoutRedirecting()->withToken(config('h2h.tripay_sandbox.key'))
@@ -50,11 +50,11 @@ final class TripaySandboxGateway
                 ? $this->client()->post(self::API.$path, $values)
                 : $this->client()->get(self::API.$path, $values);
         } catch (ConnectionException) {
-            throw new H2hException('99', 'TriPay Sandbox belum merespons. Periksa kembali dalam beberapa saat.', 503);
+            throw new H2hException('99', 'TriPay belum merespons. Periksa kembali dalam beberapa saat.', 503);
         }
 
         if (! $response->ok() || $response->json('success') !== true || ! is_array($data = $response->json('data'))) {
-            throw new H2hException('99', 'TriPay Sandbox tidak dapat mengonfirmasi permintaan ini.', 503);
+            throw new H2hException('99', 'TriPay tidak dapat mengonfirmasi permintaan ini.', 503);
         }
 
         return $data;
@@ -66,7 +66,7 @@ final class TripaySandboxGateway
         $fees = $rows[0]['total_fee'] ?? null;
         if (count($rows) !== 1 || ($rows[0]['code'] ?? null) !== self::METHOD
             || ! is_int($fees['merchant'] ?? null) || ! is_int($fees['customer'] ?? null)) {
-            throw new H2hException('99', 'Biaya simulasi belum dapat diverifikasi.', 503);
+            throw new H2hException('99', 'Biaya pembayaran belum dapat diverifikasi.', 503);
         }
 
         return DepositAmounts::quote(DepositTariff::withoutFees(), self::METHOD, $nominal, $fees['customer'], $fees['merchant'], 0);
@@ -79,8 +79,8 @@ final class TripaySandboxGateway
         $amount = $amounts->base();
         $data = $this->data('transaction/create', [
             'method' => self::METHOD, 'merchant_ref' => $ref, 'amount' => $amount,
-            'customer_name' => 'Simulasi SakuStok', 'customer_email' => self::EMAIL,
-            'order_items' => [['sku' => 'SKS-UJI', 'name' => 'Simulasi deposit SakuStok', 'price' => $amount, 'quantity' => 1]],
+            'customer_name' => 'Pelanggan SakuStok', 'customer_email' => self::EMAIL,
+            'order_items' => [['sku' => 'SKS-DEP', 'name' => 'Deposit saldo SakuStok', 'price' => $amount, 'quantity' => 1]],
             'callback_url' => $base.route('tripay.sandbox.callback', [], false),
             'return_url' => $base.route('tripay.sandbox.show', $ref, false),
             'expired_time' => $expiry,
@@ -95,7 +95,7 @@ final class TripaySandboxGateway
     {
         $rows = $this->data('merchant/transactions', ['merchant_ref' => $ref, 'per_page' => 2, 'page' => 1]);
         if (count($rows) !== 1 || ! is_array($rows[0] ?? null) || ! is_int($rows[0]['expired_at'] ?? null)) {
-            throw new H2hException('99', 'Tagihan uji belum dapat dicocokkan. Periksa referensi di TriPay Sandbox.', 409);
+            throw new H2hException('99', 'Tagihan belum dapat dicocokkan. Periksa referensi di TriPay.', 409);
         }
         $row = $rows[0];
         $row['expired_time'] = $row['expired_at'];
@@ -111,7 +111,7 @@ final class TripaySandboxGateway
             || ($data['status'] ?? null) !== 'UNPAID' || ($data['paid_at'] ?? null) !== null
             || ! is_string($data['reference'] ?? null) || ! preg_match('/\A[A-Za-z0-9_-]{4,100}\z/', $data['reference'])
             || ! is_string($data['pay_code'] ?? null) || ! preg_match('/\A[0-9]{6,32}\z/', $data['pay_code'])) {
-            throw new H2hException('99', 'Rincian tagihan uji tidak cocok.', 503);
+            throw new H2hException('99', 'Rincian tagihan tidak cocok.', 503);
         }
 
         if ($recover || $expiry !== $requested) {
@@ -123,7 +123,7 @@ final class TripaySandboxGateway
                 || ($detail['status'] ?? null) !== 'UNPAID' || ($detail['paid_at'] ?? null) !== null
                 || ($detail['callback_url'] ?? null) !== $base.route('tripay.sandbox.callback', [], false)
                 || ($detail['return_url'] ?? null) !== $base.route('tripay.sandbox.show', $ref, false)) {
-                throw new H2hException('99', 'Detail tagihan uji belum cocok. Periksa referensi di TriPay Sandbox.', 409);
+                throw new H2hException('99', 'Detail tagihan belum cocok. Periksa referensi di TriPay.', 409);
             }
         }
 
@@ -142,7 +142,7 @@ final class TripaySandboxGateway
         $data = $this->data('transaction/detail', ['reference' => $reference]);
         if (! $this->matches($data, $ref, $amounts, $expiry) || ($data['reference'] ?? null) !== $reference
             || ! in_array($data['status'] ?? null, ['UNPAID', 'PAID', 'EXPIRED', 'FAILED', 'REFUND'], true)) {
-            throw new H2hException('99', 'Status tagihan uji belum dapat diverifikasi.', 503);
+            throw new H2hException('99', 'Status tagihan belum dapat diverifikasi.', 503);
         }
 
         return [

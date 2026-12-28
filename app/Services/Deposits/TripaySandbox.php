@@ -2,6 +2,7 @@
 
 namespace App\Services\Deposits;
 
+use App\Models\User;
 use App\Services\H2hException;
 use App\Services\IntegrityKey;
 use App\Services\TradingMode;
@@ -47,7 +48,7 @@ final class TripaySandbox
         if ($user = $request->user()) {
             abort_unless($user->hasVerifiedEmail() && ! $user->isFrozen(), 403);
 
-            return IntegrityKey::mac('tripay.sandbox.member', [$user->id]);
+            return $this->memberOwner($user);
         }
         $invitation = $request->session()->get(self::INVITATION);
         if (($invitation['expires'] ?? 0) <= now()->timestamp || empty($invitation['visitor'])) {
@@ -55,6 +56,20 @@ final class TripaySandbox
         }
 
         return IntegrityKey::mac('tripay.sandbox.review', $invitation['visitor']);
+    }
+
+    private function memberOwner(User $member): string
+    {
+        return IntegrityKey::mac('tripay.sandbox.member', [$member->id]);
+    }
+
+    public function memberEntry(User $member): ?array
+    {
+        if (! self::open() || ! $member->hasVerifiedEmail() || $member->isFrozen()) {
+            return null;
+        }
+
+        return ['amounts' => self::AMOUNTS, 'active' => $this->active($this->memberOwner($member))];
     }
 
     private function merchant(): string
@@ -69,7 +84,7 @@ final class TripaySandbox
         $until = now()->addMinutes(5);
         $quote = Crypt::encryptString(json_encode([
             'purpose' => 'tripay-sandbox-v1', 'owner' => $owner, 'merchant' => $this->merchant(),
-            'ref' => 'SKS-UJI-'.Str::ulid(), 'expires' => $until->timestamp,
+            'ref' => 'SKS-DEP-'.Str::ulid(), 'expires' => $until->timestamp,
             'method' => TripaySandboxGateway::METHOD, 'nominal' => $nominal,
             'customer' => $amounts->customer, 'gateway' => $amounts->merchant,
         ], JSON_THROW_ON_ERROR));
@@ -97,7 +112,7 @@ final class TripaySandbox
             || ($q['merchant'] ?? null) !== $this->merchant() || ($q['method'] ?? null) !== TripaySandboxGateway::METHOD
             || ! in_array($q['nominal'] ?? null, self::AMOUNTS, true)
             || ! is_int($q['expires'] ?? null) || $q['expires'] <= now()->timestamp) {
-            throw new H2hException('23', 'Rincian uji tidak cocok atau sudah kedaluwarsa. Periksa kembali nominal.', 409);
+            throw new H2hException('23', 'Rincian tidak cocok atau sudah kedaluwarsa. Periksa kembali nominal.', 409);
         }
 
         $ref = $q['ref'];
@@ -109,7 +124,7 @@ final class TripaySandbox
                 return false;
             }
             if ($this->active($owner) !== null) {
-                throw new H2hException('29', 'Selesaikan tagihan uji yang masih aktif terlebih dahulu.', 409);
+                throw new H2hException('29', 'Selesaikan tagihan yang masih aktif terlebih dahulu.', 409);
             }
 
             return DB::table(self::TABLE)->insertOrIgnore([
@@ -209,12 +224,12 @@ final class TripaySandbox
             if (! $row || $row->merchant_ref !== $data['merchant_ref'] || $row->merchant_hash !== $this->merchant()
                 || $row->reference !== $data['reference'] || $data['payment_method_code'] !== TripaySandboxGateway::METHOD
                 || ! $this->amounts($row)->matches($data, 'total_amount')) {
-                throw new H2hException('23', 'Bukti uji tidak cocok.', 409);
+                throw new H2hException('23', 'Bukti tidak cocok.', 409);
             }
             $status = strtolower($data['status']);
             $paid = $data['paid_at'] ?? null;
             if (! in_array($status, ['paid', 'expired', 'failed', 'refund'], true)) {
-                throw new H2hException('23', 'Status simulasi tidak dikenal.', 409);
+                throw new H2hException('23', 'Status pembayaran tidak dikenal.', 409);
             }
             if ($status === 'paid') {
                 if (is_string($paid) && ctype_digit($paid)) {
@@ -222,7 +237,7 @@ final class TripaySandbox
                 }
                 if (! is_int($paid) || $paid < Carbon::parse($row->created_at)->timestamp || $paid > now()->timestamp
                     || $paid >= Carbon::parse($row->expired_at)->timestamp) {
-                    throw new H2hException('23', 'Waktu pembayaran uji tidak cocok.', 409);
+                    throw new H2hException('23', 'Waktu pembayaran tidak cocok.', 409);
                 }
             }
             // Callback ganda setelah tenggat juga idempoten. Bukti terlambat tetap dalam tinjauan.
@@ -239,7 +254,7 @@ final class TripaySandbox
                 && Carbon::parse($row->paid_at)->timestamp === $paid) {
                 return;
             } elseif ($row->status !== $status || ($status === 'paid' && Carbon::parse($row->paid_at)->timestamp !== $paid)) {
-                throw new H2hException('23', 'Status akhir simulasi berbeda.', 409);
+                throw new H2hException('23', 'Status akhir pembayaran berbeda.', 409);
             }
             if ($callback && ! $row->callback_at) {
                 $changes['callback_at'] = now();
