@@ -18,7 +18,9 @@ Daftar metode berasal dari kanal aktif merchant TriPay Sandbox melalui `merchant
 
 SakuStok menyimpan daftar kanal per merchant selama satu menit. Nominal di luar batas kanal tidak bisa dipilih. Saat penerbitan, server memeriksa ulang kanal dan kalkulator tarif. Perubahan biaya atau metode memerlukan persetujuan baru. Tagihan lama tetap memakai kode dan nama kanal saat diterbitkan, termasuk Mandiri VA sebelum migrasi 000018.
 
-QRIS memakai kode kanal asli, termasuk `QRIS2`. Kalkulator Sandbox dapat menempatkan sebagian biaya pada pelanggan. Jumlah tersebut hanya ditampilkan pada simulasi. Pengaman biaya QRIS produksi tetap berlaku. Kode QR dinamis diperiksa terhadap nominal total dan checksum sebelum digambar di peramban. Bila TriPay hanya memberikan tautan pembayaran, SakuStok hanya menerima halaman checkout resmi yang memuat referensi Sandbox persis sama. Untuk virtual account, salin nomor VA yang tampil pada tagihan.
+QRIS memakai kode kanal asli, termasuk `QRIS2`. Kalkulator Sandbox dapat menempatkan sebagian biaya pada pelanggan. Jumlah tersebut hanya ditampilkan pada simulasi. Pengaman biaya QRIS produksi tetap berlaku. Kode QR dinamis diperiksa terhadap nominal total dan checksum sebelum digambar di peramban.
+
+Jika kolom QR kosong atau berisi penanda resmi `SANDBOX MODE`, pilih **Lihat QRIS di TriPay**. Tombol ini hanya muncul bila detail tagihan mengonfirmasi alamat checkout resmi dengan referensi Sandbox yang sama persis. QR yang rusak atau berbeda nominal tetap ditahan. Untuk virtual account, salin nomor VA yang tampil pada tagihan.
 
 1. Operator mengisi `TRIPAY_SANDBOX_MERCHANT_CODE`, `TRIPAY_SANDBOX_API_KEY` dan `TRIPAY_SANDBOX_PRIVATE_KEY` dari merchant Sandbox di lingkungan privat. Gunakan `TRIPAY_SANDBOX_ENABLED=true`, biarkan `TRIPAY_LIVE=false`, jalankan migrasi dan muat ulang konfigurasi. Jangan gunakan kunci ini di kolom produksi.
 2. Di dasbor **Sandbox → Merchant**, arahkan callback ke `/api/tripay/callback` pada alamat HTTPS aplikasi. Biarkan validasi konsistensi nominal aktif. Endpoint produksi tetap `/api/callbacks/tripay` dan menggunakan kunci berbeda.
