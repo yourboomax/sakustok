@@ -23,6 +23,7 @@ class CompanyService
         'address' => ['string', 'max:250'],
         'hotline' => ['string', 'max:30', 'regex:/\A\+?(?:[() .-]*[0-9]){6,15}[() .-]*\z/'],
         'support_email' => ['string', 'email:rfc', 'max:254'],
+        'support_whatsapp' => ['string', 'regex:/\A628[0-9]{7,12}\z/'],
     ];
 
     /**
@@ -236,7 +237,7 @@ class CompanyService
 
     public function publicData(): array
     {
-        $info = DB::table('settings')->whereIn('key', ['address', 'hotline', 'support_email', 'min_deposit', 'site_name', 'maintenance_message'])->pluck('value', 'key');
+        $info = DB::table('settings')->whereIn('key', [...array_keys(self::CONTACT_RULES), 'min_deposit', 'site_name', 'maintenance_message'])->pluck('value', 'key');
         // Pengaturan lama bisa berisi spasi atau tanda baca saja.
         foreach (self::CONTACT_RULES as $key => $rules) {
             if (blank($info[$key] ?? null) || Validator::make([$key => $info[$key]], [$key => $rules])->fails()) {
@@ -251,6 +252,18 @@ class CompanyService
             'minimum' => (int) ($info['min_deposit'] ?? config('h2h.tripay.minimum')),
             'testimonials' => DB::table('testimonials')->where('published', true)->latest('updated_at')->limit(6)->get(['display_name', 'quote']),
         ];
+    }
+
+    public function supportWhatsapp(?iterable $company = null): ?array
+    {
+        $number = $company === null
+            ? DB::table('settings')->where('key', 'support_whatsapp')->value('value')
+            : ($company['support_whatsapp'] ?? null);
+        if (! is_string($number) || ! preg_match('/\A628[0-9]{7,12}\z/', $number)) {
+            return null;
+        }
+
+        return ['url' => 'https://wa.me/'.$number, 'number' => '0'.substr($number, 2)];
     }
 
     public function contact(array $input): void

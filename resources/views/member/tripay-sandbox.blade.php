@@ -119,6 +119,7 @@
             @endif
         </section>
         <footer class="mt-5 flex flex-wrap justify-center gap-x-5 gap-y-3 text-sm font-semibold text-slate-700">
+            <div class="w-full text-center"><x-support-whatsapp /></div>
             @auth
                 <a class="hover:underline" href="{{ route('deposits.create') }}">Kembali ke deposit</a>
             @else

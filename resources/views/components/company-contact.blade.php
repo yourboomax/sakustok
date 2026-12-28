@@ -3,6 +3,7 @@
     <div class="contact-info">
         <h2>Bantuan transaksi dan integrasi</h2>
         <p>Untuk kendala transaksi, sertakan referensi pesanan atau tagihan deposit. Untuk integrasi API, sertakan endpoint, kode respons, dan waktu permintaan.</p>
+        <x-support-whatsapp :$company class="mt-4" />
         <dl>
             <div>
                 <dt>Formulir kontak</dt>

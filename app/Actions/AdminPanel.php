@@ -15,6 +15,7 @@ use App\Services\AdminBulkCatalog;
 use App\Services\AdminOperations;
 use App\Services\AdminReconciliationService;
 use App\Services\AdminWebhookHistory;
+use App\Services\CompanyService;
 use App\Services\Deposits\BinancePay;
 use App\Services\Deposits\DepositAmounts;
 use App\Services\Deposits\DepositSettlement;
@@ -284,7 +285,7 @@ class AdminPanel
             'messages' => DB::table('contact_messages')->latest('id')->paginate(10, ['*'], 'messages')->withQueryString(),
             'subscribers' => DB::table('newsletter_subscribers')->latest('id')->paginate(10, ['*'], 'subscribers')->withQueryString(),
             'reviews' => DB::table('testimonials')->latest('updated_at')->paginate(10, ['*'], 'reviews')->withQueryString(),
-            'company' => DB::table('settings')->whereIn('key', ['address', 'hotline', 'support_email'])->pluck('value', 'key'),
+            'company' => DB::table('settings')->whereIn('key', array_keys(CompanyService::CONTACT_RULES))->pluck('value', 'key'),
         ];
     }
 

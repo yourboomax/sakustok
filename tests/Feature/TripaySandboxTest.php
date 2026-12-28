@@ -160,13 +160,15 @@ class TripaySandboxTest extends TestCase
     public function test_signed_reviewer_can_try_one_invoice_without_an_account_or_access_to_member_data(): void
     {
         $this->gateway();
+        DB::table('settings')->insert(['key' => 'support_whatsapp', 'value' => '6281234567890']);
         $this->get(self::PAGE)->assertRedirect('/login');
         $this->post(self::PAGE.'/rincian', ['amount' => 50000])->assertForbidden();
         $this->get(self::PAGE.'/akses')->assertForbidden();
         $link = URL::temporarySignedRoute('tripay.sandbox.invite', now()->addMinutes(5));
         $this->get($link.'&altered=1')->assertForbidden();
         $this->get($link)->assertRedirect(self::PAGE)->assertHeader('Referrer-Policy', 'no-referrer');
-        $this->get(self::PAGE)->assertOk()->assertSee('Jangan transfer uang')->assertHeader('X-LiteSpeed-Cache-Control', 'no-cache');
+        $this->get(self::PAGE)->assertOk()->assertSee('Jangan transfer uang')->assertHeader('X-LiteSpeed-Cache-Control', 'no-cache')
+            ->assertSee('WhatsApp Support')->assertSee('https://wa.me/6281234567890');
         $this->get('/deposit')->assertRedirect('/login');
         $this->get('/dashboard')->assertRedirect('/login');
         $this->assertGuest();
