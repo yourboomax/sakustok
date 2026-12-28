@@ -52,7 +52,14 @@ Di **Admin → Pengaturan → Tarif layanan deposit**, masukkan biaya admin Rp0�
 
 ## Metode untuk tagihan baru
 
-**Admin → Pengaturan → Metode deposit** mengatur status QRIS, BRIVA dan BNIVA yang terdaftar di `config/h2h.php`. Perubahan memerlukan kata sandi dan tercatat di `deposit.methods.updated`. Menonaktifkan metode menghentikan penerbitan baru untuk metode itu. Callback dan penyelesaian tagihan lama tetap memakai ketentuan asal.
+**Admin → Pengaturan → Metode deposit** mengatur metode yang diizinkan untuk tagihan baru. Di produksi, panel memadukan izin tersebut dengan kanal aktif dari `GET /api/merchant/payment-channel` TriPay. Hanya metode yang dikenali di `TripayChannels` dengan tipe dan batas nominal valid yang tampil. Daftar disimpan selama satu menit per konfigurasi merchant. Konfirmasi memeriksa ulang kanal dan biaya sebelum reservasi, lalu memeriksa ulang akun, persetujuan serta tarif di dalam transaksi. Gangguan gateway menghentikan penerbitan tanpa menghalangi akses ke riwayat.
+
+- Tiga belas virtual account menampilkan nomor bank yang dapat disalin, termasuk nol di depan.
+- QRIS dan QRIS by ShopeePay yang masih mengenakan biaya pelanggan ditandai belum tersedia. Setelah biaya pelanggan menjadi nol, keduanya dapat dipilih saat diizinkan admin. Kode QR wajib lolos validasi nominal dan CRC.
+- Alfamart, Indomaret, dan Alfamidi memakai kode kasir. Biaya kasir Rp3.000 terpisah dari total tagihan TriPay. Jumlah tunai di kasir ditampilkan sebelum konfirmasi dan tidak menambah saldo.
+- OVO, DANA, dan ShopeePay memakai nomor profil. Gerai juga memakai nomor ini. Rincian menampilkan empat digit terakhir dan perubahan nomor membatalkan persetujuan. Gunakan ponsel untuk ShopeePay. Untuk OVO, periksa notifikasi aplikasi. Tombol dompet digital membuka checkout resmi melalui rute lokal yang memeriksa ulang hak akses, status dan kecocokan referensi tagihan.
+
+Pengaturan metode dicatat di log audit. Perubahan memerlukan kata sandi dan tercatat di `deposit.methods.updated`. Menonaktifkan metode menghentikan penerbitan baru untuk metode itu. Callback dan penyelesaian tagihan lama tetap memakai ketentuan asal.
 
 Aktivasi deposit global, mode basis data dan aplikasi, kesiapan akun serta konfigurasi merchant tetap diperiksa. Server produksi memerlukan mode live yang sesuai dan konfigurasi TriPay lengkap. Pengujian hanya memakai basis data terpisah dengan respons tiruan. [Binance Pay](binance-pay.md) mempunyai pengaturan akses, tujuan, kurs dan pemeriksaan manual tersendiri.
 
@@ -66,7 +73,7 @@ Aktivasi deposit global, mode basis data dan aplikasi, kesiapan akun serta konfi
 
 `GET /deposit/{deposit}/lanjutkan` memeriksa ulang pemilik, status akun, mode, integritas, status dan tenggat. Peramban menerima data terpilih untuk pop-up atau diarahkan ke detail lokal. Kode QR dan VA disimpan terenkripsi. QR diperiksa terhadap struktur, jenis dinamis, rupiah, negara, nominal dan CRC. Tagihan baru dengan kode yang tidak dapat diverifikasi ditahan untuk tinjauan. Jangan menebak kode yang hilang pada tagihan lama.
 
-`GET /deposit/status` membaca tagihan milik akun yang sedang masuk. Saat aktif, halaman memeriksa setiap lima detik, kemudian setiap 15 detik setelah sepuluh menit. Pemeriksaan berhenti sementara saat tab tersembunyi dan melambat saat ada gangguan. Status dan tombol pemeriksaan tidak memanggil API pembayaran. URL checkout eksternal tidak dikirim sebagai tujuan navigasi member.
+`GET /deposit/status` membaca tagihan milik akun yang sedang masuk. Saat aktif, halaman memeriksa setiap lima detik, kemudian setiap 15 detik setelah sepuluh menit. Pemeriksaan berhenti sementara saat tab tersembunyi dan melambat saat ada gangguan. Status dan tombol pemeriksaan tidak memanggil API pembayaran. Hanya dompet digital yang menawarkan tautan lokal ke checkout. Tujuan pengalihan harus persis `https://tripay.co.id/checkout/{referensi}` dari tagihan yang sah.
 
 ## Verifikasi dan pemulihan
 

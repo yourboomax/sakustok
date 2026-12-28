@@ -24,9 +24,16 @@
                         <button type="button" x-show="ready" class="fund-save" @click="download()" x-text="'Unduh ' + bill.method">Unduh kode</button>
                     </div>
                 </template>
-                <template x-if="bill.payment && remaining && bill.kind === 'va'">
+                <template x-if="bill.payment && remaining && bill.kind === 'wallet'">
+                    <div class="fund-wallet">
+                        <p class="fund-caption" x-show="bill.method === 'OVO'">Periksa notifikasi di aplikasi OVO. Jika sudah membayar, tunggu konfirmasi.</p>
+                        <p class="fund-caption" x-show="bill.method === 'ShopeePay'">Lanjutkan dari ponsel dengan aplikasi Shopee.</p>
+                        <a :href="bill.payment" class="sks-primary w-full" target="_blank" rel="noopener noreferrer">Lanjut ke TriPay</a>
+                    </div>
+                </template>
+                <template x-if="bill.payment && remaining && ['va', 'store'].includes(bill.kind)">
                     <div class="fund-va" x-data="paymentCode">
-                        <label for="popup-account" x-text="bill.method"></label>
+                        <label for="popup-account" x-text="bill.kind === 'store' ? 'Kode bayar ' + bill.method : bill.method"></label>
                         <div class="flex min-w-0 gap-2">
                             <input readonly id="popup-account" x-ref="account" :value="bill.payment"
                                    class="min-w-0 flex-1 rounded-xl border-slate-300 font-mono text-base">
@@ -36,8 +43,9 @@
                     </div>
                 </template>
                 <p x-show="!bill.payment && !bill.binance" class="reseller-note">Jangan membayar ulang. Hubungi admin dengan referensi tagihan ini bila kode belum tersedia.</p>
-                <p x-show="!bill.binance" class="fund-caption">Total bayar</p>
-                <strong x-show="!bill.binance" class="fund-figure" x-text="money(bill.summary?.total)"></strong>
+                <p x-show="bill.kind === 'store'" class="fund-caption">Tunjukkan kode ini kepada kasir. Biaya kasir <span x-text="money(bill.summary?.cashier)"></span> sudah termasuk.</p>
+                <p x-show="!bill.binance" class="fund-caption" x-text="bill.kind === 'store' ? 'Total tunai di kasir' : 'Total bayar'"></p>
+                <strong x-show="!bill.binance" class="fund-figure" x-text="money(bill.summary?.cash_total ?? bill.summary?.total)"></strong>
                 <p x-show="!bill.binance" class="fund-caption">Saldo masuk <strong x-text="money(bill.summary?.credit)"></strong></p>
                 <p class="fund-caption" x-show="bill.summary?.unique">Bayar tepat sampai tiga digit terakhir.</p>
                 <div class="fund-count" x-show="remaining > 0">

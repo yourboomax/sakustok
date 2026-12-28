@@ -97,12 +97,14 @@ class TripayDriver
         if (! $amounts) {
             throw new H2hException('23', 'Rincian tagihan tidak valid.', 409);
         }
+        $phone = TripayChannels::phone($user, $deposit->method);
         $signature = hash_hmac('sha256', $config['merchant'].$deposit->merchant_ref.$amounts->base(), $config['private_key']);
         try {
             $response = Http::withoutRedirecting()->withToken($config['key'])->acceptJson()->connectTimeout(3)->timeout(12)
                 ->post('https://tripay.co.id/api/transaction/create', [
                     'method' => $deposit->method, 'merchant_ref' => $deposit->merchant_ref,
                     'amount' => $amounts->base(), 'customer_name' => $user->name,
+                    ...($phone !== null ? ['customer_phone' => $phone] : []),
                     'customer_email' => $user->email, 'order_items' => [[
                         'sku' => 'DEPOSIT', 'name' => 'Deposit saldo', 'price' => $amounts->base(), 'quantity' => 1,
                     ]], 'callback_url' => route('callbacks.tripay'), 'return_url' => route('deposits.show', $deposit),

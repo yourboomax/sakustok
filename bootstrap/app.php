@@ -61,8 +61,11 @@ return Application::configure(basePath: dirname(__DIR__))
             }
 
             if ($error instanceof H2hException && ($request->routeIs('deposits.preview')
-                || ($request->expectsJson() && $request->routeIs('deposits.store', 'deposits.continue', 'deposits.binance')))) {
+                || ($request->expectsJson() && $request->routeIs('deposits.store', 'deposits.continue', 'deposits.wallet', 'deposits.binance')))) {
                 return response()->json(['message' => $error->getMessage()], $error->http)->header('Cache-Control', 'private, no-store');
+            }
+            if ($error instanceof H2hException && $request->routeIs('deposits.wallet')) {
+                return to_route('deposits.history')->withErrors(['h2h' => $error->getMessage()]);
             }
             if ($error instanceof H2hException) {
                 return back()->withErrors(['h2h' => $error->getMessage()]);

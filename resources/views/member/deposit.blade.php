@@ -42,7 +42,8 @@
             </div>
         @elseif ($depositsEnabled && ! $quotaFull)
             <form method="POST" action="{{ route('deposits.store') }}" class="fund-layout"
-                  x-data="depositForm(@js(route('deposits.preview')), {{ (int) $minimum }}, @js($selected), @js($value))"
+                  @if ($channelLimits) data-merchant-channels @endif
+                  x-data="depositForm(@js(route('deposits.preview')), {{ (int) $minimum }}, @js($selected), @js($value), @js($channelLimits))"
                   @submit="submit($event)" @pageshow.window="if ($event.persisted) { sent = false; refresh(0) }">
                 @csrf
                 <section id="deposit" class="member-card fund-entry">
@@ -50,30 +51,44 @@
                         <h2>Top-up saldo</h2>
                         <span class="fund-balance"><x-sks-icon name="wallet" size="17" /><span class="sr-only">Saldo saat ini</span>Rp{{ number_format($balance, 0, ',', '.') }}</span>
                     </div>
-                    <fieldset x-cloak>
-                        <legend class="fund-label">Pembayaran</legend>
-                        <div @class(['fund-methods','fund-methods-trio' => count($methodGroups) === 3])>
-                            @foreach ($methodGroups as $group => $options)
-                                <button type="button" :aria-pressed="@js(array_keys($options)).includes(method)"
-                                        @click="if (!@js(array_keys($options)).includes(method)) method = @js(array_key_first($options))">
-                                    @if ($group === 'Binance Pay')
-                                        <x-binance-symbol />
-                                    @else
-                                        <x-sks-icon :name="$group === 'QRIS' ? 'qr' : 'bank'" size="21" />
-                                    @endif
-                                    {{ $group }}
-                                    <x-sks-icon class="fund-picked" name="check" size="16" />
-                                </button>
-                            @endforeach
+                    @if ($channelLimits)
+                        <x-deposit-channels :groups="$methodGroups" :held="$heldChannels" :selected="$selected" />
+                    @else
+                        <fieldset x-cloak>
+                            <legend class="fund-label">Pembayaran</legend>
+                            <div @class(['fund-methods','fund-methods-trio' => count($methodGroups) === 3])>
+                                @foreach ($methodGroups as $group => $options)
+                                    <button type="button" :aria-pressed="@js(array_keys($options)).includes(method)"
+                                            @click="if (!@js(array_keys($options)).includes(method)) method = @js(array_key_first($options))">
+                                        @if ($group === 'Binance Pay')
+                                            <x-binance-symbol />
+                                        @else
+                                            <x-sks-icon :name="$group === 'QRIS' ? 'qr' : 'bank'" size="21" />
+                                        @endif
+                                        {{ $group }}
+                                        <x-sks-icon class="fund-picked" name="check" size="16" />
+                                    </button>
+                                @endforeach
+                            </div>
+                        </fieldset>
+                        <label class="fund-label">Metode pembayaran
+                            <select name="method" x-model="method" required>
+                                @foreach ($methods as $code => $label)
+                                    <option value="{{ $code }}" @selected($code === $selected)>{{ $label }}</option>
+                                @endforeach
+                            </select>
+                        </label>
+                    @endif
+                    @isset($methodGroups['Dompet digital'])
+                        <div class="fund-caption" x-cloak x-show="kind === 'wallet'">
+                            <p x-show="method === 'OVO'">Pastikan nomor WhatsApp di profil terhubung ke OVO. Periksa notifikasi pembayaran di aplikasi OVO.</p>
+                            <p x-show="method === 'SHOPEEPAY'">Buka tagihan dari ponsel yang terpasang aplikasi Shopee.</p>
+                            <p x-show="method === 'DANA'">Lanjutkan dari tagihan ke halaman resmi TriPay untuk membayar dengan DANA.</p>
                         </div>
-                    </fieldset>
-                    <label class="fund-label">Metode pembayaran
-                        <select name="method" x-model="method" required>
-                            @foreach ($methods as $code => $label)
-                                <option value="{{ $code }}" @selected($code === $selected)>{{ $label }}</option>
-                            @endforeach
-                        </select>
-                    </label>
+                    @endisset
+                    @isset($methodGroups['Gerai'])
+                        <p class="fund-caption" x-cloak x-show="kind === 'store'">Tunjukkan kode bayar di kasir gerai yang dipilih. Biaya kasir Rp3.000 sudah termasuk dalam total tunai di rincian.</p>
+                    @endisset
                     <div>
                         <label class="fund-label" for="fund-amount">Jumlah deposit</label>
                         <div class="fund-amount"><span aria-hidden="true">Rp</span>
@@ -84,19 +99,19 @@
                         <div class="fund-quick" aria-label="Nominal cepat" x-cloak>
                             @foreach ([50000, 100000, 250000, 500000, 1000000] as $quick)
                                 @if ($quick >= $minimum)
-                                    <button type="button" x-show="{{ $quick }} >= lowest" @click="amount = '{{ $quick }}'" :aria-pressed="amount === '{{ $quick }}'">{{ $quick === 1000000 ? '1 jt' : intdiv($quick, 1000).' rb' }}</button>
+                                    <button type="button" x-show="{{ $quick }} >= lowest && {{ $quick }} <= highest" @click="amount = '{{ $quick }}'" :aria-pressed="amount === '{{ $quick }}'">{{ $quick === 1000000 ? '1 jt' : intdiv($quick, 1000).' rb' }}</button>
                                 @endif
                             @endforeach
                         </div>
                         <p class="fund-caption mt-2" id="fund-limits" :class="{ 'text-rose-800': amount && !valid }">
-                            Minimal <span x-text="'Rp' + lowest.toLocaleString('id-ID')">Rp{{ number_format($minimum, 0, ',', '.') }}</span>. Batas pembayaran setara Rp10.000.000.
+                            Minimal <span x-text="'Rp' + lowest.toLocaleString('id-ID')">Rp{{ number_format($minimum, 0, ',', '.') }}</span>. Maksimal <span x-text="'Rp' + highest.toLocaleString('id-ID')">Rp10.000.000</span> sebelum biaya kanal. Total tagihan maksimal Rp10.000.000.
                         </p>
                         @isset($methods['BINANCE'])
                             <p class="fund-caption mt-2" x-show="method === 'BINANCE'">Masukkan nominal rupiah. Kami akan menampilkan jumlah USDT dan kurs yang berlaku. Admin memeriksa bukti sebelum menambahkan saldo.</p>
                         @endisset
                     </div>
                     <div class="fund-at-glance" x-cloak x-show="summary">
-                        <div>Total bayar <strong x-text="money('total')"></strong></div>
+                        <div>Total bayar <strong x-text="money(summary?.cashier ? 'cash_total' : 'total')"></strong></div>
                         <div>Saldo masuk <strong x-text="money('credit')"></strong></div>
                     </div>
                     <div class="fund-information">
@@ -115,7 +130,7 @@
                         </p>
                         <details>
                             <summary>Panduan pembayaran <x-sks-icon name="down" size="16" /></summary>
-                            @if (isset($methods['QRIS']))
+                            @if (isset($methodGroups['QRIS']))
                                 <p x-show="method.startsWith('QRIS')">Buka aplikasi pembayaran, pindai QRIS pada tagihan, lalu cocokkan nama penerima dan jumlahnya.</p>
                             @endif
                             @if (isset($methodGroups['Virtual Account']))
@@ -159,7 +174,12 @@
                         <p class="reseller-note">Kuota tagihan penuh. Periksa <a href="{{ route('deposits.history') }}" class="reseller-link">riwayat deposit</a>. Jika pembayaran sedang ditinjau, hubungi admin dan jangan membayar ulang.</p>
                     @else
                         <x-service-status service="Deposit" />
-                        @if (! $methodGroups)
+                        @if ($heldChannels)
+                            <x-deposit-channels :groups="[]" :held="$heldChannels" :selected="null" />
+                        @endif
+                        @if ($channelsUnavailable)
+                            <p class="fund-caption">Kanal pembayaran belum dapat dimuat. <a class="reseller-link" href="{{ route('deposits.create') }}">Muat ulang</a></p>
+                        @elseif (! $methodGroups)
                             <p class="fund-caption">Belum ada metode pembayaran yang tersedia untuk tagihan baru. Anda tetap dapat memeriksa tagihan sebelumnya di riwayat deposit.</p>
                         @endif
                     @endif

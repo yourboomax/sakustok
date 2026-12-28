@@ -65,6 +65,11 @@ class DepositController
             : redirect()->route('deposits.show', $bill);
     }
 
+    public function wallet(Request $request, Deposit $deposit, DepositService $deposits): RedirectResponse
+    {
+        return redirect()->away($deposits->walletCheckout($request->user(), $deposit));
+    }
+
     public function proof(Request $request, int $deposit, BinanceReview $review, DepositTracker $tracker): RedirectResponse|JsonResponse
     {
         $data = $request->validate(['binance_reference' => ['required', 'string', 'min:6', 'max:120']], [

@@ -77,6 +77,9 @@
     </x-admin.card>
     <x-admin.card title="Metode deposit" id="metode-deposit">
         <p class="text-sm text-slate-600">Pilih metode TriPay untuk tagihan baru. Tagihan yang sudah terbit tetap dapat dibayar sampai batas waktunya.</p>
+        @if (\App\Services\Deposits\TripayChannels::enabled())
+            <p class="text-sm text-slate-600">Member hanya melihat metode yang juga aktif di merchant TriPay. Kedua QRIS memerlukan biaya pelanggan nol. Biaya di gerai mencakup biaya kasir tambahan.</p>
+        @endif
         @if ($depositMethods)
             <form method="POST" action="{{ route('admin.deposit-methods.update') }}" class="space-y-4">
                 @csrf

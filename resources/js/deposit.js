@@ -1,6 +1,6 @@
 // Angka biaya selalu berasal dari server. Jangan pernah menggunakan hasil permintaan
 // sebelumnya setelah metode, nominal atau masa berlaku berubah.
-export default function depositForm(endpoint, minimum, method, amount) {
+export default function depositForm(endpoint, minimum, method, amount, channels = {}) {
     let pending, expiry, controller;
     let revision = 0;
 
@@ -14,12 +14,21 @@ export default function depositForm(endpoint, minimum, method, amount) {
         destroy() {
             this.cancel();
         },
+        get kind() {
+            return channels[this.method]?.kind || (this.method?.startsWith('QRIS') ? 'qr' : 'va');
+        },
         get lowest() {
-            return this.method === 'BINANCE' ? Math.max(minimum, 500000) : minimum;
+            if (this.method === 'BINANCE') return Math.max(minimum, 500000);
+            return Math.max(minimum, channels[this.method]?.min || 0);
+        },
+        get highest() {
+            return channels[this.method]?.max || 10000000;
         },
         get paymentAction() {
             if (this.method === 'BINANCE') return 'Tampilkan Pay ID';
-            return this.method === 'QRIS' ? 'Tampilkan QRIS' : 'Tampilkan nomor VA';
+            if (this.kind === 'store') return 'Tampilkan kode bayar';
+            if (this.kind === 'wallet') return 'Buat tagihan dompet digital';
+            return this.kind === 'qr' ? 'Tampilkan QRIS' : 'Tampilkan nomor VA';
         },
         pasteAmount(event) {
             const raw = event.clipboardData?.getData('text/plain')?.trim();
@@ -29,7 +38,7 @@ export default function depositForm(endpoint, minimum, method, amount) {
         },
         get valid() {
             return !!this.method && /^[1-9]\d{0,7}$/.test(this.amount)
-                && Number(this.amount) >= this.lowest && Number(this.amount) <= 10000000;
+                && Number(this.amount) >= this.lowest && Number(this.amount) <= this.highest;
         },
         money(field) {
             if (field === 'total' && this.summary?.conversion) {
@@ -37,7 +46,7 @@ export default function depositForm(endpoint, minimum, method, amount) {
             }
             const value = this.summary?.[field];
             if (!Number.isSafeInteger(value)) return '—';
-            const sign = !value ? '' : field === 'deduction' ? '−' : ['admin', 'channel', 'unique'].includes(field) ? '+' : '';
+            const sign = !value ? '' : field === 'deduction' ? '−' : ['admin', 'channel', 'unique', 'cashier'].includes(field) ? '+' : '';
             return sign + 'Rp' + value.toLocaleString('id-ID');
         },
         cancel() {
@@ -284,6 +293,8 @@ export function depositPopup() {
                 paid: 'Deposit berhasil', expired: 'Tagihan kedaluwarsa', failed: 'Pembayaran gagal',
                 review: 'Dalam tinjauan admin', submitted: 'Bukti sedang diperiksa',
             }[this.bill.state] || (this.bill.binance ? 'Bayar lewat Binance Pay' : !this.bill.payment ? 'Kode belum tersedia'
+                : this.bill.kind === 'store' ? 'Bayar di ' + this.bill.method
+                : this.bill.kind === 'wallet' ? 'Bayar dengan ' + this.bill.method
                 : this.bill.kind === 'qr' ? 'Pindai QRIS untuk bayar' : 'Bayar ke Virtual Account');
         },
         async sendProof(event) {

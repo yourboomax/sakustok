@@ -120,6 +120,8 @@ Route::middleware(['auth', 'verified', 'can:access-panel'])->group(function () {
     Route::post('/deposit/{deposit}/bukti-binance', [DepositController::class, 'proof'])->whereNumber('deposit')
         ->middleware(['can:reseller', 'throttle:6,1,deposit-proof'])->name('deposits.binance');
     Route::get('/deposit/{deposit}', [DepositController::class, 'show'])->whereNumber('deposit')->name('deposits.show');
+    Route::get('/deposit/{deposit}/dompet', [DepositController::class, 'wallet'])->whereNumber('deposit')
+        ->middleware(['can:active-account', 'throttle:10,1,deposit-wallet'])->name('deposits.wallet');
     Route::get('/deposit/{deposit}/lanjutkan', [DepositController::class, 'continue'])->whereNumber('deposit')->middleware('throttle:10,1,deposits-continue')->name('deposits.continue');
     Route::get('/deposit/riwayat', [DepositController::class, 'history'])->name('deposits.history');
     Route::get('/mutasi', [MemberController::class, 'mutations'])->name('mutations.index');
