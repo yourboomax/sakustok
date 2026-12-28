@@ -16,6 +16,9 @@ final class TripaySandboxGateway
 
     private const EMAIL = 'sakustok-sandbox@example.com';
 
+    // Sandbox pernah mengembalikan waktu 61 detik lebih panjang. Selisih kecil pun harus dikonfirmasi lewat detail.
+    private const MAX_EXTENSION_SECONDS = 120;
+
     public static function configured(): bool
     {
         $config = config('h2h.tripay_sandbox');
@@ -84,14 +87,47 @@ final class TripaySandboxGateway
             'signature' => hash_hmac('sha256', $config['merchant'].$ref.$amount, $config['private_key']),
         ]);
 
-        if (! $this->matches($data, $ref, $amounts, $expiry)
+        return $this->unpaid($data, $ref, $amounts, $expiry);
+    }
+
+    /** Cari satu reservasi yang pernah dikirim. Jalur pemulihan hanya memakai GET. */
+    public function recover(string $ref, DepositAmounts $amounts, int $expiry): array
+    {
+        $rows = $this->data('merchant/transactions', ['merchant_ref' => $ref, 'per_page' => 2, 'page' => 1]);
+        if (count($rows) !== 1 || ! is_array($rows[0] ?? null) || ! is_int($rows[0]['expired_at'] ?? null)) {
+            throw new H2hException('99', 'Tagihan uji belum dapat dicocokkan. Periksa referensi di TriPay Sandbox.', 409);
+        }
+        $row = $rows[0];
+        $row['expired_time'] = $row['expired_at'];
+
+        return $this->unpaid($row, $ref, $amounts, $expiry, true);
+    }
+
+    private function unpaid(array $data, string $ref, DepositAmounts $amounts, int $requested, bool $recover = false): array
+    {
+        $expiry = $data['expired_time'] ?? null;
+        if (! is_int($expiry) || $expiry < $requested || $expiry > $requested + self::MAX_EXTENSION_SECONDS
+            || ! $this->matches($data, $ref, $amounts, $expiry)
             || ($data['status'] ?? null) !== 'UNPAID' || ($data['paid_at'] ?? null) !== null
             || ! is_string($data['reference'] ?? null) || ! preg_match('/\A[A-Za-z0-9_-]{4,100}\z/', $data['reference'])
             || ! is_string($data['pay_code'] ?? null) || ! preg_match('/\A[0-9]{6,32}\z/', $data['pay_code'])) {
             throw new H2hException('99', 'Rincian tagihan uji tidak cocok.', 503);
         }
 
-        return ['reference' => $data['reference'], 'code' => $data['pay_code']];
+        if ($recover || $expiry !== $requested) {
+            // Kedua respons harus menunjuk tagihan dan waktu yang sama sebelum VA boleh tampil.
+            $detail = $this->data('transaction/detail', ['reference' => $data['reference']]);
+            $base = rtrim(config('app.url'), '/');
+            if (! $this->matches($detail, $ref, $amounts, $expiry)
+                || ($detail['reference'] ?? null) !== $data['reference'] || ($detail['pay_code'] ?? null) !== $data['pay_code']
+                || ($detail['status'] ?? null) !== 'UNPAID' || ($detail['paid_at'] ?? null) !== null
+                || ($detail['callback_url'] ?? null) !== $base.route('tripay.sandbox.callback', [], false)
+                || ($detail['return_url'] ?? null) !== $base.route('tripay.sandbox.show', $ref, false)) {
+                throw new H2hException('99', 'Detail tagihan uji belum cocok. Periksa referensi di TriPay Sandbox.', 409);
+            }
+        }
+
+        return ['reference' => $data['reference'], 'code' => $data['pay_code'], 'expiry' => $expiry];
     }
 
     private function matches(array $data, string $ref, DepositAmounts $amounts, int $expiry): bool

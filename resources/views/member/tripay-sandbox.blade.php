@@ -89,6 +89,8 @@
                         <p class="text-sm leading-6">Di dasbor TriPay, buka <strong>Sandbox → Transaksi</strong>. Pilih referensi berikut untuk menyimulasikan pembayaran. Kembali ke halaman ini untuk memeriksa hasilnya.</p>
                     @elseif ($state === 'paid')
                         <p class="rounded-xl bg-emerald-50 p-4 font-semibold text-emerald-900">Pembayaran uji terverifikasi. Saldo belanja tetap sama.</p>
+                    @elseif ($bill['recoverable'])
+                        <p role="status" class="rounded-xl bg-amber-50 p-4 text-amber-950">Tagihan belum terkonfirmasi. Periksa kembali untuk mencari tagihan yang sama di TriPay tanpa menerbitkan tagihan baru.</p>
                     @elseif (in_array($state, ['creating', 'review'], true))
                         <p role="status" class="rounded-xl bg-amber-50 p-4 text-amber-950">Hasil belum dapat dipastikan. Periksa referensi di dasbor Sandbox sebelum mencoba lagi.</p>
                     @endif
@@ -102,10 +104,10 @@
                     @if (session('sandbox_checked') && $state === 'unpaid')
                         <p role="status" class="fund-caption">TriPay masih menunggu simulasi pembayaran.</p>
                     @endif
-                    @if ($state === 'unpaid')
+                    @if ($state === 'unpaid' || $bill['recoverable'])
                         <form method="POST" action="{{ route('tripay.sandbox.refresh', $bill['ref']) }}">
                             @csrf
-                            <button class="sks-primary w-full" type="submit">Periksa status uji</button>
+                            <button class="sks-primary w-full" type="submit">{{ $bill['recoverable'] ? 'Cari tagihan uji' : 'Periksa status uji' }}</button>
                         </form>
                     @elseif (in_array($state, ['creating', 'review'], true))
                         <a class="sks-secondary" href="{{ route('tripay.sandbox.show', $bill['ref']) }}">Muat ulang status</a>

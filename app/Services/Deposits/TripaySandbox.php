@@ -128,13 +128,22 @@ final class TripaySandbox
 
         try {
             $invoice = $this->gateway->create($ref, $amounts, $expiry->timestamp);
-            $values = ['status' => 'unpaid', 'reference' => $invoice['reference'], 'payment_code' => Crypt::encryptString($invoice['code'])];
+            $values = $this->confirmedInvoice($invoice);
         } catch (H2hException) {
             $values = ['status' => 'review'];
         }
         DB::table(self::TABLE)->where('merchant_ref', $ref)->where('status', 'creating')->update($values + ['updated_at' => now()]);
 
         return $ref;
+    }
+
+    private function confirmedInvoice(array $invoice): array
+    {
+        return [
+            'status' => 'unpaid', 'reference' => $invoice['reference'],
+            'payment_code' => Crypt::encryptString($invoice['code']),
+            'expired_at' => Carbon::createFromTimestampUTC($invoice['expiry']),
+        ];
     }
 
     private function owned(string $owner, string $ref): object
@@ -161,8 +170,9 @@ final class TripaySandbox
 
         return $this->amounts($row)->memberSummary() + [
             'ref' => $row->merchant_ref, 'reference' => $row->reference, 'status' => $status,
-            'until' => $expiry->timezone('Asia/Jakarta')->format('d/m/Y H:i'),
+            'until' => $expiry->timezone('Asia/Jakarta')->format('d/m/Y H:i:s'),
             'code' => $status === 'unpaid' ? Crypt::decryptString($row->payment_code) : null,
+            'recoverable' => $status === 'review' && $row->reference === null,
             'callback' => $row->callback_at !== null,
         ];
     }
@@ -170,8 +180,21 @@ final class TripaySandbox
     public function refresh(string $owner, string $ref): void
     {
         $row = $this->owned($owner, $ref);
-        if ($row->reference && $row->status === 'unpaid' && Carbon::parse($row->expired_at)->isFuture()) {
-            $data = $this->gateway->detail($row->reference, $ref, $this->amounts($row), Carbon::parse($row->expired_at)->timestamp);
+        $expiry = Carbon::parse($row->expired_at);
+        if (! $expiry->isFuture()) {
+            return;
+        }
+        if ($row->status === 'review' && $row->reference === null) {
+            $invoice = $this->gateway->recover($ref, $this->amounts($row), $expiry->timestamp);
+            DB::table(self::TABLE)->where('merchant_ref', $ref)->where('owner_hash', $owner)
+                ->where('merchant_hash', $this->merchant())->where('status', 'review')
+                ->whereNull('reference')->whereNull('paid_at')->whereNull('callback_at')->where('expired_at', '>', now())
+                ->update($this->confirmedInvoice($invoice) + ['updated_at' => now()]);
+
+            return;
+        }
+        if ($row->reference && $row->status === 'unpaid') {
+            $data = $this->gateway->detail($row->reference, $ref, $this->amounts($row), $expiry->timestamp);
             if ($data['status'] !== 'UNPAID') {
                 $this->apply($data, false);
             }
