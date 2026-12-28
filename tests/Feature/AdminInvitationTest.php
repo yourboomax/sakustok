@@ -60,6 +60,21 @@ class AdminInvitationTest extends TestCase
             'password' => 'SandiPanjang2026!', 'password_confirmation' => 'SandiPanjang2026!']);
     }
 
+    public function test_first_visit_uses_the_uncached_registration_path_and_old_link_drops_all_parameters(): void
+    {
+        $url = url('/register/undangan-admin');
+        $this->assertSame($url, route('invitation.show'));
+        $this->assertSame($url, route('invitation.redeem'));
+        $this->get('/undangan-admin?code=dummy&email=ignored')->assertRedirect($url)
+            ->assertHeader('Cache-Control', 'no-store, private')->assertHeader('Referrer-Policy', 'no-referrer')
+            ->assertDontSee('name="_token"', false);
+        $this->get($url)->assertOk()->assertHeader('Cache-Control', 'no-store, private')
+            ->assertHeader('X-LiteSpeed-Cache-Control', 'no-cache')->assertHeader('X-Robots-Tag', 'noindex, nofollow')
+            ->assertHeader('Referrer-Policy', 'no-referrer')->assertSee('action="'.$url.'"', false)
+            ->assertSee('name="_token"', false)->assertDontSee('dummy')->assertDontSee('ignored');
+        $this->assertDatabaseCount('admin_invitations', 0);
+    }
+
     public function test_invite_roundtrip_confirms_email_without_signing_in_or_leaking_entry_and_requires_2fa(): void
     {
         $this->actingAs($this->owner)->get(route('admin.team.index'))->assertOk()->assertSee('Kirim undangan')->assertSee('Pengguna admin')
