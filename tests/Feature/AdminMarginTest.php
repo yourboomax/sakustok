@@ -187,7 +187,8 @@ class AdminMarginTest extends TestCase
         $this->get(route('admin.audit', ['group' => 'produk']))->assertOk()->assertSee('Margin diubah')->assertDontSee('Data deposit diunduh');
         $this->get(route('admin.audit', ['q' => 'diunduh']))->assertOk()->assertSee('Data deposit diunduh')->assertDontSee('Harga diperbarui sesuai margin');
         $this->assertSame(['status' => ['Aktif', 'Dibekukan']], AuditLabel::changes('{"id":1,"status":"active"}', '{"status":"frozen"}'));
-        $this->assertSame(['basic_bps' => ['3%', '2,25%']], AuditLabel::changes('{"brand":"*","basic_bps":300}', '{"brand":"*","basic_bps":225}'));
+        $this->assertSame(['brand' => [null, 'Semua produk'], 'basic_bps' => ['3%', '2,25%']], AuditLabel::changes('{"brand":"*","basic_bps":300}', '{"brand":"*","basic_bps":225}'));
+        $this->assertSame(['brand' => [null, 'free fire'], 'basic_bps' => ['3%', null]], AuditLabel::changes('{"brand":"free fire","basic_bps":300}', '{"brand":"free fire"}'));
     }
 
     public function test_transaction_csv_contains_every_filtered_row_not_just_the_first_page(): void

@@ -102,8 +102,15 @@ final class AuditLabel
         foreach (array_unique([...array_keys($old), ...array_keys($new)]) as $key) {
             $was = self::value((string) $key, $old[$key] ?? null);
             $is = self::value((string) $key, $new[$key] ?? null);
+            // Tarif yang dihapus tidak ada di nilai sesudah. Merek tetap penting walaupun namanya sama.
+            $rate = in_array($key, ['basic_bps', 'special_bps'], true);
+            if ($key === 'brand' && $is !== null && $was === $is) {
+                $rows[$key] = [null, $is];
+
+                continue;
+            }
             // Catatan lama menyimpan seluruh baris sebelum perubahan, tetapi hanya kolom yang dikirim sesudahnya.
-            if ($was === $is || ($old && $new && ! array_key_exists($key, $new))) {
+            if ($was === $is || (! $rate && $old && $new && ! array_key_exists($key, $new))) {
                 continue;
             }
             $rows[(string) $key] = [$was, $is];
