@@ -4,7 +4,9 @@
             @if (auth()->user()->hasVerifiedEmail())
                 <a class="sks-secondary" href="{{ route('member.activity') }}"><x-sks-icon name="history" size="17" />Aktivitas Login</a>
             @endif
-            <a class="sks-primary" href="{{ route('two-factor.show') }}"><x-sks-icon name="shield" size="17" />Keamanan 2FA</a>
+            @can('manage-two-factor')
+                <a class="sks-primary" href="{{ route('two-factor.show') }}"><x-sks-icon name="shield" size="17" />Keamanan 2FA</a>
+            @endcan
         </x-slot:actions>
         <section class="member-card">
             <div class="flex flex-wrap items-center justify-between gap-4">

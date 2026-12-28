@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\H2hController;
 use App\Http\Controllers\DepositController;
+use App\Http\Controllers\TripaySandboxController;
 use App\Http\Middleware\AuthenticateH2h;
 use App\Http\Requests\DigiflazzCallbackRequest;
 use App\Http\Requests\OmnisakuWebhookRequest;
@@ -30,6 +31,8 @@ Route::post('webhooks/omnisaku', function (OmnisakuWebhookRequest $request, Part
 })->name('webhooks.omnisaku');
 
 Route::post('callbacks/tripay', [DepositController::class, 'callback'])->name('callbacks.tripay');
+// Alamat yang didaftarkan untuk simulasi. Tidak meneruskan notifikasi ke deposit produksi.
+Route::post('tripay/callback', [TripaySandboxController::class, 'callback'])->name('tripay.sandbox.callback');
 
 Route::post('callbacks/digiflazz', function (DigiflazzCallbackRequest $request, TransactionProcessor $processor) {
     // Jangan pakai input(): middleware global sudah memangkas spasi dan mengubah string kosong.

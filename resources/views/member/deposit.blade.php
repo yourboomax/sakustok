@@ -129,6 +129,13 @@
                         <p class="reseller-note">Kuota tagihan penuh. Periksa <a href="{{ route('deposits.history') }}" class="reseller-link">riwayat deposit</a>. Jika pembayaran sedang ditinjau, hubungi admin dan jangan membayar ulang.</p>
                     @else
                         <x-service-status service="Deposit" />
+                        @if (\App\Services\Deposits\TripaySandbox::open())
+                            <div class="rounded-xl border border-indigo-200 bg-indigo-50 p-4">
+                                <h3 class="font-bold text-indigo-950">Simulasi deposit TriPay</h3>
+                                <p class="mb-3 mt-1 text-sm leading-6 text-indigo-950">Coba alur pembayaran dengan data uji. Saldo dan riwayat deposit asli tetap sama.</p>
+                                <a class="sks-secondary" href="{{ route('tripay.sandbox.index') }}">Buka simulasi</a>
+                            </div>
+                        @endif
                         @if (! $methodGroups)
                             <p class="fund-caption">Belum ada metode pembayaran yang tersedia untuk tagihan baru. Anda tetap dapat memeriksa tagihan sebelumnya di riwayat deposit.</p>
                         @endif

@@ -8,14 +8,15 @@ Sebelum akses pertama, wajib gunakan HTTPS, APP_DEBUG=false dan sembunyikan segm
 
 ## Verifikasi dua langkah admin
 
-Seluruh route `admin.*` memerlukan 2FA aktif dan sesi yang melewati kode autentikator. Admin tanpa 2FA hanya dapat membuka halaman pemasangan 2FA. Sesi dari cookie "ingat saya" dan sesi yang dibuat sebelum rilis ini harus masuk ulang.
+Secara bawaan, admin harus memasang autentikator sebelum membuka panel. Admin yang sudah mengaktifkan 2FA selalu harus melewati tantangan kode, termasuk saat pemasangan baru ditunda. Cookie "ingat saya" tidak menggantikan verifikasi tersebut.
 
 - Satu kode hanya berlaku satu kali untuk seluruh tindakan (masuk, mengajukan, memutuskan). Tunggu kode berikutnya bila baru dipakai.
 - Lima kode salah per akun atau dua puluh per IP dalam lima menit menahan percobaan berikutnya. Kegagalan tercatat di `security_events`.
 - Kode pemulihan hanya untuk masuk atau mengganti autentikator, sekali pakai, dan tidak dapat menyetujui tindakan finansial.
 - Bila autentikator dan kode pemulihan hilang: `php artisan admin:2fa-reset EMAIL --approver=EMAIL_ADMIN_LAIN --reason="..."`. Perintah meminta kode autentikator admin lain dan tercatat di audit. Panel tetap terkunci sampai autentikator baru dipasang.
 - Selama penyiapan, pemilik dapat mengisi `ADMIN_2FA_REQUIRED=false` di `.env` lalu menjalankan `php artisan config:cache`. Admin yang belum memasang 2FA dapat membuka panel dengan kata sandinya. Refund, koreksi saldo, persetujuan serta perubahan email dan kata sandi admin tetap meminta kode, dan admin yang sudah memasang 2FA tetap melewati kodenya. Penundaan berakhir sendiri begitu konfigurasi pesanan lengkap atau deposit diaktifkan.
-- **Sebelum pesanan atau deposit dibuka**, pastikan minimal dua admin aktif memasang 2FA. Dengan satu admin, persetujuan dua orang dan pemulihan tidak dapat dijalankan.
+- Untuk menunda pendaftaran baru bagi admin saat menguji deposit dengan pesanan aktif, gunakan `ADMIN_2FA_REQUIRED=before_deposits` lalu muat ulang cache konfigurasi. Admin yang belum memasang autentikator masuk dengan sandi melalui pintu admin privat. Menu pemasangan disembunyikan dan kunci lama yang belum dikonfirmasi tidak dapat digunakan. 2FA member tetap opsional. Tindakan yang memerlukan kode tetap ditolak tanpa autentikator.
+- Kembalikan `ADMIN_2FA_REQUIRED=true` dan muat ulang cache untuk melanjutkan pemasangan. Kewajiban juga kembali otomatis jika mode TriPay produksi dinyalakan atau saklar deposit diaktifkan. Siapkan dua admin dengan 2FA untuk persetujuan dua orang dan pemulihan.
 
 ## Tindakan dua admin
 

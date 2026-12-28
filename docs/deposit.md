@@ -12,6 +12,16 @@
 
 [Voucher internal](menu-reseller.md#hak-akses-premium) menukar saldo yang telah ditahan saat penerbitan. Jalur ini terpisah dari pembayaran QRIS, VA dan verifikasi manual.
 
+## Simulasi untuk verifikasi merchant TriPay
+
+Simulasi memakai Mandiri Virtual Account di TriPay Sandbox. **Jangan transfer uang.** Tagihan uji tersimpan di `tripay_sandbox_invoices` dan tidak menambah saldo, membuat mutasi, membuka deposit produksi, atau meneruskan pesanan ke pemasok.
+
+1. Operator mengisi `TRIPAY_SANDBOX_MERCHANT_CODE`, `TRIPAY_SANDBOX_API_KEY` dan `TRIPAY_SANDBOX_PRIVATE_KEY` dari merchant Sandbox di lingkungan privat. Gunakan `TRIPAY_SANDBOX_ENABLED=true`, biarkan `TRIPAY_LIVE=false`, jalankan migrasi dan muat ulang konfigurasi. Jangan gunakan kunci ini di kolom produksi.
+2. Di dasbor **Sandbox → Merchant**, arahkan callback ke `/api/tripay/callback` pada alamat HTTPS aplikasi. Biarkan validasi konsistensi nominal aktif. Endpoint produksi tetap `/api/callbacks/tripay` dan menggunakan kunci berbeda.
+3. Member aktif dengan email terverifikasi membuka **Deposit → Simulasi deposit**. Untuk peninjau tanpa akun, operator dapat menerbitkan tautan sementara dari konsol privat dengan `URL::temporarySignedRoute('tripay.sandbox.invite', now()->addDays(7))`. Bagikan tautan secara privat. Setiap sesi hanya dapat melihat simulasi miliknya dan undangan tidak memberikan akses ke panel member.
+4. Pilih nominal, periksa biaya dan setujui rincian dalam lima menit. Catat referensi tagihan uji. Di **Sandbox → Transaksi**, gunakan simulator untuk mengubah status sebelum tenggat satu jam. Kembali ke SakuStok, lalu pilih **Periksa status uji**. Status pembayaran dan penerimaan notifikasi bertanda tangan ditampilkan terpisah.
+5. Bila status perlu diperiksa, cari referensi di dasbor sebelum mencoba lagi. Jangan mengirim ulang permintaan pembuatan tagihan secara manual. Untuk menutup akses, ubah `TRIPAY_SANDBOX_ENABLED=false` dan muat ulang konfigurasi. Aktivasi mode produksi juga menutup halaman ini. Notifikasi sah untuk tagihan yang telanjur terbit tetap terbatas pada tabel simulasi.
+
 ## Tarif dan saldo bersih TriPay
 
 Di **Admin → Pengaturan → Tarif layanan deposit**, masukkan biaya admin Rp0–Rp10.000, potongan 0–10% dengan maksimal dua angka desimal dan pilihan kode unik. Satu tarif berlaku untuk semua metode TriPay. Pilihan **Contoh 0,7% + kode unik** mengisi formulir. Penyimpanan memerlukan kata sandi dan alasan. Sebelum dikonfigurasi, kedua tarif bernilai nol dan kode unik mati. Perubahan dicatat di `deposit.tariff.updated` dan hanya berlaku untuk tagihan baru.

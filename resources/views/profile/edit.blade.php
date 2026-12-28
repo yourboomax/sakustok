@@ -20,6 +20,7 @@
             @include('profile.partials.update-password-form')
         </div>
 
+        @can('manage-two-factor')
         <section class="member-card flex flex-wrap items-center justify-between gap-3">
             <div>
                 <h2 class="text-lg font-bold">Verifikasi dua langkah</h2>
@@ -27,6 +28,7 @@
             </div>
             <a href="{{ route('two-factor.show') }}" class="inline-flex min-h-11 items-center rounded-xl bg-white px-4 text-sm font-semibold text-indigo-800 ring-1 ring-indigo-100 hover:bg-indigo-50">{{ $user->hasTwoFactor() ? 'Kelola 2FA' : 'Aktifkan 2FA' }}</a>
         </section>
+        @endcan
 
         @can('active-account')
             @include('profile.partials.delete-user-form')

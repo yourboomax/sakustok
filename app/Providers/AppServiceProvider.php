@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Models\User;
+use App\Services\AdminTwoFactorPolicy;
 use App\Services\Games\MimihRegionLookup;
 use App\Services\Games\RegionLookup;
 use App\Services\SecurityEvents;
@@ -35,6 +36,8 @@ class AppServiceProvider extends ServiceProvider
         Gate::define('reseller', fn (User $user) => $user->role === 'member' && $user->hasVerifiedEmail() && ! $user->isFrozen());
         Gate::define('active-account', fn (User $user) => ! $user->isFrozen());
         Gate::define('admin', fn (User $user) => $user->isAdmin());
+        Gate::define('manage-two-factor', fn (User $user) => $user->role !== 'admin'
+            || $user->hasTwoFactor() || ! AdminTwoFactorPolicy::postponed());
         Paginator::defaultView('components.pagination');
         if ($this->app->isProduction()) {
             URL::forceScheme('https');

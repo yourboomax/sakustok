@@ -109,7 +109,7 @@ Gunakan kelas di `tests/Feature` berikut saat mengubah alur terkait. Jalankan pe
 
 - FR-01 Pendaftaran wajib diverifikasi email (atau OTP WA) sebelum bisa deposit.
 - FR-02 Percobaan login dibatasi. Login dari perangkat baru memicu notifikasi.
-- FR-03 2FA TOTP opsional.
+- FR-03 2FA TOTP opsional bagi member. Pendaftaran admin mengikuti [kebijakan akses](akses-admin.md). Penundaan pemasangan tidak membebaskan akun yang sudah mengaktifkan 2FA dari verifikasi kode.
 - FR-04 Admin bisa membekukan akun. Akun beku tidak bisa transaksi maupun memanggil API.
 
 ### Saldo dan deposit
@@ -121,6 +121,7 @@ Gunakan kelas di `tests/Feature` berikut saat mengubah alur terkait. Jalankan pe
 - FR-14 Koreksi saldo manual wajib alasan dan masuk audit log.
 - FR-15 QRIS dan VA tampil di panel. Setelah callback terverifikasi, status dan saldo diperbarui otomatis. Tombol pemeriksaan hanya membaca status.
 - FR-16 Ketentuan, total pembayaran, potongan dan saldo masuk ditampilkan sebelum konfirmasi. Lihat [panduan deposit](deposit.md).
+  Simulasi untuk verifikasi merchant menggunakan callback dan tabel terpisah, tanpa perubahan saldo, mutasi, atau pesanan. Cakupan ada di `TripaySandboxTest`.
 - FR-17 Untuk [Binance Pay terbatas](binance-pay.md), tampilkan USDT, kurs efektif, batas waktu, tujuan pembayaran dan status verifikasi.
 - FR-18 Jurnal transfer dan voucher mengikat pengirim, penerima, permintaan dan nominal. Lihat [akses Premium](menu-reseller.md#hak-akses-premium).
 

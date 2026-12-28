@@ -140,6 +140,53 @@ class AdminTwoFactorTest extends TestCase
         $this->assertGuest();
     }
 
+    public function test_explicit_postponement_allows_panel_with_live_orders_but_does_not_grant_an_otp_proof(): void
+    {
+        config(['h2h.admin_2fa_required' => 'before_deposits', 'h2h.driver' => 'digiflazz', 'h2h.testing' => false,
+            'h2h.username' => 'buyer-a', 'h2h.key' => 'dummy-key', 'h2h.callback_secret' => 'test-only', 'h2h.tripay.live' => false]);
+        DB::table('settings')->where('key', 'trading_mode')->update(['value' => 'live']);
+        $this->assertTrue(\App\Services\TradingMode::transportReady());
+        $admin = User::factory()->withoutTwoFactor()->create(['role' => 'admin']);
+        $this->login($admin)->assertRedirect('/admin');
+        $this->withSession(['2fa.setup' => UserFactory::OTP_SECRET])->get(route('two-factor.show'))
+            ->assertRedirect('/admin')->assertSessionMissing('2fa.setup')->assertSessionMissing(RequireAdminTwoFactor::SESSION_KEY);
+        $this->get('/admin')->assertOk();
+        $this->get('/profile')->assertOk()->assertDontSee('Aktifkan 2FA')->assertDontSee('Keamanan 2FA');
+        $this->post(route('two-factor.confirm'), ['password' => 'password', 'code' => $this->code()])->assertForbidden();
+        $this->assertFalse($admin->refresh()->hasTwoFactor());
+        $member = User::factory()->create();
+        $this->post(route('admin.members.update', $member), ['action' => 'adjust', 'amount' => 100, 'reason' => 'Koreksi uji',
+            'request_id' => (string) Str::uuid(), 'password' => 'password', 'otp' => '000000'])->assertSessionHasErrors();
+        $this->assertSame(0, DB::table('approval_requests')->count());
+
+        config(['h2h.tripay.live' => true]);
+        $this->get('/admin')->assertRedirect(route('two-factor.show'));
+        config(['h2h.tripay.live' => false]);
+        DB::table('settings')->updateOrInsert(['key' => DepositActivation::SETTING], ['value' => DepositActivation::ON]);
+        $this->get('/admin')->assertRedirect(route('two-factor.show'));
+        DB::table('settings')->where('key', DepositActivation::SETTING)->delete();
+        $this->sessionWithoutCode($this->admin);
+        $this->get('/admin')->assertRedirect(route('login'));
+        $this->assertGuest();
+        $this->sessionWithoutCode($member);
+        $this->get(route('two-factor.show'))->assertOk()->assertSee('Kunci rahasia');
+        $this->get('/admin')->assertForbidden();
+    }
+
+    public function test_admin_cannot_confirm_a_legacy_or_another_accounts_pending_secret(): void
+    {
+        $admin = User::factory()->withoutTwoFactor()->create(['role' => 'admin']);
+        $this->login($admin)->assertRedirect('/admin');
+        foreach ([null, $this->admin->id] as $owner) {
+            $session = ['2fa.setup' => UserFactory::OTP_SECRET, '2fa.setup_admin' => $owner];
+            $this->withSession($session)->post(route('two-factor.confirm'), ['password' => 'password', 'code' => $this->code()])
+                ->assertSessionHasErrors('code');
+            $this->withSession($session)->get(route('two-factor.show'))->assertOk()->assertDontSee(UserFactory::OTP_SECRET);
+            $this->assertSame($admin->id, session('2fa.setup_admin'));
+            $this->assertFalse($admin->refresh()->hasTwoFactor());
+        }
+    }
+
     public function test_first_admin_does_not_require_trading_and_subsequent_admin_needs_a_fresh_code(): void
     {
         $this->admin->forceFill(['role' => 'member'])->save();
