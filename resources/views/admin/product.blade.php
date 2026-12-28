@@ -5,7 +5,7 @@
         <p class="rounded-xl bg-amber-50 p-4 text-sm leading-6 text-amber-950">Produk ini menunggu stok. Menyimpan status Nonaktif akan menghentikan pengaktifan otomatis.</p>
     @endif
     <form method="POST" action="{{ route('admin.products.save', $product ? [$product] : []) }}" class="space-y-5"
-          x-data="{ locked: @js((string) old('locked', (int) ($product?->locked ?? true))) }">
+          x-data="{ locked: @js((string) old('locked', (int) ($product?->locked ?? true))), priced: @js($product?->price !== null) }">
         @csrf
         <x-admin.card title="Harga dan status">
             @if ($product?->perThousand())<x-admin.service-rate :$product />@endif
@@ -22,7 +22,7 @@
             @endif
             <div class="grid items-end gap-4 sm:grid-cols-3">
                 <x-admin.field name="locked" label="Cara menentukan harga" :options="[0 => 'Otomatis dari margin', 1 => 'Harga manual (dikunci)']" :value="(int) ($product?->locked ?? true)" x-model="locked" />
-                <x-admin.field name="price" type="number" label="Harga jual Basic (Rp)" :value="old('price', $product?->price?->price)" min="1" x-bind:readonly="locked !== '1'" x-bind:class="{ 'bg-slate-100 text-slate-600': locked !== '1' }" />
+                <x-admin.field name="price" type="number" label="Harga jual Basic (Rp)" :value="old('price', $product?->price?->price)" min="1" x-bind:readonly="priced && locked !== '1'" x-bind:class="{ 'bg-slate-100 text-slate-600': priced && locked !== '1' }" />
                 <x-admin.field name="status" label="Status" :options="$product ? ['inactive' => 'Nonaktif', 'active' => 'Aktif', 'disturbed' => 'Gangguan'] : ['inactive' => 'Nonaktif']" :value="old('status', $product?->status)" />
             </div>
             <p class="text-sm leading-6 text-slate-600" x-text="locked === '1' ? 'Harga dan status tetap seperti yang Anda isi. Harga tidak boleh di bawah modal.' : 'Harga dihitung dari modal dan margin, lalu mengikuti perubahan modal pemasok. Pilih Harga manual untuk mengisi sendiri.'"></p>

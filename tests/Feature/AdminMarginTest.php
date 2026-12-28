@@ -182,6 +182,8 @@ class AdminMarginTest extends TestCase
         $this->get(route('admin.deposits.export', ['status' => 'paid']))->assertOk();
         $this->assertDatabaseHas('audit_logs', ['action' => 'transaction.exported', 'actor_id' => $this->admin->id]);
         $this->assertSame(['status' => 'paid'], json_decode(DB::table('audit_logs')->where('action', 'deposit.exported')->sole()->after, true));
+        $this->get(route('admin.transactions.export', ['q' => '081234567890']))->assertOk();
+        $this->assertSame(['searched' => true], json_decode(DB::table('audit_logs')->where('action', 'transaction.exported')->latest('id')->first()->after, true));
         $this->get(route('admin.audit', ['group' => 'produk']))->assertOk()->assertSee('Margin diubah')->assertDontSee('Data deposit diunduh');
         $this->get(route('admin.audit', ['q' => 'diunduh']))->assertOk()->assertSee('Data deposit diunduh')->assertDontSee('Harga diperbarui sesuai margin');
         $this->assertSame(['status' => ['Aktif', 'Dibekukan']], AuditLabel::changes('{"id":1,"status":"active"}', '{"status":"frozen"}'));

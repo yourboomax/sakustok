@@ -36,6 +36,11 @@ class AdminOperations
     /** Unduhan memuat data member, jadi pelaku dan filternya ikut tercatat. */
     public function exported(User $actor, string $type, array $filters): void
     {
+        // Pencarian bebas bisa berisi nomor tujuan, email, atau referensi pembayaran.
+        if (filled($filters['q'] ?? null)) {
+            $filters['searched'] = true;
+        }
+        unset($filters['q']);
         DB::transaction(fn () => AdminAudit::record($actor, $type.'.exported', 'export', 0, [], array_filter($filters, fn ($value) => $value !== null)));
     }
 

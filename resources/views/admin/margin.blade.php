@@ -23,7 +23,7 @@
     </dl>
 
     <x-admin.card :title="$preview ? 'Ubah angka' : 'Isi margin'" id="harga-h2h">
-        <form method="POST" action="{{ route('admin.pricing.preview') }}" class="grid items-end gap-4 sm:grid-cols-2 xl:grid-cols-[1.4fr_1fr_1fr_auto]"
+        <form method="POST" action="{{ route('admin.pricing.preview') }}" @input="$dispatch('margin-edited')" class="grid items-end gap-4 sm:grid-cols-2 xl:grid-cols-[1.4fr_1fr_1fr_auto]"
               x-data="{ rates: @js($rules), selected: @js($chosen), basic: @js($filled('basic', 'basic_bps')), special: @js($filled('special', 'special_bps')),
                         fill() { const rate = this.rates[this.selected] ?? this.rates['*']; const text = (points) => (points / 100).toFixed(2).replace('.', ','); this.basic = rate ? text(rate.basic_bps) : ''; this.special = rate ? text(rate.special_bps) : ''; } }">
             @csrf
@@ -40,7 +40,7 @@
     </x-admin.card>
 
     @if ($preview)
-        <x-admin.card :title="'Harga baru untuk '.$target" class="admin-preview">
+        <x-admin.card :title="'Harga baru untuk '.$target" class="admin-preview" x-data="{ stale: false }" @margin-edited.window="stale = true">
             <p class="text-sm leading-6">
                 <strong>{{ $count($preview['auto']) }} SKU</strong> akan memakai Basic {{ H2hPricing::label($preview['rates']['basic_bps']) }} dan Spesial {{ H2hPricing::label($preview['rates']['special_bps']) }}.
                 @if ($preview['auto'] > $preview['count']) {{ $count($preview['auto'] - $preview['count']) }} di antaranya sedang tidak punya pemasok aktif dan menyusul saat tersedia.@endif
@@ -72,13 +72,14 @@
             @else
                 <p class="text-sm text-slate-600">Belum ada contoh harga karena pemasok untuk produk ini sedang tidak tersedia.</p>
             @endif
+            <p x-cloak x-show="stale" role="status" class="rounded-xl bg-amber-50 p-4 text-sm text-amber-950">Angka di atas sudah Anda ubah. Tekan Lihat harga baru lagi sebelum menyimpan.</p>
             <form method="POST" action="{{ route('admin.pricing.brand') }}" class="flex flex-wrap items-end gap-3">
                 @csrf
                 <input type="hidden" name="brand" value="{{ $selected }}">
                 <input type="hidden" name="basic" value="{{ $input['basic'] }}">
                 <input type="hidden" name="special" value="{{ $input['special'] }}">
                 <x-admin.field name="password" label="Kata sandi admin" type="password" />
-                <x-admin.button>Simpan margin</x-admin.button>
+                <x-admin.button x-bind:disabled="stale" class="disabled:opacity-50">Simpan margin</x-admin.button>
                 <a class="px-2 py-3 text-sm font-bold text-indigo-700" href="{{ route('admin.pricing.index') }}">Batal</a>
             </form>
         </x-admin.card>

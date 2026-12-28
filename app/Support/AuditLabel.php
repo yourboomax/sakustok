@@ -55,7 +55,7 @@ final class AuditLabel
         'actor_id' => 'Pelaku', 'after' => 'Sesudah', 'amount' => 'Nominal', 'basic_bps' => 'Basic', 'before' => 'Sebelum', 'brand' => 'Merek', 'category_id' => 'ID kategori', 'changed' => 'Harga berubah',
         'cost' => 'Modal', 'created' => 'Produk baru', 'deleted_at' => 'Diarsipkan', 'description' => 'Deskripsi', 'email' => 'Email', 'environment' => 'Lingkungan', 'groups' => 'Jenis email', 'is_active' => 'Aktif', 'is_blocked' => 'Diblokir',
         'locked' => 'Harga dikunci', 'mapped' => 'Terpetakan', 'min_deposit' => 'Minimal deposit', 'min_margin' => 'Tambahan rupiah', 'name' => 'Nama', 'needs_review' => 'Perlu tinjauan', 'needs_zone' => 'Perlu zona', 'notes' => 'Catatan', 'outcome' => 'Hasil',
-        'price' => 'Harga', 'priority' => 'Prioritas', 'process_estimate' => 'Estimasi proses', 'product_status' => 'Status produk', 'reason' => 'Alasan', 'received' => 'Diterima', 'recipient_id' => 'Penerima', 'repriced' => 'Harga berubah', 'resume_on_sync' => 'Aktif saat stok kembali',
+        'price' => 'Harga', 'priority' => 'Prioritas', 'process_estimate' => 'Estimasi proses', 'product_status' => 'Status produk', 'reason' => 'Alasan', 'searched' => 'Memakai pencarian', 'received' => 'Diterima', 'recipient_id' => 'Penerima', 'repriced' => 'Harga berubah', 'resume_on_sync' => 'Aktif saat stok kembali',
         'seller_name' => 'Nama seller', 'sku' => 'SKU', 'source' => 'Sumber', 'special_bps' => 'Spesial', 'special_price' => 'Harga Spesial', 'status' => 'Status', 'type' => 'Jenis', 'unavailable' => 'Tidak tersedia', 'whatsapp' => 'WhatsApp',
     ];
 
