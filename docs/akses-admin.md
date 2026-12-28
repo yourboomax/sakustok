@@ -27,6 +27,8 @@ Buka **Sistem → Pengguna admin** lewat sesi admin yang sudah melewati 2FA. Mas
 - Penerima membuka halaman aktivasi di luar sesi lain, memakai email, kode dan sandi baru, lalu menyimpan alamat masuk privat yang terbuka setelah berhasil. Masuk dengan sandi tersebut dan daftarkan autentikator sendiri. Jangan meneruskan kode atau alamat masuk melalui obrolan.
 - Jika alamat keliru, batalkan undangan aktif dan ajukan ulang. Kegagalan pengiriman membatalkan kode. Riwayat pengajuan, persetujuan, pembatalan dan pembuatan akun tercatat di log audit.
 
+Formulir undangan memakai `/register/undangan-admin`. Periksa respons pertama tanpa cookie setelah mengganti hosting atau konfigurasi proxy. Pastikan header `Cache-Control` berisi `no-store` dan proxy melewati cache untuk alamat ini. Alamat lama hanya mengarahkan ke formulir dan mengabaikan parameter URL.
+
 ## Email dan aktivitas terbaru
 
 Gunakan SMTP berdomain sendiri dengan TLS, nama pengirim SakuStok dan alamat no-reply. Simpan kredensial hanya di konfigurasi privat. Pengiriman undangan berlangsung langsung setelah persetujuan tersimpan. Pengiriman notifikasi memakai antrean `webhooks` dengan tiga percobaan. Worker harus melayani antrean itu. Kegagalan email tidak membatalkan transaksi atau deposit.

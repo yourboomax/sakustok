@@ -14,8 +14,10 @@ use App\Http\Controllers\Auth\VerifyEmailController;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware('guest')->group(function () {
-    Route::view('undangan-admin', 'auth.admin-invitation')->name('invitation.show');
-    Route::post('undangan-admin', AdminInvitationController::class)
+    // Proxy hosting melewati cache untuk /register/* sejak kunjungan pertama, termasuk tanpa cookie.
+    Route::get('undangan-admin', fn () => to_route('invitation.show'))->name('invitation.legacy');
+    Route::view('register/undangan-admin', 'auth.admin-invitation')->name('invitation.show');
+    Route::post('register/undangan-admin', AdminInvitationController::class)
         ->middleware('throttle:5,1,admin-redemption')->name('invitation.redeem');
 
     Route::get('two-factor-challenge', [TwoFactorChallengeController::class, 'create'])
