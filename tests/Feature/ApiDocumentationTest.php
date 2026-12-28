@@ -31,13 +31,28 @@ class ApiDocumentationTest extends TestCase
         $this->keys = app(CredentialService::class)->issue(User::factory()->create(), 'sandbox', [], null);
     }
 
+    public function test_social_guide_and_footer_link_to_an_extensionless_openapi_download(): void
+    {
+        $url = url('/docs/openapi');
+        $this->assertSame($url, route('docs.openapi'));
+        foreach (['/docs/social', '/'] as $page) {
+            $this->withoutVite()->get($page)->assertOk()
+                ->assertSee('href="'.$url.'"', false)
+                ->assertDontSee('href="'.$url.'.yaml"', false);
+        }
+        foreach (['/docs/openapi', '/docs/openapi.yaml'] as $path) {
+            $download = $this->get($path)->assertOk()->assertDownload('openapi.yaml')->assertHeader('Content-Type', 'application/yaml');
+            $this->assertSame(base_path('docs/openapi.yaml'), $download->baseResponse->getFile()->getRealPath());
+        }
+    }
+
     public function test_public_guide_and_download_match_the_registered_api(): void
     {
         $guide = $this->withoutVite()->get('/docs')->assertOk()
             ->assertSee(['PHP', 'cURL', 'Node.js', 'Python', 'X-SakuStok-Event-Id', '1, 5, 15, 60, 360, 360, 360',
                 'lintas mode', 'ETag', 'If-None-Match', 'HTTP 304', route('docs.openapi')])
             ->assertDontSee([$this->keys['key'], $this->keys['secret']]);
-        $download = $this->get('/docs/openapi.yaml')->assertOk()->assertDownload('openapi.yaml');
+        $download = $this->get(route('docs.openapi'))->assertOk()->assertDownload('openapi.yaml');
         $this->assertSame($this->spec, Yaml::parse(file_get_contents($download->baseResponse->getFile()->getPathname())));
         $this->assertSame('3.0.3', $this->spec['openapi']);
         $this->assertSame('/api/v1', $this->spec['servers'][0]['url']);
