@@ -8,7 +8,7 @@
     ];
     $final = [...$pending, 'status' => 'success', 'sn' => 'DEV-0123456789', 'message' => 'Transaksi berhasil.'];
     $product = [
-        'sku' => 'DEV-SUCCESS', 'name' => 'Transaksi berhasil', 'brand' => 'Development', 'region' => null, 'needs_zone' => false,
+        'sku' => 'DEV-SUCCESS', 'name' => 'Transaksi berhasil', 'brand' => 'Development', 'region' => null, 'nominal' => null, 'needs_zone' => false,
         'description' => null, 'notes' => null, 'process_estimate' => null,
         'category' => 'sandbox', 'price' => 1500, 'status' => 'active',
     ];

@@ -66,7 +66,7 @@
                 @endif
                 <form class="variant-tools brand-tools" method="GET" data-live-filter>
                     @if ($region)<input type="hidden" name="region" value="{{ $region }}">@endif
-                    @if (GameRegion::applies($brand['key']))<x-variant-kind :$kind />@endif
+                    @if ($kinds)<x-variant-kind :$kinds :$kind />@endif
                     <label>Cari nominal atau kode
                         <input name="q" type="search" maxlength="64" class="select-control" value="{{ $search }}" placeholder="Nama paket atau SKU">
                     </label>

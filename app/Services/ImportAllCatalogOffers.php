@@ -89,7 +89,7 @@ class ImportAllCatalogOffers
                         $product = Product::create([
                             'sku' => $sku, 'environment' => $mode, 'category_id' => $category?->id,
                             'name' => Str::limit($offer->product_name, 120, ''), 'brand' => Str::limit($offer->brand, 100, ''),
-                            ...(array_key_exists('region', $inputRule) ? ['region' => $inputRule['region']] : []),
+                            ...array_intersect_key($inputRule, ['region' => true, 'nominal' => true]),
                             'needs_zone' => $inputRule['needs_zone'],
                             'input_profile' => $inputRule['input_profile'],
                             'zone_profile' => $inputRule['zone_profile'],

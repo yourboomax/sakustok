@@ -2,6 +2,7 @@
 
 namespace App\Services\Suppliers;
 
+use App\Support\GamePackage;
 use App\Support\GameRegion;
 use App\Support\ProductInputProfile;
 use Illuminate\Support\Str;
@@ -67,14 +68,25 @@ final class OmnisakuOffer
             'unlimited_stock' => $stock === null, 'stock' => $stock ?? 0,
             // region dikirim kembali persis seperti katalog. market adalah wilayah yang dilihat pembeli.
             'terms' => ['type' => $type, 'region' => $region, 'market' => $market, 'input_version' => $version,
-                'nickname' => ($item['nickname_check'] ?? null) === true, 'input' => $input],
+                'nickname' => ($item['nickname_check'] ?? null) === true, 'input' => $input,
+                ...array_filter(['nominal' => $type === 'game' ? self::nominal($item['nominal'] ?? null, $name, $brand) : null])],
         ];
     }
 
     /** Kolom produk yang mengikuti kontrak pemasok. Nama, merek dan harga jual tetap milik SakuStok. */
     public static function attributes(array $terms): array
     {
-        return [...$terms['input'], 'region' => $terms['market']];
+        return [...$terms['input'], 'region' => $terms['market'], 'nominal' => $terms['nominal'] ?? null];
+    }
+
+    /** Rincian nominal hanya untuk tampilan, jadi bentuk yang keliru diabaikan tanpa menahan harga dan status paketnya. */
+    private static function nominal(mixed $nominal, string $name, string $brand): ?array
+    {
+        $amount = fn (string $key, int $least) => is_int($nominal[$key] ?? null) && $nominal[$key] >= $least && $nominal[$key] <= 9_999_999_999;
+        $valid = is_array($nominal) && $amount('total', 1) && $amount('base', 1) && $amount('bonus', 0)
+            && is_string($nominal['unit'] ?? null) && in_array($nominal['source'] ?? null, ['name', 'equivalent'], true);
+
+        return GamePackage::read($name, $brand, $valid ? $nominal : null)->nominal();
     }
 
     private static function brand(string $product, string $type, ?string $region): string

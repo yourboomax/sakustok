@@ -307,6 +307,63 @@ class OmnisakuCatalogTest extends TestCase
         $this->assertSame('id', Product::firstWhere('sku', 'GAME-1')->region);
     }
 
+    public function test_bonus_details_follow_the_catalog_without_changing_price_or_identity(): void
+    {
+        $player = [$this->field('target', 'User ID', self::PLAYER)];
+        $zone = [...$player, $this->field('target_zone', 'Zone ID', self::ZONE)];
+        $nominal = fn (int $base, int $bonus, string $unit, string $source = 'equivalent') => ['nominal' => ['total' => $base + $bonus, 'base' => $base, 'bonus' => $bonus, 'unit' => $unit, 'source' => $source]];
+        $items = [
+            $this->item(1, 'game', 'topup-game', 'PUBG Mobile (Global)', '8.100 UC', 'global', 1500000, $player, $nominal(6000, 2100, 'UC')),
+            $this->item(2, 'game', 'topup-game', 'Genshin Impact', '300 + 30 Genesis Crystals', null, 70000, $player, ['nominal' => null]),
+            $this->item(3, 'game', 'topup-game', 'Zenless Zone Zero (ZZZ)', '300 Monochrome', null, 65000, $player, ['nominal' => null]),
+            $this->item(4, 'game', 'topup-game', 'Mobile Legends (Indonesia)', '14 Diamonds', 'id', 3800, $zone, $nominal(14, 0, 'Diamonds')),
+            $this->item(5, 'game', 'topup-game', 'Mobile Legends (Malaysia)', '14 Diamonds (13 + 1)', 'my', 3900, $zone, $nominal(14, 0, 'Diamonds')),
+        ];
+        // Rincian hanya untuk tampilan. Bentuk yang keliru tidak boleh menahan harga paket itu atau katalognya.
+        $wrong = [['total' => 70, 'base' => 60, 'bonus' => 20, 'unit' => 'Diamonds', 'source' => 'name'], ['total' => '70', 'base' => '60', 'bonus' => '10', 'unit' => 'Diamonds', 'source' => 'name'],
+            ['total' => 70, 'base' => 60, 'bonus' => 10, 'unit' => 'Crystals', 'source' => 'equivalent'], ['total' => 70, 'base' => 60, 'bonus' => 10, 'unit' => 'Diamonds'],
+            ['total' => 70, 'base' => 80, 'bonus' => -10, 'unit' => 'Diamonds', 'source' => 'name'], 'salah', []];
+        foreach ($wrong as $index => $shape) {
+            $items[] = $this->item(10 + $index, 'game', 'topup-game', 'Free Fire', '70 Diamonds', null, 9000 + $index, $player, ['nominal' => $shape]);
+        }
+        $this->serve($items);
+        $this->sync();
+        $product = fn (int $id) => Product::with(['price', 'sellers'])->firstWhere('sku', 'GAME-'.$id);
+        $this->assertEquals(['total' => 8100, 'base' => 6000, 'bonus' => 2100, 'unit' => 'UC', 'source' => 'equivalent'], $product(1)->nominal);
+        $this->assertEquals(['total' => 330, 'base' => 300, 'bonus' => 30, 'unit' => 'Genesis Crystals', 'source' => 'name'], $product(2)->nominal);
+        $this->assertNull($product(3)->nominal);
+        $this->assertSame([0, 1], [$product(4)->nominal['bonus'], $product(5)->nominal['bonus']]);
+        foreach (array_keys($wrong) as $index) {
+            $this->assertSame([null, 9000 + $index, 'active'], [$product(10 + $index)->nominal, $product(10 + $index)->sellers->sole()->cost, $product(10 + $index)->status]);
+        }
+
+        $this->get('/harga?kategori=game&brand=PUBG%20Mobile')->assertOk()->assertSee(['6.000 + 2.100 bonus', 'Paket setara pada game dan wilayah yang sama.'])->assertDontSee('Omnisaku');
+        $this->get('/harga?kategori=game&brand=Zenless%20Zone%20Zero')->assertOk()->assertSee('300 Monochrome')->assertDontSee('330');
+        $this->get('/harga?kategori=game&brand=Mobile%20Legends&region=id')->assertOk()->assertSee('Tanpa bonus');
+        $this->assertSame(['GAME-1'], $this->get('/harga?q=pubg%208100')->viewData('products')->pluck('sku')->all());
+        $rows = array_column(app(CatalogService::class)->products('production'), null, 'sku');
+        $this->assertSame(['total' => 8100, 'base' => 6000, 'bonus' => 2100, 'unit' => 'UC', 'source' => 'equivalent'], $rows['GAME-1']['nominal']);
+        $this->assertNull($rows['GAME-3']['nominal']);
+
+        // Nama yang dilengkapi pemasok tetap paket yang sama: SKU, harga, dan status jualnya tidak berubah.
+        $before = $product(1);
+        $items[0]['name'] = '8.100 UC (6.000 + 2.100 Bonus)';
+        $this->sync();
+        $after = $product(1);
+        $this->assertSame([$before->id, $before->price->price, 'active', false, 12], [$after->id, $after->price->price, $after->status, $after->sellers->sole()->is_blocked, Product::count()]);
+        $this->assertSame(['8.100 UC (6.000 + 2.100 Bonus)', 'equivalent'], [$after->name, $after->nominal['source']]);
+        $this->assertSame(0, DB::table('audit_logs')->where('action', 'seller.package_changed')->count());
+
+        // Rincian yang dicabut pemasok ikut hilang, bukan dipertahankan sebagai tebakan.
+        [$items[0]['name'], $items[0]['nominal']] = ['8.100 UC', null];
+        $this->sync();
+        $this->assertNull($product(1)->nominal);
+        $changed = $product(2)->updated_at;
+        $this->travel(7)->hours();
+        $this->sync();
+        $this->assertTrue($changed->equalTo($product(2)->updated_at));
+    }
+
     public function test_development_orders_still_finish_without_reaching_omnisaku(): void
     {
         $items = $this->items();

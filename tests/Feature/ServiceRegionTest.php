@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Product;
 use App\Models\User;
 use App\Services\CredentialService;
+use App\Support\GamePackage;
 use App\Support\GameRegion;
 use App\Support\ServiceBrand;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -142,6 +143,50 @@ class ServiceRegionTest extends TestCase
         $this->get('/daftar-harga?urut=termahal')->assertViewHas('products', fn ($rows) => $rows->first()['price'] === $rows->max('price'));
     }
 
+    public function test_bonus_details_and_package_filters_cover_every_game(): void
+    {
+        $game = 'Genshin Impact';
+        $this->offer('GI60', '60 Genesis Crystals', 15000, $game);
+        $this->offer('GI330', '300 + 30 Genesis Crystals', 75000, $game);
+        $this->offer('GI3300', '3280 + 20 Genesis Crystals', 700000, $game);
+        $this->offer('GIWELKIN', 'Blessing of the Welkin Moon', 75000, $game);
+        $skus = fn (string $url) => $this->get($url)->assertOk()->viewData('products')->pluck('sku')->sort()->values()->all();
+        $page = $this->get('/harga?kategori=game&brand=Genshin%20Impact')->assertOk()->assertSee(['330 Genesis Crystals', '300 + 30 bonus', 'Nominal dengan bonus'])
+            ->assertDontSee('Top up pertama</option>', false);
+        $this->assertSame(['reguler', 'bonus', 'pass'], $page->viewData('kinds'));
+        foreach (['/harga?kategori=game&brand=Genshin%20Impact', '/katalog/game/genshin-impact?'] as $path) {
+            $this->assertSame(['GI330', 'GI3300'], $skus($path.'&jenis_paket=bonus'));
+            $this->assertSame(['GIWELKIN'], $skus($path.'&jenis_paket=pass'));
+            // Nominal utama maupun totalnya dapat dicari, tetapi 3.300 bukan 330.
+            $this->assertSame(['GI330'], $skus($path.'&q=330'));
+            $this->assertSame(['GI330'], $skus($path.'&q=300'));
+        }
+        // Gim yang semua paketnya sejenis tidak menampilkan pilihan yang tidak berguna.
+        $this->get('/harga?kategori=game&brand=Free%20Fire')->assertViewHas('kinds', [])->assertDontSee('name="jenis_paket"', false);
+        $this->assertSame(['FF70'], $skus('/harga?q=free%20fire%2070'));
+        $this->assertSame(['GI330'], $skus('/harga?q=genshin%20300'));
+
+        $this->actingAs(User::factory()->create());
+        $this->assertSame(['GI330', 'GI3300'], $skus('/daftar-harga?kategori=game&brand=Genshin%20Impact&jenis_paket=bonus'));
+        $buy = $this->get('/beli?layanan=game&brand=Genshin%20Impact&jenis_paket=bonus&q=330')->assertOk()->assertSee('300 + 30 bonus');
+        $this->assertSame([['GI330', '330 Genesis Crystals']], array_map(fn ($item) => [$item['sku'], $item['package']], $buy->viewData('products')));
+    }
+
+    public function test_the_same_total_with_a_different_bonus_stays_a_separate_choice(): void
+    {
+        $this->offer('ML112A', '112 Diamonds (102 + 10 Bonus) (Malaysia)', 21000);
+        $this->offer('ML112B', '112 Diamonds (101 + 11 Bonus) (Malaysia)', 22000);
+        $this->offer('ML112C', '102 + 10 Diamonds (Malaysia)', 23000);
+        $this->offer('ML112D', '112 Diamonds (Malaysia)', 24000);
+        $total = $this->offer('ML14', '14 Diamond (Malaysia)', 3000);
+        $this->offer('ML14A', '14 Diamonds (13 + 1 Bonus) (Malaysia)', 3500);
+        $this->actingAs(User::factory()->create());
+        $skus = fn () => array_column($this->get('/beli?layanan=game&brand=Mobile%20Legends&region=my')->assertOk()->viewData('products'), 'sku');
+        $this->assertSame(['ML14', 'ML112A', 'ML112B'], $skus());
+        $total->sellers()->update(['is_active' => false]);
+        $this->assertSame(['ML14A', 'ML112A', 'ML112B'], $skus());
+    }
+
     public function test_choosing_a_service_opens_its_packages_and_never_mixes_regions(): void
     {
         $this->offer('ML14MY', 'Mobile Legends 14 Diamonds (Malaysia)', 5000);
@@ -200,7 +245,7 @@ class ServiceRegionTest extends TestCase
         $this->assertSame(['my', 'id', null], [$rows['ML14MY']['region'], $rows['ML86']['region'], $rows['TSEL10']['region']]);
         $this->assertSame('Mobile Legends', $rows['ML14MY']['brand']);
         $csv = $this->actingAs($member)->get('/integrasi/produk.csv')->assertOk()->streamedContent();
-        $this->assertStringStartsWith('sku,name,brand,category,needs_zone,price,status,region', $csv);
+        $this->assertStringStartsWith('sku,name,brand,category,needs_zone,price,status,region,nominal_base,nominal_bonus,nominal_unit', $csv);
         $this->assertStringContainsString('active,my', $csv);
     }
 
@@ -235,9 +280,9 @@ class ServiceRegionTest extends TestCase
         $this->assertSame(['Mobile Legends', 'GoPay', 'AXIS', 'Arena of Valor', 'Free Fire', 'Zenless Zone Zero'],
             array_map(ServiceBrand::label(...), ['MOBILE LEGENDS', 'GO PAY', 'AXIS', 'ARENA OF VALOR', 'FREE FIRE', 'Zenless Zone Zero']));
         $this->assertSame('Mobile Legends 86 Diamond', ServiceBrand::product('MOBILE LEGENDS 86 Diamond', 'MOBILE LEGENDS'));
-        $this->assertSame('86 Diamonds', ServiceBrand::package('Mobile Legends 86 (78+8) Diamonds (Malaysia)', 'MOBILE LEGENDS'));
-        $this->assertSame('10.030 Diamonds', ServiceBrand::package('MOBILE LEGENDS 10030 Diamond', 'MOBILE LEGENDS'));
-        $this->assertSame('First Top Up 50+5 Diamonds', ServiceBrand::package('Mobile Legends First Top Up 50+5 Diamonds (Brazil)', 'MOBILE LEGENDS'));
+        $this->assertSame('86 Diamonds', GamePackage::read('Mobile Legends 86 (78+8) Diamonds (Malaysia)', 'MOBILE LEGENDS')->label);
+        $this->assertSame('10.030 Diamonds', GamePackage::read('MOBILE LEGENDS 10030 Diamond', 'MOBILE LEGENDS')->label);
+        $this->assertSame('First Top Up 50+5 Diamonds', GamePackage::read('Mobile Legends First Top Up 50+5 Diamonds (Brazil)', 'MOBILE LEGENDS')->label);
         $this->assertSame('Telkomsel 10.000', ServiceBrand::package('Telkomsel 10.000', 'TELKOMSEL'));
     }
 }

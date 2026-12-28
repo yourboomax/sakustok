@@ -1,4 +1,4 @@
-@props(['categories', 'counts', 'brands', 'brand', 'regions', 'region', 'kind', 'search', 'member' => false])
+@props(['categories', 'counts', 'brands', 'brand', 'regions', 'region', 'kinds', 'kind', 'search', 'member' => false])
 @use('App\Support\ServiceBrand')
 @use('App\Support\GameRegion')
 <form method="GET" data-live-filter>
@@ -33,7 +33,7 @@
         </label>
     </div>
     <div class="variant-tools">
-        @if (GameRegion::applies($brand))<x-variant-kind :$kind />@endif
+        @if ($kinds)<x-variant-kind :$kinds :$kind />@endif
         @if ($member)
             <label>Urutkan
                 <select name="urut" class="select-control">

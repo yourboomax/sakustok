@@ -130,10 +130,11 @@ class MemberPanel
         $region = $selected ? ($selected['region'] ?? GameRegion::UNKNOWN) : ($filters['region'] ?? null);
         $region = isset($regions[$region]) ? $region : array_key_first($regions);
         $search = trim($filters['q'] ?? '');
-        $kind = GameRegion::applies($brand) && ! $selected ? ($filters['jenis_paket'] ?? null) : null;
+        $kinds = [];
+        $kind = $selected ? null : ($filters['jenis_paket'] ?? null);
         // Beli lagi hanya menampilkan SKU asal. Tautan katalog tetap memberi pilihan nominal lain.
         $pages = $brand !== '' && ! isset($filters['repeat'])
-            ? $this->packages(['category' => $category, 'brand' => $brand, 'slugs' => $slugs, 'region' => $region], $selected['sku'] ?? null, $search, $kind)
+            ? $this->packages(['category' => $category, 'brand' => $brand, 'slugs' => $slugs, 'region' => $region], $selected['sku'] ?? null, $search, $kind, $kinds)
             : null;
         $products = $pages?->items() ?? [];
         if ($selected && ! in_array($selected['sku'], array_column($products, 'sku'), true)) {
@@ -147,12 +148,13 @@ class MemberPanel
             $isGame = $category === 'game';
             $products = array_map(function (array $item) use ($metaBySku, $isGame): array {
                 $profile = ProductInputProfile::forProduct($metaBySku->get($item['sku']));
+                $variant = ProductVariant::describe($item, $profile);
 
                 return [
                     ...$item,
                     'title' => ServiceBrand::product($item['name'], $item['brand']),
-                    'package' => ServiceBrand::package($item['name'], $item['brand']),
-                    'variant' => ProductVariant::describe($item, $profile),
+                    'package' => $variant['name'],
+                    'variant' => $variant,
                     'destination_label' => $profile['destination']['field'] ?? ($isGame ? 'User ID' : 'ID tujuan atau nomor HP'),
                     'destination_pattern' => $profile['destination']['pattern'],
                     'destination_inputmode' => $profile['destination']['inputmode'],
@@ -176,22 +178,24 @@ class MemberPanel
             'initialBrand' => $brand,
             'regions' => isset($filters['repeat']) ? array_intersect_key($regions, [$region => 0]) : $regions,
             'region' => $region,
-            'pages' => $pages, 'search' => $search, 'kind' => $kind,
+            'pages' => $pages, 'search' => $search, 'kinds' => $kinds, 'kind' => $kind,
             'unavailable' => isset($filters['sku']) && ! $selected,
             'initialSku' => $selected['sku'] ?? '',
         ];
     }
 
     /** Satu baris per nominal. Layanan terbesar berisi sekitar seribu SKU, jadi penyaringan kembar cukup di memori. */
-    private function packages(array $filters, ?string $selected, string $search, ?string $kind): LengthAwarePaginator
+    private function packages(array $filters, ?string $selected, string $search, ?string &$kind, array &$kinds): LengthAwarePaginator
     {
         // Kembaran yang sedang tidak bisa dipesan tidak boleh menutupi SKU lain yang siap, walaupun lebih murah.
         [$ready, $closed] = collect($this->catalog->products('production', $filters + ['cheapest' => true]))
             ->partition(fn (array $item) => $item['status'] === 'active');
         $items = [...$ready, ...$closed];
+        $kinds = VariantFilter::kinds($items);
+        $kind = in_array($kind, $kinds, true) ? $kind : null;
         // Filter dahulu agar SKU yang merinci bonus tidak tertutup oleh paket bertotal sama.
         if ($search !== '' || $kind !== null) {
-            $items = array_filter($items, fn (array $item) => VariantFilter::matches($item['name'], $item['brand'], $item['sku'], $kind, $search));
+            $items = array_filter($items, fn (array $item) => VariantFilter::matches($item, $kind, $search));
         }
         $packages = ServiceBrand::distinct($items, $selected);
         $page = Paginator::resolveCurrentPage();
@@ -317,10 +321,11 @@ class MemberPanel
         $brand = in_array($filters['brand'] ?? null, $brands, true) ? $filters['brand'] : null;
         $regions = $brand === null ? [] : $this->catalog->regions('production', $category, $brand);
         $region = isset($regions[$filters['region'] ?? '']) ? $filters['region'] : null;
-        $kind = GameRegion::applies($brand) ? ($filters['jenis_paket'] ?? null) : null;
+        $kinds = $brand === null ? [] : $this->catalog->kinds('production', ['category' => $category, 'categories' => $types, 'brand' => $brand, 'region' => $region]);
+        $kind = in_array($filters['jenis_paket'] ?? null, $kinds, true) ? $filters['jenis_paket'] : null;
 
         return [
-            'kind' => $kind, 'search' => $filters['q'] ?? '',
+            'kinds' => $kinds, 'kind' => $kind, 'search' => $filters['q'] ?? '',
             'ordersEnabled' => TradingMode::ordersEnabled(),
             'brands' => $brands, 'brand' => $brand, 'regions' => $regions, 'region' => $region,
             'products' => $this->catalog->paginate('production', [

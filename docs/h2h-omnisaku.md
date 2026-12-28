@@ -136,6 +136,8 @@ Kuncinya terpisah dari kunci Digiflazz, VIP Payment dan kunci API member. Berkas
 
 - Label wilayah dan awalan seperti **Paket Data** dibuang dari nama merek, jadi satu gim hanya punya satu halaman dengan pilihan wilayah. Wilayah yang hanya ditulis di nama paket, misalnya Latin America, juga dipisahkan.
 - Paket Mobile Legends dan Magic Chess tanpa wilayah, saldo e-money, serta kategori atau isian yang tidak dikenal tidak dijual. Paketnya terlihat di **Admin → Katalog pemasok** sebagai tidak tersedia.
+- Paket gim menyimpan nominal utama, bonus, total, dan satuannya. Rincian pada nama SKU itu didahulukan, lalu `nominal` dari katalog Omnisaku. Nilai `equivalent` berarti rinciannya berasal dari paket setara pada gim, wilayah, satuan, dan total yang sama. Nilai `null` berarti bonus belum diketahui atau bersyarat, jadi SakuStok menampilkan nama apa adanya.
+- Rincian nominal hanya untuk tampilan dan pencarian. Bentuk yang keliru diabaikan tanpa menahan harga paketnya. Nama yang kemudian dilengkapi tetap paket yang sama selama `variant_id` dan `sku` tidak berubah.
 - Wilayah dan versi isian dikirim kembali persis seperti katalog. Omnisaku menolak pesanan yang isiannya sudah berubah, dan dana member kembali.
 - Sosial media dijual per seribu dan belum memiliki alur pesanan di SakuStok.
 
