@@ -111,6 +111,20 @@ final class MemberInsights
                 $add('wallet', $title, $bill->method, route('deposits.show', $bill), $time);
             }
         }
+        $orders = Transaction::where('user_id', $member->id)->where('mode', 'production')
+            ->where('environment', TradingMode::current())->latest('id')->limit(5)
+            ->get(['id', 'status', 'refunded_amount', 'created_at', 'updated_at', 'finalized_at']);
+        foreach ($orders as $order) {
+            $title = match ($order->status) {
+                'success' => $order->refunded_amount > 0 ? 'Pesanan selesai dengan refund sebagian' : 'Pesanan berhasil',
+                'failed' => 'Pesanan gagal',
+                default => 'Pesanan sedang diproses',
+            };
+            $time = $order->refunded_amount > 0 ? $order->updated_at : ($order->finalized_at ?? $order->created_at);
+            if ($time) {
+                $add('order', $title, 'Pesanan #'.$order->id, route('orders.show', $order), $time);
+            }
+        }
         if ($member->can('reseller')) {
             $tickets = MemberTicket::where('user_id', $member->id)->whereIn('status', ['answered', 'closed'])
                 ->latest('updated_at')->limit(5)->get(['id', 'status', 'updated_at']);

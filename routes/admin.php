@@ -2,7 +2,9 @@
 
 use App\Http\Controllers\Admin\ApprovalController;
 use App\Http\Controllers\Admin\BinanceController;
+use App\Http\Controllers\Admin\NotificationController;
 use App\Http\Controllers\Admin\ProductMonitorController;
+use App\Http\Controllers\Admin\TeamController;
 use App\Http\Controllers\AdminController;
 use App\Http\Controllers\MonitoringController;
 use App\Http\Controllers\NetworkController;
@@ -15,6 +17,19 @@ use Illuminate\Support\Facades\Route;
 Route::prefix('admin')->name('admin.')->controller(AdminController::class)
     ->middleware(['auth', 'verified', 'can:admin', 'admin.2fa', 'cache.headers:no_store;private'])->group(function () {
         Route::get('/', 'index')->middleware('throttle:30,1,admin-finance')->name('index');
+        Route::prefix('pengguna')->name('team.')->controller(TeamController::class)->group(function () {
+            Route::get('/', 'index')->name('index');
+            Route::middleware('throttle:5,1,admin-sensitive')->group(function () {
+                Route::post('/undangan', 'store')->name('store');
+                Route::post('/undangan/{invitation}/setujui', 'approve')->whereNumber('invitation')->name('approve');
+                Route::post('/undangan/{invitation}/batalkan', 'revoke')->whereNumber('invitation')->name('revoke');
+            });
+        });
+        Route::prefix('notifikasi')->name('notifications.')->controller(NotificationController::class)->group(function () {
+            Route::get('/', 'index')->middleware('throttle:90,1,admin-inbox')->name('index');
+            Route::post('/dibaca', 'read')->middleware('throttle:30,1,admin-read')->name('read');
+            Route::put('/email', 'email')->middleware('throttle:10,1,admin-mail')->name('email');
+        });
         Route::get('/pemasok/{id?}', [SellerComparisonController::class, '__invoke'])->whereNumber('id')->name('sellers');
         Route::prefix('monitoring')->name('monitor.')->controller(MonitoringController::class)->group(function () {
             Route::get('/', 'index')->name('index');

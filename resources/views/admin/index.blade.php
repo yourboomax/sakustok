@@ -33,6 +33,7 @@
         <a class="sks-secondary" href="{{ route('admin.monitor.index') }}">Buka monitoring <x-sks-icon name="arrow" size="16" /></a>
     </section>
     </div>
+    <x-admin.notifications :panel="true" />
     <x-admin.card title="Keuangan transaksi sukses">
         <x-admin.financial-period :report="$report" />
         @if ($finance['unfinalizedSuccessCount'] > 0)

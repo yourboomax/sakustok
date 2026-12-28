@@ -168,9 +168,12 @@ final class MemberSupport
 
     private function message(User $actor, MemberTicket $ticket, string $requestId, string $body, bool $admin): void
     {
-        DB::table('ticket_replies')->insert([
+        $id = DB::table('ticket_replies')->insertGetId([
             'ticket_id' => $ticket->id, 'actor_id' => $actor->id, 'by_admin' => $admin,
             'request_id' => $requestId, 'body' => $body, 'created_at' => now(),
         ]);
+        if (! $admin) {
+            AdminNotifications::publish($ticket->wasRecentlyCreated ? 'ticket.new' : 'ticket.reply', $id, target: $ticket->id);
+        }
     }
 }

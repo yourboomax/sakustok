@@ -19,6 +19,7 @@ class MemberIndexRequest extends FormRequest
 
         return [
             'q' => ['nullable', 'string', 'max:100'],
+            'deposit_id' => ['nullable', 'integer', 'min:1'],
             'breakdown' => ['nullable', 'boolean'],
             'premium' => ['nullable', 'boolean'],
             'status' => ['nullable', 'string', Rule::in($statuses)],

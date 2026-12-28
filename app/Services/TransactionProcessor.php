@@ -869,6 +869,11 @@ class TransactionProcessor
                 $this->settleQuantity($order->refresh());
             }
         }
+        // Update bersyarat di atas tidak memicu event Eloquent.
+        AdminNotifications::order($order, $status);
+        if ($values['needs_review']) {
+            AdminNotifications::order($order, 'review');
+        }
         $this->webhooks->schedule($order);
 
         return true;

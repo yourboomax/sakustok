@@ -15,6 +15,7 @@ return [
     'member_transfers' => env('MEMBER_TRANSFERS_ENABLED', false),
     // false hanya untuk persiapan tertutup. before_deposits menunda pendaftaran sampai deposit produksi.
     'admin_2fa_required' => env('ADMIN_2FA_REQUIRED', true),
+    'admin_notifications' => env('ADMIN_NOTIFICATIONS_ENABLED', env('APP_ENV') === 'production'),
     // Sumber produk dan pesanan: omnisaku, digiflazz atau mock. Nama lama tetap dibaca agar instalasi lama tidak berganti jalur.
     'driver' => env('H2H_DRIVER', env('DIGIFLAZZ_DRIVER', 'mock')),
     'catalog_driver' => env('DIGIFLAZZ_CATALOG_DRIVER', 'digiflazz'),

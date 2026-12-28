@@ -162,6 +162,23 @@ class MemberInsightsTest extends TestCase
         $this->get('/pusat-informasi')->assertOk()->assertSee('id="info-'.$news->id.'"', false);
     }
 
+    public function test_dashboard_bell_updates_order_status_without_private_inputs_or_another_members_orders(): void
+    {
+        $wallet = app(WalletService::class);
+        $wallet->creditDeposit($this->owner->id, 123, 100000);
+        $wallet->creditDeposit($this->other->id, 124, 100000);
+        $mine = $this->order($this->owner, 'FF70', 'PRIVATE-ORDER');
+        $this->order($this->other, 'FF70', 'OTHER-ORDER', true);
+        $this->actingAs($this->owner->refresh())->get('/dashboard')->assertOk()->assertSee('Ada notifikasi baru');
+        $this->getJson('/notifikasi')->assertOk()->assertJsonCount(1, 'items')
+            ->assertJsonPath('items.0.title', 'Pesanan sedang diproses')
+            ->assertJsonPath('items.0.url', route('orders.show', $mine));
+        app(TransactionProcessor::class)->process($mine->id);
+        $this->getJson('/notifikasi')->assertOk()->assertJsonCount(1, 'items')
+            ->assertJsonPath('items.0.title', 'Pesanan berhasil')
+            ->assertDontSee(['PRIVATE-ORDER', 'OTHER-ORDER', '081234567890', 'destination', 'ref_id']);
+    }
+
     public function test_access_page_displays_only_the_current_users_unexpired_devices_without_session_secrets(): void
     {
         $this->actingAs($this->owner)->get(route('member.sessions'))->assertOk()
