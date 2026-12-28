@@ -72,7 +72,8 @@ class PublicCatalogController extends Controller
         $regions = $company->brandRegions($found['slug'], $found['brand']);
         $region = isset($regions[$request->validated('region') ?? '']) ? $request->validated('region') : array_key_first($regions);
         $label = ServiceBrand::label($found['brand']);
-        $kind = GameRegion::applies($found['brand']) ? $request->validated('jenis_paket') : null;
+        $kinds = $company->brandKinds($found['slug'], $found['brand'], $region);
+        $kind = in_array($request->validated('jenis_paket'), $kinds, true) ? $request->validated('jenis_paket') : null;
         $search = $request->validated('q', '');
 
         $categoryUrl = Seo::url('katalog/'.$found['slug']);
@@ -90,7 +91,7 @@ class PublicCatalogController extends Controller
                 ['name' => $label, 'url' => $brandUrl],
             ],
             'products' => $company->brandProducts($found['slug'], $found['brand'], $region, $kind, $search),
-            'kind' => $kind, 'search' => $search,
+            'kinds' => $kinds, 'kind' => $kind, 'search' => $search,
             'regions' => $regions, 'region' => $region,
             'brand' => ['key' => $found['brand'], 'type' => $found['type'], 'url' => $brandUrl],
         ]);

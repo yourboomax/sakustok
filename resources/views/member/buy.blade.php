@@ -132,10 +132,10 @@
                         </div>
                         <fieldset class="min-w-0">
                             <legend class="mb-3 text-sm font-semibold">Pilih nominal</legend>
-                            @if ($pages && GameRegion::applies($initialBrand))
-                                <div class="variant-tools"><x-variant-kind :$kind form="cari-nominal" /></div>
+                            @if ($kinds)
+                                <div class="variant-tools"><x-variant-kind :$kinds :$kind form="cari-nominal" /></div>
                             @endif
-                            @if ($pages && ($pages->total() > 24 || $search !== '' || GameRegion::applies($initialBrand)))
+                            @if ($pages && ($pages->total() > 24 || $search !== '' || $kinds))
                                 <label class="buy-search nominal-search"><span class="sr-only">Cari nominal</span>
                                     <x-sks-icon name="search" size="18" />
                                     <input type="search" name="q" form="cari-nominal" value="{{ $search }}" maxlength="64" placeholder="{{ $initialCategory === 'game' ? 'Cari nominal, misalnya 86' : 'Cari nama atau nominal' }}" autocomplete="off">

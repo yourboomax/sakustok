@@ -6,6 +6,7 @@ use App\Models\Product;
 use App\Services\Suppliers\OmnisakuDriver;
 use App\Services\Suppliers\SupplierRegistry;
 use App\Services\Suppliers\VipDriver;
+use App\Support\GamePackage;
 use App\Support\GameRegion;
 use App\Support\ProductInputProfile;
 use App\Support\ProductVariant;
@@ -66,6 +67,16 @@ class CatalogService
             ->when($slugs, fn ($query) => $query->whereIn('c.slug', $slugs)), $brand);
     }
 
+    /**
+     * Jenis paket yang dapat dipilih pada satu layanan. Kosong untuk layanan selain gim.
+     *
+     * @return list<string>
+     */
+    public function kinds(string $mode, array $filters): array
+    {
+        return VariantFilter::kinds(VariantFilter::games($this->query($mode, $filters))->cursor());
+    }
+
     /** Satu produk beserta format tujuannya, untuk diperiksa reseller sebelum memesan. */
     public function detail(string $sku, string $mode, bool $special): array
     {
@@ -121,7 +132,7 @@ class CatalogService
             ->leftJoin('categories as c', 'c.id', '=', 'p.category_id')
             ->leftJoin('product_prices as pp', fn ($join) => $join->on('pp.product_id', '=', 'p.id')->where('pp.tier', 'public'))
             ->where('p.environment', $this->environment($mode))
-            ->select('p.sku', 'p.name', 'p.description', 'p.process_estimate', 'p.notes', 'p.brand', 'p.region', 'p.needs_zone', 'p.status', 'c.type as category')
+            ->select('p.sku', 'p.name', 'p.description', 'p.process_estimate', 'p.notes', 'p.brand', 'p.region', 'p.nominal', 'p.needs_zone', 'p.status', 'c.type as category')
             ->selectRaw(H2hPricing::priceSql('pp', $special).' AS price')
             ->selectRaw($covered.' AS covered', [true, false])
             ->when($filters['slugs'] ?? null, fn ($query, $slugs) => $query->whereIn('c.slug', $slugs))
@@ -165,7 +176,8 @@ class CatalogService
         return [
             ...(property_exists($row, 'favorite_id') ? ['favorite' => $row->favorite_id !== null, 'special_price' => (int) $row->special_price,
                 'variant' => ProductVariant::describe($row)] : []),
-            'sku' => $row->sku, 'name' => $row->name, 'brand' => $row->brand, 'region' => $row->region, 'needs_zone' => (bool) $row->needs_zone,
+            'sku' => $row->sku, 'name' => $row->name, 'brand' => $row->brand, 'region' => $row->region,
+            'nominal' => GamePackage::stored($row), 'needs_zone' => (bool) $row->needs_zone,
             'description' => $row->description, 'notes' => $row->notes,
             'process_estimate' => $row->process_estimate === null ? null : (int) $row->process_estimate,
             'category' => $row->category, 'price' => (int) ($row->price ?? 0), 'status' => $available ? 'active' : 'inactive',

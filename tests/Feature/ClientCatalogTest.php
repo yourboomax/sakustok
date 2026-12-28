@@ -61,6 +61,7 @@ class ClientCatalogTest extends TestCase
         $this->assertSame(19500, $item['price']);
         $this->assertSame(20500, $item['retail_price']);
         $this->assertTrue($item['needs_zone']);
+        $this->assertArrayHasKey('nominal', $item);
         $this->assertArrayNotHasKey('cost', $item);
         $product = Product::where('sku', 'ML86')->firstOrFail();
         $product->price()->update(['price' => 20000]);

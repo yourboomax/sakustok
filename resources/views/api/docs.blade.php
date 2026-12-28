@@ -92,6 +92,10 @@ echo curl_exec($curl);</code></pre>
                 <h2>Top up game</h2>
                 <p>Format tujuan Mobile Legends: <strong>User ID + Zone ID</strong>. Untuk profil <code>12345678 (1001)</code>, kirim <code>destination</code> berisi <code>12345678</code> dan <code>zone</code> berisi <code>1001</code>. Gunakan dua kolom terpisah, tanpa tanda kurung. Untuk game lain, ikuti format dan label tujuan pada detail SKU.</p>
                 <p>Untuk Mobile Legends dan Magic Chess, cocokkan <code>region</code> produk dengan wilayah akun pemain. Nilai <code>id</code> berarti Indonesia, <code>my</code> Malaysia, dan <code>global</code> Global. Nilai <code>null</code> berarti wilayah tidak berlaku atau belum diketahui, bukan Indonesia.</p>
+                <p>Rincian bonus ada di <code>nominal</code> pada setiap produk game. Contohnya, paket 86 Diamonds berisi:</p>
+                <pre><code>{"total": 86, "base": 78, "bonus": 8, "unit": "Diamonds", "source": "name"}</code></pre>
+                <p><code>total</code> selalu sama dengan <code>base</code> ditambah <code>bonus</code>. Nilai <code>bonus</code> 0 berarti paket itu dipastikan tanpa bonus. Nilai <code>source</code> adalah <code>name</code> bila rinciannya tertulis pada SKU itu, atau <code>equivalent</code> bila berasal dari paket setara di game dan wilayah yang sama.</p>
+                <p>Bila <code>nominal</code> bernilai <code>null</code>, bonusnya belum diketahui atau memiliki syarat, misalnya top up pertama. Tampilkan <code>name</code> apa adanya dan jangan menuliskannya sebagai tanpa bonus.</p>
                 <p><code>POST /check-id</code> mengembalikan nama pemain untuk game yang mendukungnya. Kode 22 berarti pengecekan game tersebut belum tersedia.</p>
             </section>
             @endif

@@ -6,6 +6,7 @@ use App\Models\User;
 use App\Services\Suppliers\SupplierRegistry;
 use App\Support\CategoryLabel;
 use App\Support\GameRegion;
+use App\Support\ProductVariant;
 use App\Support\Seo;
 use App\Support\ServiceBrand;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -105,7 +106,7 @@ class CompanyService
     }
 
     private const PUBLIC_FIELDS = [
-        'p.name', 'p.brand', 'p.region', 'p.description', 'p.process_estimate', 'p.notes', 'c.type as category',
+        'p.name', 'p.brand', 'p.region', 'p.nominal', 'p.description', 'p.process_estimate', 'p.notes', 'c.type as category',
         'p.needs_zone', 'p.input_profile', 'p.zone_profile', 'p.zone_label',
     ];
 
@@ -120,7 +121,8 @@ class CompanyService
             ->pluck('brand')->uniqueStrict()->sortBy(ServiceBrand::order(...))->values()->all();
         $brand = in_array($filters['brand'] ?? null, $brands, true) ? $filters['brand'] : null;
         $search = $filters['q'] ?? '';
-        $kind = GameRegion::applies($brand) ? ($filters['jenis_paket'] ?? null) : null;
+        $kind = null;
+        $kinds = [];
         $regions = [];
         $region = null;
         if ($brands === []) {
@@ -134,27 +136,41 @@ class CompanyService
             if ($region !== null) {
                 $query->where('p.region', $region === GameRegion::UNKNOWN ? null : $region);
             }
+            $kinds = $brand ? VariantFilter::kinds(VariantFilter::games($query)->cursor()) : [];
+            $kind = in_array($filters['jenis_paket'] ?? null, $kinds, true) ? $filters['jenis_paket'] : null;
             VariantFilter::apply($query, $brand, $kind, $search);
             $products = $query->orderBy('p.brand')->orderBy('p.id')->paginate(24, [...self::PUBLIC_FIELDS, 'p.sku'])
                 ->appends(array_diff_key($filters, ['page' => true]));
         }
 
-        return compact('products', 'categories', 'counts', 'category', 'brands', 'brand', 'regions', 'region', 'kind', 'search');
+        return compact('products', 'categories', 'counts', 'category', 'brands', 'brand', 'regions', 'region', 'kinds', 'kind', 'search');
     }
 
     public function brandProducts(string $category, string $brand, ?string $region = null, ?string $kind = null, string $search = ''): LengthAwarePaginator
     {
-        $query = $this->sellable()->where('c.slug', $category)->where('p.brand', $brand)
-            ->when($region, fn ($query) => $region === GameRegion::UNKNOWN ? $query->whereNull('p.region') : $query->where('p.region', $region));
+        $query = $this->brandQuery($category, $brand, $region);
         VariantFilter::apply($query, $brand, $kind, $search);
-        $products = $query->orderBy('p.id')->get([...self::PUBLIC_FIELDS, 'p.sku'])->all();
+        $products = $query->orderBy('p.id')->get([...self::PUBLIC_FIELDS, 'p.sku'])->keyBy('sku')->all();
+        $names = array_map(fn (object $row) => str_replace('.', '', ProductVariant::name($row)), $products);
         // Urutan alami membuat 5, 12, lalu 1.050 Diamonds. Urutan basis data menaruh 1.050 lebih dahulu.
-        usort($products, fn (object $a, object $b) => strnatcasecmp(
-            str_replace('.', '', ServiceBrand::package($a->name, $a->brand)), str_replace('.', '', ServiceBrand::package($b->name, $b->brand))));
+        uasort($names, strnatcasecmp(...));
+        $products = array_map(fn (string|int $sku) => $products[$sku], array_keys($names));
         $page = Paginator::resolveCurrentPage();
 
         return (new Paginated(array_slice($products, ($page - 1) * 24, 24), count($products), 24, $page, ['path' => Paginator::resolveCurrentPath()]))
             ->withQueryString();
+    }
+
+    /** @return list<string> Jenis paket yang dapat dipilih. Kosong untuk layanan selain gim. */
+    public function brandKinds(string $category, string $brand, ?string $region): array
+    {
+        return VariantFilter::kinds(VariantFilter::games($this->brandQuery($category, $brand, $region))->cursor());
+    }
+
+    private function brandQuery(string $category, string $brand, ?string $region): Builder
+    {
+        return $this->sellable()->where('c.slug', $category)->where('p.brand', $brand)
+            ->when($region, fn ($query) => $region === GameRegion::UNKNOWN ? $query->whereNull('p.region') : $query->where('p.region', $region));
     }
 
     /** @return array<string, int> Jumlah produk per wilayah. Kosong untuk layanan yang tidak dipisah per wilayah. */

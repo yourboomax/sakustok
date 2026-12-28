@@ -22,7 +22,7 @@ class CatalogSyncService
     private const FULL_HOURS = 6;
 
     /** Naikkan bila aturan penerjemahan penawaran berubah, supaya katalog yang sama diolah ulang. */
-    private const REVISION = 2;
+    private const REVISION = 3;
 
     public static function source(): string
     {

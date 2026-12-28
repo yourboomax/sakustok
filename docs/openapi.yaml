@@ -401,6 +401,20 @@ components:
                         example: id,
                         description: Wilayah akun gim. Null bila layanan tidak dipisah per wilayah atau wilayahnya belum pasti,
                     }
+                nominal:
+                    type: object
+                    nullable: true
+                    description: Rincian paket gim dengan total sama dengan base ditambah bonus. Null berarti bonusnya belum diketahui atau bersyarat, bukan tanpa bonus
+                    required: [total, base, bonus, unit, source]
+                    properties:
+                        total: { type: integer, format: int64, example: 86 }
+                        base: { type: integer, format: int64, example: 78 }
+                        bonus: { type: integer, format: int64, example: 8 }
+                        unit: { type: string, example: Diamonds }
+                        source:
+                            type: string
+                            enum: [name, equivalent]
+                            description: name bila rinciannya tertulis pada SKU itu, equivalent bila berasal dari paket setara
                 needs_zone: { type: boolean }
                 description:
                     { type: string, nullable: true, maxLength: 1000, description: Deskripsi produk dalam teks polos }
