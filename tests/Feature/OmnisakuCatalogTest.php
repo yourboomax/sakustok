@@ -19,9 +19,11 @@ use App\Services\TransactionProcessor;
 use App\Services\TransactionService;
 use App\Services\WalletService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Sleep;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -267,6 +269,122 @@ class OmnisakuCatalogTest extends TestCase
         // Sidik awal sama dengan pemeriksaan sebelumnya tetapi berbeda dengan halaman yang disimpan.
         $this->sync();
         $this->assertCount(8, $this->calls);
+    }
+
+    public function test_only_the_interrupted_page_is_retried_and_a_changed_version_restarts_its_type(): void
+    {
+        Sleep::fake();
+        $second = 0;
+        $this->partner(function ($endpoint, $body) use (&$second) {
+            if ($body['type'] !== 'game') {
+                return $this->catalog([]);
+            }
+            $page = $body['page'];
+            if ($page === 2 && ++$second <= 2) {
+                return $second === 1 ? null : [502, '<html>Bad Gateway</html>'];
+            }
+            $version = $second === 0 ? 'awal' : 'baru';
+            $item = $this->items()[$page - 1];
+            if ($version === 'baru') {
+                $item['unit_cost_idr'] += 1000;
+            }
+
+            return [200, ['data' => [$item], 'meta' => compact('page', 'version') + ['last_page' => 2, 'total' => 2]]];
+        });
+        $this->sync();
+        Sleep::assertSequence([Sleep::for(1)->seconds(), Sleep::for(2)->seconds()]);
+        $pages = array_column(array_column($this->calls, 'body'), 'page');
+        $this->assertSame([1, 2, 2, 2, 1, 2, 1, 1, 1], $pages);
+        $this->assertSame([21000, 22000], DB::table('catalog_offers')->orderBy('buyer_sku_code')->pluck('cost')->all());
+        $this->assertDatabaseCount('products', 2);
+        $this->assertDatabaseCount('transactions', 0);
+    }
+
+    public function test_an_exhausted_social_page_keeps_every_previous_price_and_the_pending_notification(): void
+    {
+        Sleep::fake();
+        $cost = 20000;
+        $this->partner(function ($endpoint, $body) use (&$cost) {
+            if ($body['type'] === 'sosmed' && $body['per_page'] === 500 && $cost === 30000) {
+                return null;
+            }
+
+            return $this->catalog($body['type'] === 'game' ? [['unit_cost_idr' => $cost] + $this->items()[0]] : []);
+        });
+        $this->sync();
+        $before = Product::sole()->price->price;
+        $this->notify('catalog.updated', ['version' => 'baru', 'total' => 1])->assertOk();
+        $cost = 30000;
+        $this->artisan('h2h:sync')->expectsOutputToContain('Katalog sosmed halaman 1 gagal dibaca (koneksi terputus)')->assertFailed();
+        Sleep::assertSleptTimes(2);
+        $this->assertSame(['game', 'ppob', 'digital', 'sosmed', 'sosmed', 'sosmed'], array_column(array_column(array_slice($this->calls, 4), 'body'), 'type'));
+        $this->assertSame(20000, DB::table('catalog_offers')->sole()->cost);
+        $this->assertSame(20000, Product::sole()->sellers()->sole()->cost);
+        $this->assertSame($before, Product::sole()->price->price);
+        $this->assertSame(1, (int) app(PartnerNotifications::class)->summary()->pending);
+        $this->assertSame(['success', 'failed'], DB::table('catalog_syncs')->orderBy('id')->pluck('status')->all());
+        $this->assertDatabaseCount('transactions', 0);
+    }
+
+    public static function terminalCatalogReplies(): array
+    {
+        return [
+            'saklar tutup' => [[503, ['code' => 'h2h_disabled']], true],
+            'otorisasi' => [[403, ['code' => 'ip_not_allowed']], true],
+            'batas laju' => [[429, ['code' => 'rate_limited']], false],
+            'permintaan salah' => [[422, ['code' => 'invalid_request']], false],
+            'balasan HTML' => [[200, '<html>Terputus</html>'], false],
+            'metadata salah' => [[200, ['data' => [], 'meta' => ['page' => 7]]], false],
+            'paket salah' => [[200, ['data' => [['type' => 'game']], 'meta' => ['page' => 1, 'last_page' => 1, 'total' => 1, 'version' => 'v1']]], false],
+        ];
+    }
+
+    #[DataProvider('terminalCatalogReplies')]
+    public function test_a_terminal_catalog_reply_is_not_retried_or_published(array $reply, bool $closed): void
+    {
+        Sleep::fake();
+        $this->partner(fn ($endpoint, $body) => $body['per_page'] === 1 ? $this->catalog([]) : $reply);
+        $this->artisan('h2h:sync')->assertFailed();
+        Sleep::assertNeverSlept();
+        $this->assertSame(['catalog' => 1], $this->endpoints());
+        $this->assertSame(! $closed, (bool) DB::table('catalog_syncs')->sole()->accepting);
+        $this->assertDatabaseCount('catalog_offers', 0);
+    }
+
+    public function test_rate_limit_on_version_check_does_not_trigger_a_full_download(): void
+    {
+        Sleep::fake();
+        $this->partner(fn () => [429, ['code' => 'rate_limited', 'message' => 'rahasia']]);
+        $this->artisan('h2h:sync')->expectsOutputToContain('HTTP 429')->assertFailed();
+        Sleep::assertNeverSlept();
+        Http::assertSentCount(2); // Pemeriksaan saklar dan satu versi.
+        $this->assertSame([], $this->calls);
+        $this->assertStringNotContainsString('rahasia', DB::table('catalog_syncs')->sole()->message);
+    }
+
+    public function test_a_slow_catalog_cannot_overwrite_prices_after_another_process_takes_the_lock(): void
+    {
+        $next = Cache::lock('catalog:sync', 600);
+        $cost = 20000;
+        $this->partner(function ($endpoint, $body) use ($next, &$cost) {
+            if ($body['type'] === 'sosmed' && $body['per_page'] === 500) {
+                if ($cost === 20000) {
+                    $this->travel(6)->minutes();
+                } else {
+                    $this->travel(11)->minutes();
+                    $this->assertTrue($next->get());
+                }
+            }
+
+            return $this->catalog($body['type'] === 'game' ? [['unit_cost_idr' => $cost] + $this->items()[0]] : []);
+        });
+        $this->sync();
+        $cost = 32000;
+        $this->artisan('h2h:sync')->expectsOutputToContain('Kunci sinkronisasi berakhir')->assertFailed();
+        $this->assertTrue($next->isOwnedByCurrentProcess());
+        $next->release();
+        $this->assertSame(20000, DB::table('catalog_offers')->sole()->cost);
+        $this->assertSame(20000, Product::sole()->sellers()->sole()->cost);
     }
 
     public function test_an_unchanged_catalog_is_not_processed_again_and_changes_are_applied(): void

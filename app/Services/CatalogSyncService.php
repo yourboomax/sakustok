@@ -22,6 +22,8 @@ class CatalogSyncService
     /** Paksa pengolahan penuh sesekali, supaya perubahan admin pada produk tetap diterapkan walaupun katalognya sama. */
     private const FULL_HOURS = 6;
 
+    private const LOCK_SECONDS = 600;
+
     /** Naikkan bila aturan penerjemahan penawaran berubah, supaya katalog yang sama diolah ulang. */
     private const REVISION = 4;
 
@@ -80,11 +82,12 @@ class CatalogSyncService
                 ? 'Pasang OMNISAKU_MODE dan OMNISAKU_KEYS di server sebelum sinkronisasi.'
                 : 'Lengkapi DIGIFLAZZ_USERNAME dan DIGIFLAZZ_CATALOG_KEY (atau DIGIFLAZZ_API_KEY) di server sebelum sinkronisasi.');
         }
-        $lock = Cache::lock('catalog:sync', 600);
+        $lock = Cache::lock('catalog:sync', self::LOCK_SECONDS);
         if (! $lock->get()) {
             throw new H2hException('29', 'Sinkronisasi sedang berjalan. Tunggu hingga selesai.', 429);
         }
         try {
+            $renewAt = now()->addSeconds(intdiv(self::LOCK_SECONDS, 2));
             // Batas daftar harga penuh berlaku bersama untuk scheduler, CLI, dan tombol admin.
             if ((($source === 'digiflazz' && ! SharedCatalog::enabled()) || $source === SupplierRegistry::VIP) && DB::table('catalog_syncs')->where('source', $source)
                 ->where('created_at', '>', now()->subMinutes(5))->exists()) {
@@ -126,6 +129,10 @@ class CatalogSyncService
                 $rows = $shared['rows'] ?? $driver->pricelist();
                 $offers = $this->normalize($rows);
                 if ($driver instanceof OmnisakuDriver && $shared === null) {
+                    // Unduhan puluhan halaman bisa melewati masa kunci. Jangan timpa hasil proses berikutnya.
+                    if (! $lock->isOwnedByCurrentProcess() || (now()->gte($renewAt) && ! $lock->refresh())) {
+                        throw new H2hException('29', 'Kunci sinkronisasi berakhir saat mengunduh katalog. Harga terakhir dipertahankan.');
+                    }
                     $version = $this->version($rows->getReturn(), $mode);
                 }
                 unset($rows);
