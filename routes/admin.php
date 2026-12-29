@@ -20,11 +20,7 @@ Route::prefix('admin')->name('admin.')->controller(AdminController::class)
         Route::get('/', 'index')->middleware('throttle:30,1,admin-finance')->name('index');
         Route::prefix('pengguna')->name('team.')->controller(TeamController::class)->group(function () {
             Route::get('/', 'index')->name('index');
-            Route::middleware('throttle:5,1,admin-sensitive')->group(function () {
-                Route::post('/undangan', 'store')->name('store');
-                Route::post('/undangan/{invitation}/kirim-kode', 'issue')->whereNumber('invitation')->name('issue');
-                Route::post('/undangan/{invitation}/batalkan', 'revoke')->whereNumber('invitation')->name('revoke');
-            });
+            Route::post('/', 'store')->middleware('throttle:5,1,admin-sensitive')->name('store');
         });
         Route::prefix('notifikasi')->name('notifications.')->controller(NotificationController::class)->group(function () {
             Route::get('/', 'index')->middleware('throttle:90,1,admin-inbox')->name('index');

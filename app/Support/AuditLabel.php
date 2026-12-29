@@ -21,6 +21,7 @@ final class AuditLabel
     private const ACTIONS = [
         'account.admin_credentials_revoked' => 'Kunci API akun admin dicabut', 'account.deleted' => 'Akun dihapus',
         'account.two_factor_enabled' => '2FA diaktifkan', 'account.two_factor_disabled' => '2FA dimatikan', 'account.two_factor_reset' => '2FA diatur ulang',
+        'admin.invitation.password_login' => 'Login dengan sandi diizinkan untuk undangan admin',
         'admin.invitation.issued' => 'Kode aktivasi admin diterbitkan', 'admin.invitation.migrated' => 'Undangan lama diberi kode aktivasi',
         'admin.invitation.approved' => 'Undangan admin disetujui', 'admin.invitation.failed' => 'Pengiriman kode aktivasi admin gagal',
         'admin.invitation.notifying' => 'Pengiriman pemberitahuan undangan dimulai', 'admin.invitation.notified' => 'Pemberitahuan undangan dikirim',

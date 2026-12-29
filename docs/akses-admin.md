@@ -22,22 +22,25 @@ Secara bawaan, admin harus memasang autentikator sebelum membuka panel. Admin ya
 
 Admin yang telah melewati 2FA dapat memakai satu konfirmasi sandi untuk margin, prioritas dan pemetaan seller, impor, dan aksi massal selama 15 menit dalam sesi yang sama. Pratinjau tidak membutuhkan sandi dan tidak membuka akses untuk menyimpan. Menyimpan tanpa mengetik sandi lagi tidak memperpanjang batas waktu. Setelah berganti sesi, sandi, atau autentikator, konfirmasi ulang diperlukan.
 
-Konfirmasi katalog tidak berlaku untuk koreksi saldo, pembayaran, penanganan transaksi, undangan admin, atau keamanan akun. Verifikasi sandi, OTP, dan persetujuan admin kedua tetap berlaku sesuai tindakan.
+Konfirmasi katalog tidak berlaku untuk koreksi saldo, pembayaran, penanganan transaksi, pembuatan admin, atau keamanan akun. Verifikasi sandi, OTP, dan persetujuan admin kedua tetap berlaku sesuai tindakan.
 
 ## Menambah admin di panel
 
-Buka **Sistem → Pengguna admin** lewat sesi admin yang sudah melewati 2FA. Masukkan nama, alamat email baru khusus admin, dan sandi Anda. Undangan langsung dikirim tanpa persetujuan kedua atau kode autentikator tambahan. Semua admin memiliki akses penuh. Akun member tidak dapat diubah menjadi admin melalui undangan.
+Buka **Sistem → Pengguna admin** dari sesi yang sudah melewati 2FA. Isi nama, email khusus admin, sandi baru dua kali, lalu sandi Anda sendiri. Pilih **Buat akun admin**. Akun langsung aktif tanpa persetujuan kedua atau kode autentikator tambahan. Penambahan ini tidak dapat dipakai untuk mengubah akun member atau mengganti sandi akun yang sudah ada.
 
-- Setiap penerima mendapat kode sekali pakai yang berlaku 24 jam. Beberapa undangan boleh aktif bersamaan. Kode hanya disimpan dalam bentuk hash dan tidak masuk URL.
-- Pengundang dapat memilih **Kirim kode aktivasi** untuk pengajuan lama tanpa kode. Penerbitan hanya berlaku satu kali untuk pengajuan aktif dengan bukti pengaju yang sah. Perubahan sandi atau autentikator pengundang serta pembekuan akun membatalkan izin.
-- Penerima membuka **Aktifkan akun dan buat kata sandi** di luar sesi lain. Masukkan email undangan, kode, dan sandi baru dua kali. Gunakan minimal 14 karakter dengan huruf dan angka, maksimal 72 byte. Simpan alamat masuk privat setelah aktivasi dan masuk dengan sandi tadi untuk menyiapkan autentikator.
-- Alamat keliru atau kode hilang dapat ditangani dengan membatalkan undangan menggunakan sandi dan kode autentikator, lalu mengundang ulang. Kegagalan pengiriman membatalkan kode. Penerbitan, pengiriman, pembatalan dan aktivasi dicatat di log audit.
+- Pastikan alamat dikuasai orang yang dituju. Seperti pembuatan melalui konsol, pengelola mengonfirmasi email sebagai terverifikasi. Pakai sandi unik minimal 14 karakter dengan huruf dan angka, maksimal 72 byte. Bagikan alamat masuk privat dan sandi melalui sarana aman. Sandi tidak dikirim lewat email atau disimpan dalam log.
+- Setiap akun baru mengikuti kebijakan 2FA bawaan. Login khusus dengan email dan sandi hanya tersedia bagi penerima lama yang secara eksplisit ditetapkan oleh operator melalui proses migrasi yang tercatat. Tidak ada saklar pengecualian pada formulir. Akun tersebut tetap harus masuk melalui halaman admin privat. Login ini tidak memberi bukti OTP untuk pengelolaan tim atau tindakan keuangan.
+- Pengecualian terikat pada ID dan email akun aktif yang telah terverifikasi. Aktivasi autentikator mengakhirinya dan pengguna harus melewati 2FA pada login berikutnya. Reset autentikator tidak mengembalikan pengecualian.
 
-Formulir undangan memakai `/register/undangan-admin`. Pastikan header `Cache-Control` berisi `no-store` dan proxy melewati cache untuk alamat ini. Alamat lama mengarahkan ke formulir dan mengabaikan parameter URL.
+### Sandi pertama untuk email yang sudah dikirim
+
+Penerbitan undangan telah dihentikan. Selama kode yang sudah dikirim masih berlaku, penerima dapat membuka tautan lama di luar sesi lain, memasukkan email dan kode, lalu membuat sandi sendiri. Simpan alamat masuk privat yang terbuka setelahnya. Masa berlaku kode tidak diperpanjang. Formulir di jalur lama `/register/undangan-admin` ditutup ketika tidak ada lagi kode yang berlaku. Pastikan proxy melewati cache dan respons memakai `no-store`.
+
+Pengirim semula juga dapat memilih **Tetapkan sandi** pada daftar **Belum membuat sandi**. Untuk penerima yang ditetapkan saat migrasi, pengirim tetap bisa menetapkan sandi sesudah tenggat kode email. Kewenangan pengirim dan bukti awal diperiksa ulang. Perubahan sandi atau autentikator pengirim serta pembekuan akunnya dapat membatalkan bukti. Penyimpanan sandi pertama melalui salah satu jalur menghabiskan kode dan tercatat satu kali di log audit.
 
 ## Email dan aktivitas terbaru
 
-Gunakan SMTP berdomain sendiri dengan TLS, nama pengirim SakuStok dan alamat no-reply. Simpan kredensial hanya di konfigurasi privat. Kode aktivasi dikirim langsung sesudah transaksi penyimpanan undangan selesai. Catatan terkirim berarti server email menerima pesan, bukan jaminan pesan masuk kotak utama. Notifikasi untuk anggota tim memakai antrean `webhooks` dengan tiga percobaan. Worker harus melayani antrean itu. Kegagalan email tidak membatalkan transaksi atau deposit.
+Gunakan SMTP berdomain sendiri dengan TLS, nama pengirim SakuStok dan alamat no-reply. Simpan kredensial hanya di konfigurasi privat. Notifikasi untuk anggota tim memakai antrean `webhooks` dengan tiga percobaan. Worker harus melayani antrean itu. Kegagalan email tidak membatalkan transaksi atau deposit.
 
 Notifikasi admin aktif secara bawaan di produksi. Gunakan `ADMIN_NOTIFICATIONS_ENABLED=false` untuk menjeda pemberitahuan operasional baru. Perbarui cache konfigurasi dan muat ulang worker setelah perubahan. Setiap admin dapat memilih email di **Pengguna admin → Notifikasi email saya**. Email hanya diberikan ke admin aktif terverifikasi dan diperiksa kembali saat antrean berjalan. Pesanan masuk, deposit berhasil, kasus tinjauan, tiket, persetujuan dan verifikasi member memiliki pilihan tersendiri. Status pesanan berhasil dan permintaan deposit baru tampil di panel saja.
 

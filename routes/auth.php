@@ -1,10 +1,10 @@
 <?php
 
-use App\Http\Controllers\Auth\AdminInvitationController;
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\Auth\ConfirmablePasswordController;
 use App\Http\Controllers\Auth\EmailVerificationNotificationController;
 use App\Http\Controllers\Auth\EmailVerificationPromptController;
+use App\Http\Controllers\Auth\FirstAdminPasswordController;
 use App\Http\Controllers\Auth\NewPasswordController;
 use App\Http\Controllers\Auth\PasswordController;
 use App\Http\Controllers\Auth\PasswordResetLinkController;
@@ -15,10 +15,10 @@ use Illuminate\Support\Facades\Route;
 
 Route::middleware('guest')->group(function () {
     // Proxy hosting melewati cache untuk /register/* sejak kunjungan pertama, termasuk tanpa cookie.
-    Route::get('undangan-admin', fn () => to_route('invitation.show'))->name('invitation.legacy');
-    Route::view('register/undangan-admin', 'auth.admin-invitation')->name('invitation.show');
-    Route::post('register/undangan-admin', AdminInvitationController::class)
-        ->middleware('throttle:5,1,admin-redemption')->name('invitation.redeem');
+    Route::get('undangan-admin', fn () => to_route('admin-password.show'))->name('admin-password.legacy');
+    Route::get('register/undangan-admin', [FirstAdminPasswordController::class, 'create'])->name('admin-password.show');
+    Route::post('register/undangan-admin', [FirstAdminPasswordController::class, 'store'])
+        ->middleware('throttle:5,1,admin-redemption')->name('admin-password.store');
 
     Route::get('two-factor-challenge', [TwoFactorChallengeController::class, 'create'])
         ->name('two-factor.challenge');
