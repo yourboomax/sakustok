@@ -13,7 +13,7 @@ final class AdminInvitationRequest extends FormRequest
             $rules['name'] = ['required', 'string', 'min:2', 'max:100', 'not_regex:/[\pC<>]/u'];
             $rules['email'] = ['required', 'string', 'max:254', 'email:filter'];
         }
-        if ($this->routeIs('admin.team.approve', 'admin.team.revoke')) {
+        if ($this->routeIs('admin.team.revoke')) {
             $rules['otp'] = ['required', 'string', 'regex:/^[0-9]{6}$/D'];
         }
 

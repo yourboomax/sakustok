@@ -35,7 +35,7 @@ final class AdminNotifications
         'deposit.review' => ['Deposit perlu ditinjau', 'review', 'deposits.index'],
         'ticket.new' => ['Tiket bantuan baru', 'tickets', 'tickets.show'],
         'ticket.reply' => ['Balasan member', 'tickets', 'tickets.show'],
-        'team.requested' => ['Undangan admin perlu persetujuan', 'team', 'team.index'],
+        'team.requested' => ['Undangan admin dibuat', 'team', 'team.index'],
         'team.joined' => ['Admin baru bergabung', 'team', 'team.index'],
         'approval.new' => ['Pengajuan perlu persetujuan', 'team', 'approvals.index'],
         'member.verified' => ['Member terverifikasi', 'members', 'members.show'],

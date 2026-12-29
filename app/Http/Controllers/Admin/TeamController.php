@@ -27,16 +27,9 @@ final class TeamController
         return to_route('admin.team.index')->with('notice', $notice);
     }
 
-    public function notify(AdminInvitationRequest $request, int $invitation): RedirectResponse
+    public function issue(AdminInvitationRequest $request, int $invitation): RedirectResponse
     {
-        $notice = $this->invitations->notifyPending($request->user(), $invitation, $request->validated());
-
-        return to_route('admin.team.index')->with('notice', $notice);
-    }
-
-    public function approve(AdminInvitationRequest $request, int $invitation): RedirectResponse
-    {
-        $notice = $this->invitations->approve($request->user(), $invitation, $request->validated());
+        $notice = $this->invitations->issuePending($request->user(), $invitation, $request->validated());
 
         return to_route('admin.team.index')->with('notice', $notice);
     }
