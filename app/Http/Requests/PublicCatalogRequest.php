@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Services\MemberServices;
 use App\Services\VariantFilter;
 use App\Support\CategoryLabel;
 use App\Support\GameRegion;
@@ -15,7 +16,7 @@ class PublicCatalogRequest extends FormRequest
     {
         return [
             'region' => ['nullable', 'string', Rule::in(array_keys(GameRegion::LABELS))],
-            'kategori' => ['nullable', 'string', Rule::in(array_keys(CategoryLabel::TYPES))],
+            'kategori' => ['nullable', 'string', Rule::in([...array_keys(CategoryLabel::TYPES), ...MemberServices::filters()])],
             'jenis_paket' => ['nullable', 'string', Rule::in(array_keys(VariantFilter::KINDS))],
             'tipe' => ['nullable', 'string', Rule::in(array_keys(SocialService::TYPES))],
             'brand' => ['nullable', 'string', 'max:100'], 'q' => ['nullable', 'string', 'max:64'],
@@ -34,7 +35,7 @@ class PublicCatalogRequest extends FormRequest
         $limit = fn (string $key, int $length) => is_string($this->query($key)) ? mb_substr(trim($this->query($key)), 0, $length) : null;
         $this->replace(array_filter([
             'region' => is_string($region) && isset(GameRegion::LABELS[$region]) ? $region : null,
-            'kategori' => is_string($category) && isset(CategoryLabel::TYPES[$category]) ? $category : null,
+            'kategori' => is_string($category) && (isset(CategoryLabel::TYPES[$category]) || in_array($category, MemberServices::filters(), true)) ? $category : null,
             'jenis_paket' => is_string($kind) && isset(VariantFilter::KINDS[$kind]) ? $kind : null,
             'tipe' => is_string($service) && isset(SocialService::TYPES[$service]) ? $service : null,
             'brand' => $limit('brand', 100), 'q' => $limit('q', 64), 'page' => $page ?: null,

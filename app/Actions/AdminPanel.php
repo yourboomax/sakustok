@@ -276,18 +276,46 @@ class AdminPanel
 
     public function products(array $filters): array
     {
-        return [
-            'products' => $this->productQuery($filters)->orderBy('sku')->paginate(20)->withQueryString(),
-            'categories' => $this->categories(),
-        ];
+        return $this->catalogList($filters, false);
     }
 
     public function bulkProducts(array $filters): array
     {
-        // Daftar penuh hasil filter (dibatasi) agar "pilih semua" berlaku untuk seluruh hasil, bukan satu halaman.
+        return $this->catalogList($filters, true);
+    }
+
+    private function catalogList(array $filters, bool $bulk): array
+    {
+        $scope = $this->productQuery(array_diff_key($filters, array_flip(['brand', 'product', 'q'])))->withoutEagerLoads();
+        $brands = (clone $scope)->whereNotNull('brand')->distinct()->orderBy('brand')->pluck('brand', 'brand')->all();
+        $brand = $filters['brand'] ?? null;
+        $choices = [];
+        $batches = [];
+        $batch = 1;
+        if (isset($brands[$brand])) {
+            $scope->where('brand', $brand);
+            // Satu platform bisa berisi ribuan layanan. Jangan muat seluruh katalog ke setiap dropdown.
+            $total = $scope->count();
+            $size = 150;
+            $last = intdiv($total + $size - 1, $size);
+            $batch = min(max(1, (int) ($filters['batch'] ?? 1)), max(1, $last));
+            for ($n = 1; $n <= $last; $n++) {
+                $batches[$n] = (($n - 1) * $size + 1).'–'.min($n * $size, $total);
+            }
+            $choices = $scope->orderBy('name')->orderBy('id')->forPage($batch, $size)->get(['id', 'name', 'sku'])
+                ->mapWithKeys(fn ($row) => [$row->id => $row->name.' · '.$row->sku])->all();
+        } else {
+            unset($filters['brand']);
+        }
+        if (! isset($choices[$filters['product'] ?? null])) {
+            unset($filters['product']);
+        }
+        $query = $this->productQuery($filters)->orderBy('sku');
+
         return [
-            'products' => $this->productQuery($filters)->orderBy('sku')->limit(AdminBulkCatalog::MAX_SELECTION + 1)->get(),
+            'products' => $bulk ? $query->limit(AdminBulkCatalog::MAX_SELECTION + 1)->get() : $query->paginate(20)->withQueryString(),
             'categories' => $this->categories(),
+            'picker' => compact('brands', 'choices', 'batches', 'batch', 'filters'),
         ];
     }
 
@@ -298,7 +326,9 @@ class AdminPanel
                 ->where('sku', 'like', "%$q%")->orWhere('name', 'like', "%$q%")->orWhere('brand', 'like', "%$q%")))
             ->when($filters['status'] ?? null, fn ($query, $status) => $status === 'archived'
                 ? $query->onlyTrashed() : $query->where('status', $status))
-            ->when($filters['category'] ?? null, fn ($query, $category) => $query->where('category_id', (int) $category));
+            ->when($filters['category'] ?? null, fn ($query, $category) => $query->where('category_id', (int) $category))
+            ->when(isset($filters['brand']), fn ($query) => $query->where('brand', $filters['brand']))
+            ->when($filters['product'] ?? null, fn ($query, $id) => $query->whereKey($id));
     }
 
     public function categoryList(): array
@@ -315,14 +345,21 @@ class AdminPanel
         return Category::where('type', '!=', 'sandbox')->orderBy('name')->get();
     }
 
+    public static function brandNames(): array
+    {
+        return Product::where('environment', TradingMode::current())->whereNotNull('brand')
+            ->distinct()->orderBy('brand')->pluck('brand')->all();
+    }
+
     public function product(?Product $product = null): array
     {
         abort_if($product && $product->environment !== TradingMode::current(), 404);
 
         return [
-            'product' => $product?->load(['price', 'sellers' => fn ($query) => $query->orderByRaw(SupplierRegistry::RANK_SQL)
+            'product' => $product?->load(['category', 'price', 'sellers' => fn ($query) => $query->orderByRaw(SupplierRegistry::RANK_SQL)
                 ->orderBy('priority')->orderBy('cost')->orderBy('id'), 'sellers.score']),
             'categories' => $this->categories(),
+            'brandNames' => self::brandNames(),
             'rates' => $product ? H2hPricing::rule(H2hPricing::rules($product->environment), (string) $product->brand) : null,
             'sellerLogs' => $product ? DB::table('seller_order_logs as l')->join('users as u', 'u.id', '=', 'l.actor_id')
                 ->where('l.product_id', $product->id)->orderByDesc('l.id')->limit(20)

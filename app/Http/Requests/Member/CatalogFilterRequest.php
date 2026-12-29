@@ -18,9 +18,9 @@ class CatalogFilterRequest extends FormRequest
     {
         return [
             'grup' => ['nullable', Rule::in(array_keys(MemberInsights::GROUPS))],
-            'jenis' => ['nullable', Rule::in(array_keys(MemberServices::SECTIONS))],
+            'jenis' => ['nullable', Rule::in(MemberServices::keys())],
             'layanan' => ['nullable', Rule::in(array_keys(MemberPanel::CATEGORIES))],
-            'kategori' => ['nullable', Rule::in(array_keys(MemberPanel::CATEGORIES))],
+            'kategori' => ['nullable', Rule::in([...array_keys(MemberPanel::CATEGORIES), ...MemberServices::filters()])],
             'sku' => ['nullable', 'string', 'regex:/\A[A-Za-z0-9_-]{1,64}\z/'],
             'brand' => ['nullable', 'string', 'max:100'],
             'region' => ['nullable', Rule::in(array_keys(GameRegion::LABELS))],

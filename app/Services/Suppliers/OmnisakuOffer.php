@@ -18,7 +18,7 @@ final class OmnisakuOffer
 
     /** Kategori yang sudah ada dipakai ulang, supaya alamat halaman katalog tidak berganti. */
     public const CATEGORIES = [
-        'Games' => 'game', 'Voucher' => 'voucher', 'Aktivasi Voucher' => 'voucher', 'Pulsa' => 'pulsa', 'Pulsa Internasional' => 'pulsa',
+        'Games' => 'game', 'Voucher' => 'voucher', 'Aktivasi Voucher' => 'voucher', 'Pulsa' => 'pulsa', 'Pulsa Transfer' => 'pulsa', 'Pulsa Internasional' => 'pulsa',
         'Paket SMS & Telpon' => 'pulsa', 'Masa Aktif' => 'pulsa', 'Data' => 'data', 'PLN' => 'ppob', 'Aktivasi Perdana' => 'ppob',
         'TV' => 'streaming', 'Produk Digital' => 'digital', 'Sosial Media' => 'social',
     ];
@@ -96,7 +96,7 @@ final class OmnisakuOffer
     {
         $brand = Str::squish($product);
         if ($type === 'ppob') {
-            $brand = (string) preg_replace('/\A(?:Paket Data|Paket Lainnya|Telepon dan SMS|Pulsa Internasional|Pulsa|Token)\s+(?=\S)/iu', '', $brand);
+            $brand = (string) preg_replace('/\A(?:Paket Data|Paket Lainnya|Telepon dan SMS|Pulsa Internasional|Pulsa Transfer|Pulsa|Token)\s+(?=\S)/iu', '', $brand);
         }
         if ($type === 'game') {
             $brand = (string) preg_replace('/\AVoucher\s+(?=\S)/iu', '', $brand);
@@ -134,7 +134,8 @@ final class OmnisakuOffer
         return match ($category) {
             'topup-game' => 'Games',
             'voucher-game', 'voucher-digital' => 'Voucher',
-            'pulsa-reguler', 'pulsa-transfer' => 'Pulsa',
+            'pulsa-reguler' => 'Pulsa',
+            'pulsa-transfer' => 'Pulsa Transfer',
             'pulsa-internasional' => 'Pulsa Internasional',
             'paket-internet' => 'Data',
             'paket-telepon' => 'Paket SMS & Telpon',

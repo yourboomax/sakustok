@@ -296,9 +296,11 @@ class AdminController
 
     public function previewBulkProducts(BulkProductRequest $request, AdminBulkCatalog $bulk): View
     {
-        $input = $request->safe()->except('password');
+        $input = $request->safe()->only(['product_ids', 'status', 'markup_type', 'markup_value']);
+        $filters = $request->safe()->only(['q', 'category', 'brand', 'batch', 'product']);
+        $filters['status'] = $request->validated('filter_status');
 
-        return view('admin.products-bulk', $this->panel->bulkProducts($request->only('q', 'status', 'category')) + [
+        return view('admin.products-bulk', $this->panel->bulkProducts($filters) + [
             'preview' => $bulk->preview($request->user(), $input), 'input' => $input,
         ]);
     }

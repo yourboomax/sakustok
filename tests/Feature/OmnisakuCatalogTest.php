@@ -223,6 +223,33 @@ class OmnisakuCatalogTest extends TestCase
         $this->assertSame(1, BalanceMutation::where('type', 'purchase')->count());
     }
 
+    public function test_sync_separates_transfers_even_if_a_legacy_product_still_points_to_regular_airtime(): void
+    {
+        $phone = [$this->field('target', 'Nomor HP', '^08[1-9][0-9]{7,10}$')];
+        $items = $this->items();
+        $items[] = $this->item(41, 'ppob', 'pulsa-transfer', 'Pulsa Transfer Telkomsel', 'Telkomsel 10.000', 'id', 8500, $phone);
+        $this->serve($items);
+        $this->sync();
+        $transfer = Product::where('sku', 'PPOB-41')->sole();
+        $regular = Product::where('sku', 'PPOB-20')->sole();
+        $this->assertSame('pulsa-transfer', $transfer->category->slug);
+        $transfer->update(['category_id' => $regular->category_id]);
+        $items[array_key_last($items)]['unit_cost_idr'] = 8600;
+        $this->sync();
+        $this->assertSame('pulsa-transfer', $transfer->refresh()->category->slug);
+        $this->assertSame('pulsa', $regular->refresh()->category->slug);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'product.transfer_classified', 'subject_id' => $transfer->id]);
+        $this->actingAs($this->member);
+        foreach (['pulsa' => 'PPOB-20', 'transfer' => 'PPOB-41'] as $section => $sku) {
+            $page = $this->get('/beli?layanan=pulsa&brand=Telkomsel&jenis='.$section)->assertOk();
+            $this->assertSame([$sku], array_column($page->viewData('products'), 'sku'));
+        }
+        $transfer->update(['category_id' => $regular->category_id, 'locked' => true]);
+        $items[array_key_last($items)]['unit_cost_idr'] = 8700;
+        $this->sync();
+        $this->assertSame($regular->category_id, $transfer->refresh()->category_id);
+    }
+
     public function test_every_package_gets_one_sku_at_the_exact_omnisaku_cost(): void
     {
         $items = $this->items();

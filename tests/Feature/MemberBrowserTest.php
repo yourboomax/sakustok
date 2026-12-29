@@ -497,6 +497,39 @@ JS, 320);
         $this->assertSame([true, '287082', true, true], array_values($report));
     }
 
+    public function test_mobile_operator_selection_keeps_number_private_and_makes_only_one_request(): void
+    {
+        $report = $this->inspectPage('/beli?layanan=pulsa', <<<'JS'
+const field = document.querySelector('input[data-operator]');
+const switcher = document.querySelector('[data-service-switch]');
+const requests = [];
+// Tangkap maksud navigasi saja: dokumen uji berada dalam iframe tanpa origin situs.
+document.addEventListener('click', (event) => {
+    const link = event.target.closest('.operator-list a, .buy-tabs a');
+    if (!link) return;
+    event.preventDefault();
+    requests.push(new URL(link.href).search);
+}, true);
+const type = (number) => {
+    field.value = '';
+    for (const digit of number) {
+        field.value += digit;
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+};
+type('085123456789');
+const ambiguous = requests.length;
+type('081234567890');
+switcher.value = 'game';
+switcher.dispatchEvent(new Event('change', { bubbles: true }));
+result({ visible: !!switcher.offsetWidth, ambiguous, requests });
+JS);
+        $this->assertSame(['visible' => true, 'ambiguous' => 0, 'requests' => [
+            '?layanan=pulsa&jenis=pulsa&brand=Telkomsel', '?layanan=game',
+        ]], $report);
+        $this->assertDatabaseCount('transactions', 0);
+    }
+
     public function test_price_filters_run_by_themselves_and_keep_the_letters_typed_meanwhile(): void
     {
         $answer = json_encode($this->get('/daftar-harga?q=172')->assertOk()->getContent(), JSON_THROW_ON_ERROR | JSON_HEX_TAG);

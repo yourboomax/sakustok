@@ -45,7 +45,7 @@
                 @csrf
                 <input type="hidden" name="source" value="{{ $source }}">
                 <x-admin.field name="margin" label="Tambahan tanpa persentase (Rp)" type="number" min="0" max="1000000000" :value="old('margin', $margin)" />
-                <x-admin.field name="password" label="Kata sandi admin" type="password" />
+                <x-admin.catalog-confirmation />
                 <button type="submit" :disabled="busy" class="min-h-12 rounded-xl bg-indigo-700 px-5 font-bold text-white hover:bg-indigo-800 disabled:opacity-60" x-text="busy ? 'Mengimpor…' : 'Impor semua'">Impor semua</button>
             </form>
         </x-admin.card>

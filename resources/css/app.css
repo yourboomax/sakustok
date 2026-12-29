@@ -5,6 +5,7 @@
 @import './admin.css';
 @import './catalog.css';
 @import './front.css';
+@import './compact.css';
 
 @tailwind base;
 @tailwind components;

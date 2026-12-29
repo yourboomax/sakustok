@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Category;
 use App\Models\Product;
 use App\Models\User;
 use App\Services\Suppliers\DigiflazzDriver;
@@ -28,7 +29,7 @@ class CatalogSyncService
     private const LOCK_SECONDS = 600;
 
     /** Naikkan bila aturan penerjemahan penawaran berubah, supaya katalog yang sama diolah ulang. */
-    private const REVISION = 5;
+    private const REVISION = 6;
 
     public static function source(): string
     {
@@ -324,6 +325,9 @@ class CatalogSyncService
         $stats = ['received' => count($offers), 'mapped' => 0, 'repriced' => 0, 'unavailable' => 0];
         $rules = H2hPricing::rules($mode);
         $closed = SupplierRegistry::closed($source);
+        $airtime = $source === SupplierRegistry::OMNISAKU
+            ? Category::where('slug', 'pulsa')->where('type', 'pulsa')->value('id') : null;
+        $transfer = null;
         // Subquery whereIn, bukan whereHas: EXISTS berkorelasi dipindai ulang untuk setiap baris produk di SQLite
         // (O(n^2) pada ratusan ribu baris), sedangkan subquery materialized sekali di awal.
         Product::where('environment', $mode)
@@ -331,7 +335,7 @@ class CatalogSyncService
             ->with([
                 'price' => fn ($query) => $query->lockForUpdate(),
                 'sellers' => fn ($query) => $query->orderBy('id')->lockForUpdate(),
-            ])->lockForUpdate()->chunkById(150, function ($products) use (&$stats, $source, $offers, $changed, $renamed, $rules, $closed) {
+            ])->lockForUpdate()->chunkById(150, function ($products) use (&$stats, $source, $offers, $changed, $renamed, $rules, $closed, $airtime, &$transfer) {
                 $changes = [];
                 foreach ($products as $product) {
                     $old = [$product->price?->price, $product->price?->special_price, $product->status];
@@ -352,6 +356,18 @@ class CatalogSyncService
                                 if (! $product->locked && $offer['terms']['input'] !== null
                                     && $product->perThousand() === ($offer['terms']['type'] === 'sosmed')) {
                                     $product->fill(OmnisakuOffer::attributes($offer['terms']));
+                                    // Pemetaan lama menggabungkan pulsa transfer ke pulsa biasa. Gunakan kategori resmi,
+                                    // bukan tebakan dari nominal, dan jangan timpa hasil kurasi atau SKU yang dikunci.
+                                    if ($airtime !== null && $product->category_id == $airtime && $offer['category'] === 'Pulsa Transfer'
+                                        && $offer['terms']['type'] === 'ppob' && Str::after($seller->buyer_sku_code, ':') === $product->sku) {
+                                        $transfer ??= Category::firstOrCreate(['slug' => 'pulsa-transfer'], ['type' => 'pulsa', 'name' => 'Pulsa Transfer']);
+                                        if ($transfer->type !== 'pulsa') {
+                                            throw new H2hException('23', 'Periksa jenis kategori Pulsa Transfer.');
+                                        }
+                                        $product->category_id = $transfer->id;
+                                        AdminAudit::note(null, 'product.transfer_classified', 'product', $product->id,
+                                            ['category_id' => $transfer->id, 'previous_category_id' => $airtime]);
+                                    }
                                 }
                             }
                         }

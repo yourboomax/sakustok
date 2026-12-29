@@ -1,3 +1,5 @@
+import { operatorOf } from './operator';
+
 /**
  * Filter dan pilihan layanan langsung berjalan saat diubah, tanpa tombol dan tanpa memuat ulang halaman.
  * Server tetap merender hasilnya. Bila permintaan gagal, halaman dibuka dengan cara biasa.
@@ -65,6 +67,7 @@ async function visit(url, { push = false, keepTyped = false } = {}) {
         const incoming = page.querySelector('[data-live]');
         const area = document.querySelector('[data-live]');
         if (!incoming || !area) throw new Error('Isi halaman tidak dikenali');
+        if (request.signal.aborted || running !== request) return null;
         if (push) history.pushState({}, '', url);
         else history.replaceState(history.state, '', url);
         shown = address();
@@ -99,6 +102,17 @@ function run(form) {
 
 document.addEventListener('input', (event) => {
     const field = event.target;
+    if (field.matches('[data-operator]')) {
+        const operator = operatorOf(field.value);
+        const current = field.closest('.buy-main')?.querySelector('[data-operator-link][aria-current]')?.dataset.operatorLink;
+        // Satu permintaan per perubahan awalan, bukan satu permintaan per digit nomor pelanggan.
+        if (operator === field.dataset.detected) return;
+        field.dataset.detected = operator ?? '';
+        if (running?.operator && running.operator !== operator) running.abort();
+        const link = operator && field.closest('.buy-main')?.querySelector(`[data-operator-link="${operator}"]`);
+        if (link && current !== operator) link.click();
+        return;
+    }
     if (!filters(field) || !field.matches(TYPED)) return;
     clearTimeout(timer);
     // Formulir dibaca saat jeda selesai, karena hasil sebelumnya bisa sudah mengganti formulir lama.
@@ -106,7 +120,12 @@ document.addEventListener('input', (event) => {
 });
 
 document.addEventListener('change', (event) => {
-    if (filters(event.target) && !event.target.matches(TYPED)) run(event.target.form);
+    const field = event.target;
+    if (field.matches('[data-service-switch]')) {
+        field.closest('.buy-main').querySelectorAll('.buy-tabs a')[field.selectedIndex]?.click();
+        return;
+    }
+    if (filters(field) && !field.matches(TYPED)) run(field.form);
 });
 
 document.addEventListener('submit', (event) => {
@@ -122,7 +141,18 @@ document.addEventListener('click', async (event) => {
         return;
     if (link.target || link.origin !== location.origin || link.pathname !== location.pathname) return;
     event.preventDefault();
-    const area = await visit(new URL(link.href), { push: true });
+    // Operator diganti selagi nomor diketik, jadi kursor tetap di kolom nomor.
+    const typing = link.dataset.operatorLink && document.activeElement?.matches('[data-operator]');
+    clearTimeout(timer);
+    const pending = visit(new URL(link.href), { push: !typing });
+    if (typing && running) running.operator = link.dataset.operatorLink;
+    const area = await pending;
+    const number = typing && area?.querySelector('[data-operator]');
+    if (number) {
+        number.focus({ preventScroll: true });
+        number.setSelectionRange?.(number.value.length, number.value.length);
+        return;
+    }
     const heading = area?.querySelector('[data-live-focus]');
     if (!heading) return;
     heading.focus({ preventScroll: true });

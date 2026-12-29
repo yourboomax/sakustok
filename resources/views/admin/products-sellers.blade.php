@@ -4,7 +4,7 @@
         <a class="sks-secondary" href="{{ route('admin.catalog.index') }}"><x-sks-icon name="pages" size="17" />Katalog pemasok</a>
     </x-slot:actions>
     <x-admin.card>
-        <x-admin.filter label="SKU, merek, atau nama" :categories="$categories" />
+        <x-admin.product-filter :$picker :$categories />
         <div class="divide-y">
             @forelse ($products as $product)
                 @php($seller = $product->sellers->sortBy('priority')->first())

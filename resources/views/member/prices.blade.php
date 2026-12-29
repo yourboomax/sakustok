@@ -1,9 +1,5 @@
 @use('App\Support\GameRegion')
 @use('App\Support\ServiceBrand')
-@php($categories = \App\Actions\MemberPanel::CATEGORIES)
-@if (request('grup'))
-    @php($categories = array_intersect_key($categories, array_flip(\App\Services\MemberInsights::categories(request('grup')))))
-@endif
 @php($isFrozen = auth()->user()->isFrozen())
 <x-app-layout title="Daftar harga">
     <x-member-page heading="Daftar harga">
@@ -21,7 +17,7 @@
         @endif
         <section class="member-card price-catalog" data-live-top>
             @if (request()->boolean('favorit'))<h2 class="mb-4 font-bold">Favorit saya</h2>@endif
-            <x-price-filter :$categories :$counts :$brands :$brand :$regions :$region :$kinds :$kind :$services :$service :$search member />
+            <x-price-filter :$tabs :$category :$brands :$brand :$regions :$region :$kinds :$kind :$services :$service :$search member />
             <div class="price-count" data-live-summary tabindex="-1" data-live-focus>
                 <strong>{{ number_format($products->total(), 0, ',', '.') }} produk ditemukan.</strong>
                 @if ($brand) {{ ServiceBrand::label($brand) }} @endif

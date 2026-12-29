@@ -1,11 +1,11 @@
 <x-admin.layout title="Daftar produk">
     <x-slot:actions>
         <a class="sks-secondary" href="{{ route('admin.pricing.index') }}"><x-sks-icon name="prices" size="17" />Atur margin</a>
-        <a class="sks-secondary" href="{{ route('admin.products.bulk', request()->only('q', 'status', 'category')) }}"><x-sks-icon name="layers" size="17" />Aksi massal</a>
+        <a class="sks-secondary" href="{{ route('admin.products.bulk', $picker['filters']) }}"><x-sks-icon name="layers" size="17" />Aksi massal</a>
         <a class="sks-primary" href="{{ route('admin.products.create') }}"><x-sks-icon name="plus" size="17" />Tambah produk</a>
     </x-slot:actions>
     <x-admin.card>
-        <x-admin.filter label="SKU, merek, atau nama" :statuses="['active' => 'Aktif', 'inactive' => 'Nonaktif', 'disturbed' => 'Gangguan']" :categories="$categories" />
+        <x-admin.product-filter :$picker :$categories status />
         <p class="text-sm text-slate-600" data-live-summary>{{ number_format($products->total(), 0, ',', '.') }} produk</p>
         <div class="divide-y">
             @forelse ($products as $product)

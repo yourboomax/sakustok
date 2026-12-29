@@ -230,95 +230,16 @@
 .nominal-grid > .sks-empty {
     grid-column: 1 / -1;
 }
-.buy-categories,
 .brand-grid,
 .nominal-grid {
     display: grid;
     grid-auto-rows: 1fr;
     gap: 10px;
 }
-.buy-categories {
-    grid-template-columns: repeat(auto-fit, minmax(80px, 1fr));
-}
-.buy-category {
-    display: grid;
-    grid-template-rows: 34px minmax(2.4em, 1fr) auto;
-    justify-items: center;
-    align-items: center;
-    gap: 4px;
-    min-width: 0;
-    padding: 11px 4px 9px;
-    border: 1px solid transparent;
-    border-radius: 18px;
-    background: #f5f6fc;
-    color: #45516c;
-    font-size: 0.75rem;
-    font-weight: 690;
-    line-height: 1.22;
-    text-align: center;
-    overflow-wrap: anywhere;
-}
-.buy-category small {
-    color: var(--sks-muted);
-    font-size: 0.68rem;
-    font-weight: 560;
-    font-variant-numeric: tabular-nums;
-}
-.buy-category:hover {
-    background: #ecebff;
-    color: #3f32c8;
-}
-.buy-category[aria-current] {
-    border-color: #b8b0ff;
-    background: linear-gradient(165deg, #ebe8ff, #f7f6ff);
-    color: #3a2dc0;
-    box-shadow: 0 12px 20px -16px #3b2fc7;
-}
 .brand-grid {
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 7.4rem), 1fr));
 }
 
-.picked-service {
-    position: relative;
-    isolation: isolate;
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 16px;
-    padding: 18px 20px;
-    overflow: hidden;
-    border-radius: 22px;
-    background:
-        radial-gradient(ellipse 60% 140% at 100% 100%, #0c8f8a, transparent 70%),
-        linear-gradient(112deg, #1b1950, #4335cf);
-    color: #fff;
-}
-.picked-service p {
-    font-size: 0.76rem;
-    font-weight: 620;
-    color: #d5d3ff;
-}
-.portal-panel .picked-service h2 {
-    font-size: clamp(1.15rem, 4cqw, 1.5rem);
-    line-height: 1.25;
-    overflow-wrap: anywhere;
-    outline: none;
-}
-.picked-service .region-badge {
-    margin-top: 6px;
-    background: #ffffff24;
-    color: #fff;
-}
-.picked-service .sks-secondary {
-    border-color: #ffffff52;
-    background: #ffffff1a;
-    box-shadow: none;
-    color: #fff;
-}
-.picked-service .sks-secondary:hover {
-    background: #fff;
-    color: #3227a8;
-}
 .region-picker > p {
     margin-top: 11px;
     font-size: 0.8rem;
@@ -345,12 +266,6 @@
 
 .nominal-grid {
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 12.6rem), 1fr));
-}
-.nominal-grid.social-options {
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
-}
-.social-options .variant-code {
-    margin-bottom: 4px;
 }
 .nominal-option {
     position: relative;
@@ -429,25 +344,6 @@
     padding: 0 15px 8px;
     font-size: 0.73rem;
     color: var(--sks-muted);
-}
-.stock-state {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-}
-.stock-state::before {
-    content: '';
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: #a4aec2;
-}
-.stock-state.is-ready {
-    color: #00694f;
-    font-weight: 650;
-}
-.stock-state.is-ready::before {
-    background: #00a97f;
 }
 .detail-button {
     min-width: 44px;
@@ -574,33 +470,10 @@
     border-color: #b4abff;
 }
 
-@container buy (max-width: 700px) {
-    .buy-categories {
-        grid-template-columns: repeat(4, minmax(0, 1fr));
-        gap: 8px;
-    }
-}
 @container buy (max-width: 540px) {
     .brand-grid {
         grid-template-columns: repeat(3, minmax(0, 1fr));
         gap: 8px;
-    }
-    /* Layanan sudah dipilih, jadi layar kecil langsung dipakai untuk wilayah dan nominal. */
-    .buy-categories:has(~ .picked-service) {
-        display: none;
-    }
-    .picked-service {
-        gap: 12px;
-        padding: 14px;
-    }
-    .picked-service .brand-logo {
-        --logo: 58px !important;
-    }
-    .picked-service .sks-secondary {
-        padding-inline: 13px;
-    }
-    .picked-service .sks-secondary span {
-        display: none;
     }
     .buy-search {
         flex-basis: 100%;
@@ -637,9 +510,6 @@
     }
 }
 @container buy (max-width: 335px) {
-    .buy-category {
-        font-size: 0.67rem;
-    }
     .brand-grid {
         gap: 6px;
     }

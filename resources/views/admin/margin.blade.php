@@ -78,7 +78,7 @@
                 <input type="hidden" name="brand" value="{{ $selected }}">
                 <input type="hidden" name="basic" value="{{ $input['basic'] }}">
                 <input type="hidden" name="special" value="{{ $input['special'] }}">
-                <x-admin.field name="password" label="Kata sandi admin" type="password" />
+                <x-admin.catalog-confirmation />
                 <x-admin.button x-bind:disabled="stale" class="disabled:opacity-50">Simpan margin</x-admin.button>
                 <a class="px-2 py-3 text-sm font-bold text-indigo-700" href="{{ route('admin.pricing.index') }}">Batal</a>
             </form>
@@ -90,7 +90,7 @@
                 <form method="POST" action="{{ route('admin.pricing.remove') }}" class="flex flex-wrap items-end gap-3">
                     @csrf
                     <input type="hidden" name="brand" value="{{ $selected }}">
-                    <x-admin.field name="password" label="Kata sandi admin" type="password" />
+                    <x-admin.catalog-confirmation />
                     <button class="min-h-11 rounded-xl bg-rose-700 px-5 text-sm font-bold text-white hover:bg-rose-800">Hapus margin khusus</button>
                 </form>
             @else

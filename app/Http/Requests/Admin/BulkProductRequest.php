@@ -3,10 +3,9 @@
 namespace App\Http\Requests\Admin;
 
 use App\Services\AdminBulkCatalog;
-use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
-class BulkProductRequest extends FormRequest
+class BulkProductRequest extends CatalogChangeRequest
 {
     public function authorize(): bool
     {
@@ -15,9 +14,13 @@ class BulkProductRequest extends FormRequest
 
     public function rules(): array
     {
-        $preview = $this->routeIs('admin.products.bulk.preview');
-
         return [
+            'category' => ['nullable', 'integer', 'min:1'],
+            'brand' => ['nullable', 'string', 'max:100'],
+            'product' => ['nullable', 'integer', 'min:1'],
+            'batch' => ['nullable', 'integer', 'between:1,10000'],
+            'q' => ['nullable', 'string', 'max:100'],
+            'filter_status' => ['nullable', 'in:active,inactive,disturbed'],
             // ID dikirim sebagai checkbox; batasi jumlahnya agar satu aksi tetap wajar.
             'product_ids' => ['required', 'array', 'min:1', 'max:'.AdminBulkCatalog::MAX_SELECTION],
             'product_ids.*' => ['integer', 'min:1', 'distinct'],
@@ -25,7 +28,7 @@ class BulkProductRequest extends FormRequest
             // Nilai markup boleh 0 atau negatif (turun harga), kecuali untuk persen yang dibatasi di withValidator.
             'markup_value' => ['nullable', 'integer', 'between:-1000000000,1000000000'],
             'status' => ['nullable', Rule::in(['active', 'inactive', 'disturbed'])],
-            'password' => [$preview ? 'nullable' : 'required', 'current_password'],
+            'password' => $this->passwordRules(),
         ];
     }
 

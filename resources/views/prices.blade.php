@@ -19,7 +19,7 @@
                 <h2 tabindex="-1" data-live-focus>{{ $brand ? ServiceBrand::label($brand) : 'Cari produk' }}@if ($region) · {{ GameRegion::label($region, $brand) }}@endif</h2>
                 <a href="{{ route('prices.index', $filters) }}" class="site-text-link">Lihat harga pilihan ini <x-sks-icon name="arrow" size="16" /></a>
             </div>
-            <x-price-filter :$categories :$counts :$brands :$brand :$regions :$region :$kinds :$kind :$services :$service :$search />
+            <x-price-filter :$tabs :$category :$brands :$brand :$regions :$region :$kinds :$kind :$services :$service :$search />
             <p class="price-count" data-live-summary>{{ number_format($products->total(), 0, ',', '.') }} produk ditemukan.</p>
             <div class="directory-list">
                 <div class="directory-head" aria-hidden="true"><span>Produk &amp; kode</span><span>Wilayah / kategori</span><span>Format tujuan</span><span>Rincian</span></div>

@@ -118,16 +118,23 @@ class MemberPanel
             : null;
         $category = $selected['category'] ?? $filters['layanan'] ?? null;
         $category = array_key_exists((string) $category, self::CATEGORIES) ? $category : array_key_first(self::CATEGORIES);
-        $catalog = $this->catalog->brands('production');
-        $section = ! $selected ? ($filters['jenis'] ?? null) : null;
-        if ($section && MemberServices::SECTIONS[$section][1] !== $category) {
+        $tabs = MemberServices::tabs();
+        $wanted = $selected['brand'] ?? $filters['brand'] ?? '';
+        $section = $selected ? null : ($filters['jenis'] ?? null);
+        if ($section !== null && $tabs[$section]['type'] !== $category) {
             $section = null;
         }
-        $slugs = $section ? MemberServices::SECTIONS[$section][2] : [];
-        $brands = ($slugs ? $this->catalog->brands('production', $slugs) : $catalog)[$category] ?? [];
+        if ($selected) {
+            // Pilihan lain di sekitar SKU ini tetap satu jenis dengannya.
+            $slug = Product::where('sku', $selected['sku'])->join('categories', 'categories.id', '=', 'products.category_id')->value('categories.slug');
+            $section = array_key_first(array_filter($tabs, fn (array $tab) => $tab['type'] === $category && in_array($slug, $tab['slugs'], true)));
+        }
+        // Pulsa, paket telepon dan masa aktif berbeda barang walaupun operatornya sama, jadi tidak pernah digabung.
+        $section ??= MemberServices::defaultSection($category, $wanted, $tabs);
+        $slugs = $section ? $tabs[$section]['slugs'] : [];
+        $brands = $this->catalog->brands('production', $slugs)[$category] ?? [];
         usort($brands, fn (array $a, array $b) => ServiceBrand::order($a['brand'], $category) <=> ServiceBrand::order($b['brand'], $category));
-        $brand = $selected['brand'] ?? $filters['brand'] ?? '';
-        $brand = in_array($brand, array_column($brands, 'brand'), true) ? $brand : '';
+        $brand = in_array($wanted, array_column($brands, 'brand'), true) ? $wanted : '';
         $regions = $this->catalog->regions('production', $category, $brand, $slugs);
         // Nominal langsung tampil begitu layanan dipilih. Akun lintas wilayah tidak bisa saling diisi, jadi tidak pernah dicampur.
         $region = $selected ? ($selected['region'] ?? GameRegion::UNKNOWN) : ($filters['region'] ?? null);
@@ -179,7 +186,8 @@ class MemberPanel
         return [
             'balance' => $this->wallet->amount($user->id),
             'ordersEnabled' => TradingMode::ordersEnabled(),
-            'counts' => $this->categoryCounts($catalog),
+            'tabs' => array_filter($tabs, fn (array $tab, string $key) => $tab['count'] > 0 || $key === ($section ?? $category), ARRAY_FILTER_USE_BOTH),
+            'phone' => in_array($section, MemberServices::PHONE, true),
             'brands' => $brands,
             'products' => $products,
             'initialCategory' => $category,
@@ -346,20 +354,23 @@ class MemberPanel
     public function prices(User $user, array $filters): array
     {
         $catalog = $this->catalog->brands('production');
-        $category = $filters['kategori'] ?? null;
+        $tabs = MemberServices::tabs();
+        [$category, $slugs, $value] = MemberServices::resolve($filters['kategori'] ?? null, $filters['brand'] ?? '', $tabs);
         $types = isset($filters['grup']) ? MemberInsights::categories($filters['grup']) : [];
         if ($types) {
             $catalog = array_intersect_key($catalog, array_flip($types));
+            $tabs = array_filter($tabs, fn (array $tab) => in_array($tab['type'], $types, true));
         }
-        $brands = $category ? array_column($catalog[$category] ?? [], 'brand') : array_merge(...array_values(array_map(fn ($rows) => array_column($rows, 'brand'), $catalog)));
+        $listed = $slugs ? array_intersect_key($this->catalog->brands('production', $slugs), $catalog) : $catalog;
+        $brands = $category ? array_column($listed[$category] ?? [], 'brand') : array_merge(...array_values(array_map(fn ($rows) => array_column($rows, 'brand'), $catalog)));
         $brands = array_values(array_unique($brands));
         natcasesort($brands);
         $brands = array_values($brands);
         // Kategori yang diganti tidak boleh menyisakan layanan atau wilayah lama yang membuat daftar kosong.
         $brand = in_array($filters['brand'] ?? null, $brands, true) ? $filters['brand'] : null;
-        $regions = $brand === null ? [] : $this->catalog->regions('production', $category, $brand);
+        $regions = $brand === null ? [] : $this->catalog->regions('production', $category, $brand, $slugs);
         $region = isset($regions[$filters['region'] ?? '']) ? $filters['region'] : null;
-        $kinds = $brand === null ? [] : $this->catalog->kinds('production', ['category' => $category, 'categories' => $types, 'brand' => $brand, 'region' => $region]);
+        $kinds = $brand === null ? [] : $this->catalog->kinds('production', ['category' => $category, 'slugs' => $slugs, 'categories' => $types, 'brand' => $brand, 'region' => $region]);
         $kind = in_array($filters['jenis_paket'] ?? null, $kinds, true) ? $filters['jenis_paket'] : null;
         $services = $brand === null ? [] : $this->catalog->services('production', $brand);
         $service = isset($services[$filters['tipe'] ?? '']) ? $filters['tipe'] : null;
@@ -370,11 +381,11 @@ class MemberPanel
             'brands' => $brands, 'brand' => $brand, 'regions' => $regions, 'region' => $region,
             'products' => $this->catalog->paginate('production', [
                 'member' => $user->id, 'favorites' => $filters['favorit'] ?? false,
-                'category' => $category, 'categories' => $types, 'brand' => $brand, 'region' => $region, 'q' => $filters['q'] ?? null,
+                'category' => $category, 'slugs' => $slugs, 'categories' => $types, 'brand' => $brand, 'region' => $region, 'q' => $filters['q'] ?? null,
                 'cheapest' => $brand !== null && ! isset($filters['urut']), 'kind' => $kind, 'service' => $service, 'sort' => $filters['urut'] ?? null,
                 'available' => $filters['tersedia'] ?? false,
             ]),
-            'counts' => $this->categoryCounts($catalog),
+            'counts' => $this->categoryCounts($catalog), 'tabs' => $tabs, 'category' => $value,
         ];
     }
 
