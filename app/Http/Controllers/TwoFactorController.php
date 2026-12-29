@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Middleware\RequireAdminTwoFactor;
 use App\Models\User;
+use App\Services\AdminPasswordLogin;
 use App\Services\CredentialService;
 use App\Services\H2hException;
 use App\Services\TwoFactorFailed;
@@ -72,6 +73,7 @@ class TwoFactorController extends Controller
                     'two_factor_confirmed_at' => now(),
                 ])->save();
                 if ($locked->role === 'admin') {
+                    AdminPasswordLogin::end($locked);
                     $locked->revokeAdminSessions();
                 }
                 $this->log($request, $locked, 'enabled');
@@ -81,7 +83,7 @@ class TwoFactorController extends Controller
         } catch (H2hException $error) {
             throw ValidationException::withMessages(['code' => $error->getMessage()]);
         }
-        $request->session()->forget(['2fa.setup', '2fa.setup_admin']);
+        $request->session()->forget(['2fa.setup', '2fa.setup_admin', AdminPasswordLogin::SESSION_KEY]);
         $request->session()->regenerate();
         $request->session()->put(RequireAdminTwoFactor::SESSION_KEY, RequireAdminTwoFactor::proof($user));
         auth()->setUser($user);

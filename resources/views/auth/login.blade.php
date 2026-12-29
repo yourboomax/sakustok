@@ -9,7 +9,7 @@
         @csrf
         <x-bot-guard form="login" />
         <label class="block text-sm font-semibold">Email
-            <x-text-input class="mt-2 min-h-11 w-full" type="email" name="email" :value="old('email')" autofocus autocomplete="username" required />
+            <x-text-input class="mt-2 min-h-11 w-full" type="email" name="email" :value="old('email', $private ? session('admin_login_email') : null)" autofocus autocomplete="username" required />
         </label>
         <x-input-error :messages="$errors->get('email')" />
         <label class="block text-sm font-semibold">Kata sandi

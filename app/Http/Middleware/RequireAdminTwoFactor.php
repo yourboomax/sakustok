@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Services\AdminPasswordLogin;
 use App\Services\AdminTwoFactorPolicy;
 use App\Services\IntegrityKey;
 use Closure;
@@ -35,6 +36,17 @@ class RequireAdminTwoFactor
             }
             if (! self::required() || $request->routeIs('two-factor.show', 'two-factor.confirm')) {
                 return $next($request);
+            }
+
+            if (AdminPasswordLogin::allowed($user)) {
+                if ($request->session()->get(AdminPasswordLogin::SESSION_KEY) === AdminPasswordLogin::sessionProof($user)) {
+                    return $next($request);
+                }
+                Auth::guard('web')->logout();
+                $request->session()->invalidate();
+                $request->session()->regenerateToken();
+
+                return $this->deny($request, 'login', 'Masuk kembali melalui halaman masuk admin dengan email dan kata sandi.');
             }
 
             return $this->deny($request, 'two-factor.show', 'Akun admin wajib mengaktifkan verifikasi dua langkah sebelum memakai panel admin.');
