@@ -2,10 +2,12 @@
 
 namespace Tests\Feature;
 
+use App\Http\Middleware\RequireAdminTwoFactor;
 use App\Mail\AdminInvitationMail;
-use App\Mail\AdminInvitationPendingMail;
 use App\Models\User;
 use App\Services\AdminEntry;
+use App\Services\AdminInvitations;
+use App\Services\IntegrityKey;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -86,6 +88,8 @@ class AdminInvitationTest extends TestCase
         $this->assertDatabaseHas('admin_invitations', ['id' => $id, 'code_hash' => hash('sha256', $code)]);
         $mail = Mail::sent(AdminInvitationMail::class)->sole()->render();
         $this->assertStringContainsString($code, $mail);
+        $this->assertStringContainsString('Aktifkan akun dan buat kata sandi', $mail);
+        $this->assertStringContainsString('minimal 14 karakter', $mail);
         $this->assertStringContainsString(route('invitation.show'), $mail);
         $this->assertStringNotContainsString(AdminEntry::segment(), $mail);
         $this->actingAs($this->owner)->get(route('admin.team.index'))->assertOk()->assertSee('Menunggu aktivasi')
@@ -108,23 +112,17 @@ class AdminInvitationTest extends TestCase
         $this->actingAs($user)->get('/admin')->assertRedirect(route('two-factor.show'));
     }
 
-    public function test_three_or_more_need_independent_approval_and_cannot_approve_twice(): void
+    public function test_existing_team_issues_directly_and_no_longer_accepts_approval_or_notification_posts(): void
     {
-        $checker = User::factory()->create(['role' => 'admin']);
+        User::factory()->create(['role' => 'admin']);
         $id = $this->invite();
-        Mail::assertSent(AdminInvitationPendingMail::class, 1);
-        $pending = Mail::sent(AdminInvitationPendingMail::class)->sole();
-        $this->assertTrue($pending->hasTo(self::EMAIL));
-        $this->assertStringNotContainsString(route('invitation.show'), $pending->render());
-        $this->assertStringNotContainsString(AdminEntry::segment(), $pending->render());
-        $this->assertDatabaseHas('admin_invitations', ['id' => $id, 'code_hash' => null, 'approved_at' => null]);
-        $this->actingAs($this->owner)->post(route('admin.team.approve', $id), $this->confirmation($this->owner))->assertSessionHasErrors('invitation');
-        Mail::assertNotSent(AdminInvitationMail::class);
-        $this->actingAs($checker)->get(route('admin.team.index'))->assertOk()->assertSee('Setujui dan kirim kode aktivasi');
-        $this->post(route('admin.team.approve', $id), ['current_password' => 'password'])->assertSessionHasErrors('otp');
-        $this->actingAs($checker)->post(route('admin.team.approve', $id), $this->confirmation($checker))->assertSessionHasNoErrors();
-        $this->actingAs($checker)->post(route('admin.team.approve', $id), $this->confirmation($checker))->assertSessionHasErrors('invitation');
-        $this->assertDatabaseHas('admin_invitations', ['maker_id' => $this->owner->id, 'approver_id' => $checker->id]);
+        $this->assertDatabaseHas('admin_invitations', ['id' => $id, 'approver_id' => null]);
+        $this->assertDatabaseHas('audit_logs', ['subject_id' => $id, 'action' => 'admin.invitation.issued']);
+        $this->get(route('admin.team.index'))->assertOk()->assertSee('Email kode aktivasi dikirim')
+            ->assertDontSee('Perlu persetujuan')->assertDontSee('Setujui dan kirim');
+        foreach (['setujui', 'beri-kabar'] as $path) {
+            $this->post("/admin/pengguna/undangan/{$id}/{$path}")->assertNotFound();
+        }
         $this->redeem($this->code())->assertRedirect('/'.AdminEntry::segment());
         $this->assertDatabaseCount('users', 3);
     }
@@ -151,15 +149,27 @@ class AdminInvitationTest extends TestCase
         $this->assertDatabaseHas('security_events', ['event' => 'auth.two_factor_failed.provision']);
     }
 
-    public function test_solo_admin_can_notify_more_people_but_only_one_bootstrap_code_is_issued(): void
+    public function test_multiple_invites_are_independent_and_both_recipients_can_set_passwords(): void
     {
         $this->invite();
-        $this->actingAs($this->owner)->post(route('admin.team.store'), ['email' => 'admin3@example.test', 'name' => 'Operator', 'current_password' => 'password'])
-            ->assertSessionHasNoErrors();
-        Mail::assertSent(AdminInvitationPendingMail::class, fn ($mail) => $mail->hasTo('admin3@example.test'));
-        $this->assertDatabaseHas('admin_invitations', ['email' => 'admin3@example.test', 'approved_at' => null, 'code_hash' => null]);
-        $this->assertSame(1, DB::table('admin_invitations')->whereNotNull('code_hash')->count());
         $code = $this->code();
+        $this->post(route('admin.team.store'), ['email' => 'admin3@example.test', 'name' => 'Operator', 'current_password' => 'password'])
+            ->assertSessionHasNoErrors();
+        Mail::assertSent(AdminInvitationMail::class, 2);
+        $second = Mail::sent(AdminInvitationMail::class)->first(fn ($mail) => $mail->hasTo('admin3@example.test'))->code;
+        $this->assertNotSame($code, $second);
+        $this->redeem($code, ['email' => 'admin3@example.test'])->assertSessionHasErrors('code');
+        $this->redeem($second, ['email' => 'admin3@example.test'])->assertSessionHasNoErrors();
+        $this->redeem($code)->assertSessionHasNoErrors();
+        $this->assertDatabaseCount('users', 3);
+        $this->assertSame(2, DB::table('admin_invitations')->whereNotNull('used_at')->count());
+    }
+
+    public function test_invalid_credentials_do_not_consume_code_or_leak_into_session(): void
+    {
+        $this->invite();
+        $code = $this->code();
+        $this->redeem($code, ['password_confirmation' => 'Berbeda'])->assertSessionHasErrors('password');
         $this->redeem($code, ['password' => '123'])->assertSessionHasErrors('password')
             ->assertSessionMissing('_old_input.code')->assertSessionMissing('_old_input.password')->assertSessionMissing('_old_input.password_confirmation');
         $this->redeem($code, ['email' => 'orang@example.test'])->assertSessionHasErrors('code');
@@ -169,20 +179,13 @@ class AdminInvitationTest extends TestCase
 
     public static function invalidations(): array
     {
-        return array_map(fn ($reason) => [$reason], ['expired', 'revoked', 'security', 'maker', 'tampered', 'member', 'added', 'checker']);
+        return array_map(fn ($reason) => [$reason], ['expired', 'revoked', 'security', 'maker', 'tampered', 'member']);
     }
 
     #[DataProvider('invalidations')]
     public function test_unsafe_or_obsolete_invitation_is_rejected(string $reason): void
     {
-        if ($reason === 'checker') {
-            $other = User::factory()->create(['role' => 'admin']);
-        }
         $id = $this->invite();
-        if (isset($other)) {
-            $this->actingAs($other)->post(route('admin.team.approve', $id), $this->confirmation($other))->assertSessionHasNoErrors();
-            $other->forceFill(['status' => 'frozen'])->save();
-        }
         $code = $this->code();
         match ($reason) {
             'expired' => $this->travel(24)->hours(),
@@ -191,7 +194,6 @@ class AdminInvitationTest extends TestCase
             'maker' => $this->owner->forceFill(['status' => 'frozen'])->save(),
             'tampered' => DB::table('admin_invitations')->update(['name' => 'Perubahan tanpa izin']),
             'member' => User::factory()->create(['email' => self::EMAIL]),
-            'added' => User::factory()->create(['role' => 'admin']),
             default => null,
         };
         $this->redeem($code)->assertSessionHasErrors('code');
@@ -199,7 +201,7 @@ class AdminInvitationTest extends TestCase
         $this->assertDatabaseMissing('audit_logs', ['action' => 'admin.provisioned']);
     }
 
-    public function test_two_pending_invitations_get_notices_without_otp_even_when_second_admin_is_not_ready(): void
+    public function test_second_admin_without_authenticator_does_not_block_direct_codes(): void
     {
         User::factory()->withoutTwoFactor()->create(['role' => 'admin']);
         config(['h2h.admin_notifications' => false]);
@@ -208,65 +210,94 @@ class AdminInvitationTest extends TestCase
             $data = ['name' => 'Operator', 'email' => $email, 'current_password' => 'password'];
             $this->post(route('admin.team.store'), $data)->assertSessionHasNoErrors();
             $this->post(route('admin.team.store'), $data)->assertSessionHasErrors('email');
-            Mail::assertSent(AdminInvitationPendingMail::class, fn ($mail) => $mail->hasTo($email));
+            Mail::assertSent(AdminInvitationMail::class, fn ($mail) => $mail->hasTo($email));
         }
-        Mail::assertSent(AdminInvitationPendingMail::class, 2);
-        Mail::assertNotSent(AdminInvitationMail::class);
+        Mail::assertSent(AdminInvitationMail::class, 2);
         $this->assertDatabaseCount('users', 2);
-        $this->assertSame(2, DB::table('admin_invitations')->whereNull('approved_at')->whereNull('code_hash')->count());
-        $this->get(route('admin.team.index'))->assertOk()->assertSee('Belum ada admin lain yang bisa menyetujui')
-            ->assertSee('Email pemberitahuan dikirim')->assertDontSee('Kirim pemberitahuan');
+        $this->assertSame(2, DB::table('admin_invitations')->whereNotNull('code_hash')->count());
     }
 
-    public function test_failed_pending_notice_can_be_retried_only_by_the_maker_without_changing_the_recipient_or_deadline(): void
+    private function legacy(?User $checker = null): int
+    {
+        $owner = $this->owner->fresh();
+        $expires = now()->addHour()->toDateTimeString();
+        $approved = $checker ? now()->toDateTimeString() : null;
+        $hash = $checker ? hash('sha256', str_repeat('A', 40)) : null;
+        $id = DB::table('admin_invitations')->insertGetId([
+            'email' => self::EMAIL, 'name' => 'Operator', 'maker_id' => $owner->id, 'created_at' => now(),
+            'expires_at' => $expires, 'approved_at' => $approved, 'approver_id' => $checker?->id, 'code_hash' => $hash,
+        ]);
+        $proof = [[$owner->email, RequireAdminTwoFactor::proof($owner)]];
+        if ($checker) {
+            $proof[] = [$checker->email, RequireAdminTwoFactor::proof($checker)];
+        }
+        $seal = IntegrityKey::mac('admin.invitation.v1', [$id, 'Operator', self::EMAIL, $owner->id, $checker?->id, $approved, $expires, $hash, $proof]);
+        DB::table('admin_invitations')->where('id', $id)->update(['seal' => $seal]);
+        \App\Services\AdminAudit::record($owner, 'admin.invitation.requested', 'admin_invitation', $id, [], []);
+
+        return $id;
+    }
+
+    public function test_previously_approved_code_remains_bound_to_its_original_checker(): void
+    {
+        $checker = User::factory()->create(['role' => 'admin']);
+        $this->legacy($checker);
+        $checker->forceFill(['status' => 'frozen'])->save();
+        $this->redeem(str_repeat('A', 40))->assertSessionHasErrors('code');
+    }
+
+    public function test_legacy_invitation_requires_maker_and_password_and_can_only_issue_once(): void
     {
         $other = User::factory()->create(['role' => 'admin']);
-        config(['mail.default' => 'log']);
-        $this->actingAs($this->owner)->post(route('admin.team.store'), [
-            'current_password' => 'password', 'email' => self::EMAIL, 'name' => 'Operator',
-        ])->assertSessionHasErrors('invitation');
-        $pending = DB::table('admin_invitations')->sole();
-        $this->assertNull($pending->revoked_at);
-        $this->assertDatabaseHas('audit_logs', ['action' => 'admin.invitation.notify_failed']);
-        $this->get(route('admin.team.index'))->assertSee('Coba kirim lagi');
-        config(['mail.default' => 'array']);
-        $url = route('admin.team.notify', $pending->id);
+        $id = $this->legacy();
+        $url = route('admin.team.issue', $id);
         $data = ['current_password' => 'password', 'email' => 'other@example.test'];
         $this->actingAs($other)->post($url, $data)->assertSessionHasErrors('invitation');
         $this->actingAs($this->owner)->post($url, ['current_password' => 'salah'])->assertSessionHasErrors('current_password');
         Mail::assertNothingSent();
-        $this->travel(1)->minute();
+        $this->get(route('admin.team.index'))->assertSee('Kirim kode aktivasi')->assertSee($url);
         $this->post($url, $data)->assertSessionHasNoErrors();
         $this->post($url, $data)->assertSessionHasErrors('invitation');
-        Mail::assertSent(AdminInvitationPendingMail::class, 1);
-        $this->assertTrue(Mail::sent(AdminInvitationPendingMail::class)->sole()->hasTo(self::EMAIL));
-        $this->assertEquals($pending, DB::table('admin_invitations')->sole());
-        $this->assertDatabaseHas('audit_logs', ['action' => 'admin.invitation.notified']);
+        $this->get(route('admin.team.index'))->assertDontSee($url)->assertSee('Email kode aktivasi dikirim');
+        $this->redeem($this->code())->assertSessionHasNoErrors();
     }
 
-    public function test_existing_pending_request_can_be_notified_without_recreating_or_approving_it(): void
+    public function test_migration_matches_sealed_maker_and_recipient_and_never_reissues_a_code(): void
     {
-        User::factory()->withoutTwoFactor()->create(['role' => 'admin']);
-        $this->actingAs($this->owner);
-        DB::beginTransaction();
-        try {
-            // Salin pengajuan yang sah sebelum hasil pengiriman tercatat, seperti baris versi lama.
-            $this->invite();
-            $legacy = DB::table('admin_invitations')->sole();
-        } finally {
-            DB::rollBack();
+        $other = User::factory()->withoutTwoFactor()->create(['role' => 'admin']);
+        $id = $this->legacy();
+        $service = app(AdminInvitations::class);
+        foreach ([[$other->id, self::EMAIL], [$this->owner->id, 'other@example.test']] as [$maker, $recipient]) {
+            try {
+                $service->migratePending($id, $maker, $recipient);
+                $this->fail('Salah tujuan');
+            } catch (\Illuminate\Validation\ValidationException $e) {
+                $this->assertArrayHasKey('invitation', $e->errors());
+            }
         }
-        DB::table('admin_invitations')->insert((array) $legacy);
-        $url = route('admin.team.notify', $legacy->id);
-        $this->get(route('admin.team.index'))->assertSee('Email pemberitahuan belum dikirim')->assertSee($url);
-        $this->post($url, ['current_password' => 'password'])->assertSessionHasNoErrors();
-        $this->get(route('admin.team.index'))->assertDontSee($url)->assertSee('Email pemberitahuan dikirim');
-        Mail::assertSent(AdminInvitationPendingMail::class, 1);
-        Mail::assertNotSent(AdminInvitationMail::class);
-        $this->assertEquals($legacy, DB::table('admin_invitations')->sole());
+        Mail::assertNothingSent();
+        $service->migratePending($id, $this->owner->id, self::EMAIL);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'admin.invitation.migrated', 'actor_id' => null]);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'admin.invitation.activation_sent']);
+        try {
+            $service->migratePending($id, $this->owner->id, self::EMAIL);
+            $this->fail('Kode ganda');
+        } catch (\Illuminate\Validation\ValidationException $e) {
+            $this->assertArrayHasKey('invitation', $e->errors());
+        }
+        $this->redeem($this->code())->assertRedirect('/'.AdminEntry::segment());
     }
 
-    public function test_pending_notification_is_not_sent_if_outer_transaction_rolls_back(): void
+    public function test_tampered_pending_invitation_cannot_be_converted(): void
+    {
+        $id = $this->legacy();
+        DB::table('admin_invitations')->where('id', $id)->update(['name' => 'Berubah']);
+        $this->actingAs($this->owner)->post(route('admin.team.issue', $id), ['current_password' => 'password'])
+            ->assertSessionHasErrors('invitation');
+        Mail::assertNothingSent();
+    }
+
+    public function test_activation_code_is_not_sent_if_outer_transaction_rolls_back(): void
     {
         User::factory()->create(['role' => 'admin']);
         DB::beginTransaction();

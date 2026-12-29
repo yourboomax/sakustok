@@ -32,6 +32,6 @@ final class AdminInvitationController
         $request->session()->regenerateToken();
 
         return to_route('private.create', ['entry' => AdminEntry::segment()])
-            ->with('status', 'Akun admin siap. Simpan alamat masuk ini, lalu masuk untuk memasang autentikator Anda.');
+            ->with('status', 'Akun admin siap. Simpan alamat halaman ini. Masuk dengan email undangan dan kata sandi yang baru Anda buat, lalu pasang autentikator.');
     }
 }

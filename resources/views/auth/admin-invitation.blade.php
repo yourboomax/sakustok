@@ -1,6 +1,6 @@
 <x-guest-layout title="Undangan admin">
     <h1 class="text-2xl font-bold tracking-tight">Buat akun admin</h1>
-    <p class="mt-2 text-sm text-slate-600">Gunakan email yang menerima undangan. Setelah masuk, Anda perlu memasang aplikasi autentikator.</p>
+    <p class="mt-2 text-sm text-slate-600">Masukkan email dan kode dari undangan, lalu buat kata sandi untuk login. Setelah aktivasi, simpan alamat halaman masuk admin yang terbuka.</p>
     <form method="POST" action="{{ route('invitation.redeem') }}" class="mt-5 space-y-4">
         @csrf
         <x-input-error :messages="$errors->all()" role="alert" />

@@ -4,7 +4,6 @@ namespace App\Services;
 
 use App\Http\Middleware\RequireAdminTwoFactor;
 use App\Mail\AdminInvitationMail;
-use App\Mail\AdminInvitationPendingMail;
 use App\Models\Balance;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Collection;
@@ -20,32 +19,9 @@ use Throwable;
 
 final class AdminInvitations
 {
-    private const NOTIFYING = 'admin.invitation.notifying';
-
-    private const NOTIFIED = 'admin.invitation.notified';
-
-    private const NOTIFY_FAILED = 'admin.invitation.notify_failed';
-
     private const ACTIVATION_SENT = 'admin.invitation.activation_sent';
 
     public function __construct(private readonly TwoFactorGate $gate) {}
-
-    private function deliveryHistory(): Builder
-    {
-        return DB::table('audit_logs')->where('subject_type', 'admin_invitation')
-            ->whereIn('action', [self::NOTIFYING, self::NOTIFIED, self::NOTIFY_FAILED, self::ACTIVATION_SENT]);
-    }
-
-    private function deliveryState(?object $event): string
-    {
-        return match ($event?->action) {
-            self::NOTIFIED => 'notified',
-            self::ACTIVATION_SENT => 'activation_sent',
-            self::NOTIFY_FAILED => 'failed',
-            self::NOTIFYING => Carbon::parse($event->created_at)->gt(now()->subMinutes(5)) ? 'sending' : 'unknown',
-            default => 'unsent',
-        };
-    }
 
     public function overview(): array
     {
@@ -53,10 +29,11 @@ final class AdminInvitations
             ->get(['id', 'name', 'email', 'role', 'status', 'email_verified_at', 'two_factor_confirmed_at']);
 
         $invitations = $this->open()->latest('id')->get(['id', 'name', 'email', 'maker_id', 'approved_at', 'expires_at']);
-        $events = $this->deliveryHistory()->whereIn('subject_id', $invitations->pluck('id'))
-            ->orderBy('id')->get(['subject_id', 'action', 'created_at'])->keyBy('subject_id');
+        $sent = DB::table('audit_logs')->where('subject_type', 'admin_invitation')
+            ->where('action', self::ACTIVATION_SENT)->whereIn('subject_id', $invitations->pluck('id'))
+            ->pluck('subject_id')->flip();
         foreach ($invitations as $invite) {
-            $invite->delivery = $this->deliveryState($events->get($invite->id));
+            $invite->delivery = $sent->has($invite->id) ? 'activation_sent' : 'unconfirmed';
         }
 
         return compact('admins', 'invitations');
@@ -106,70 +83,64 @@ final class AdminInvitations
             if ($this->open()->where('email', $email)->exists()) {
                 throw ValidationException::withMessages(['email' => 'Masih ada undangan aktif untuk email tersebut.']);
             }
-            // Satu saja kode boleh membuka akses admin kedua. Pengajuan lain tetap menerima email tanpa hak aktivasi.
-            $bootstrap = $admins->count() === 1 && ! $this->open()->whereNotNull('approved_at')->exists();
             $id = DB::table('admin_invitations')->insertGetId([
                 'name' => $input['name'], 'email' => $email, 'maker_id' => $maker->id,
                 'created_at' => now(), 'expires_at' => now()->addDay(),
             ]);
             $row = $this->open()->find($id);
             AdminAudit::record($maker, 'admin.invitation.requested', 'admin_invitation', $id, [], ['maker_id' => $maker->id]);
-            if ($bootstrap) {
-                return $this->issue($row, $admins, $maker);
-            }
-            DB::table('admin_invitations')->where('id', $id)->update(['seal' => $this->seal($row, $admins)]);
             AdminNotifications::publish('team.requested', $id);
-            AdminAudit::record($maker, self::NOTIFYING, 'admin_invitation', $id, [], []);
 
-            return $row;
+            return $this->issue($row, $admins, $maker);
         }, 3);
 
-        return is_array($invitation) ? $this->deliver(...$invitation) : $this->sendPending($invitation);
+        return $this->deliver(...$invitation);
     }
 
-    /** Pengajuan versi lama tidak punya catatan pengiriman. Jangan minta admin mengajukannya lagi. */
-    public function notifyPending(User $actor, int $id, array $input): string
+    public function issuePending(User $actor, int $id, array $input): string
     {
-        $row = DB::transaction(function () use ($actor, $id, $input) {
+        $invitation = DB::transaction(function () use ($actor, $id, $input) {
             $admins = $this->lockAdmins();
             $maker = $this->confirmPassword($actor, $input, $admins);
-            $row = $this->open()->lockForUpdate()->find($id);
-            if (! $row || $row->maker_id !== $maker->id || $row->approved_at || ! $this->valid($row, $admins)) {
-                throw ValidationException::withMessages(['invitation' => 'Hanya pengaju yang dapat mengirim pemberitahuan untuk undangan yang masih menunggu persetujuan.']);
-            }
-            $this->requireNewEmail($row->email);
-            $last = $this->deliveryHistory()->where('subject_id', $id)->latest('id')->lockForUpdate()->first();
-            if (! in_array($this->deliveryState($last), ['unsent', 'failed', 'unknown'], true)) {
-                throw ValidationException::withMessages(['invitation' => 'Pemberitahuan sudah dikirim atau masih diproses.']);
-            }
-            AdminAudit::record($maker, self::NOTIFYING, 'admin_invitation', $id, [], []);
 
-            return $row;
+            return $this->convertPending($id, $admins, $maker);
         }, 3);
 
-        return $this->sendPending($row);
+        return $this->deliver(...$invitation);
     }
 
-    private function sendPending(object $row): string
+    /** Konversi operasional hanya untuk undangan lama yang sudah ditandatangani pengaju. */
+    public function migratePending(int $id, int $makerId, string $email): string
     {
-        // Email pertama tidak membawa kode, alamat masuk privat, atau izin aktivasi.
-        DB::afterCommit(function () use ($row) {
-            if (! $this->open()->whereNull('approved_at')->where('id', $row->id)->exists()) {
-                return;
-            }
-            try {
-                $this->sendMail($row->email, new AdminInvitationPendingMail(Carbon::parse($row->expires_at)->timezone('Asia/Jakarta')->format('d/m/Y H:i')));
-            } catch (Throwable) {
-                AdminAudit::note(null, self::NOTIFY_FAILED, 'admin_invitation', $row->id, []);
-                throw ValidationException::withMessages(['invitation' => 'Pengajuan tersimpan, tetapi pengiriman email belum terkonfirmasi. Coba lagi dari Undangan aktif.']);
-            }
-            AdminAudit::note(null, self::NOTIFIED, 'admin_invitation', $row->id, []);
-        });
+        abort_unless(app()->runningInConsole(), 403);
+        $invitation = DB::transaction(function () use ($id, $makerId, $email) {
+            $admins = $this->lockAdmins();
+            $maker = $admins->findOrFail($makerId);
+            $result = $this->convertPending($id, $admins, $maker, $email);
+            AdminAudit::cli('invitation-migration', 'admin.invitation.migrated', 'admin_invitation', $id,
+                null, 'success', 'direct_activation', ['maker_id' => $makerId]);
 
-        return 'Pemberitahuan dikirim. Kode aktivasi menyusul setelah admin lain menyetujui.';
+            return $result;
+        }, 3);
+
+        return $this->deliver(...$invitation);
     }
 
-    private function sendMail(string $email, AdminInvitationMail|AdminInvitationPendingMail $message): void
+    private function convertPending(int $id, Collection $admins, User $maker, ?string $expectedEmail = null): array
+    {
+        $row = $this->open()->lockForUpdate()->find($id);
+        if (! $row || $row->maker_id !== $maker->id || $row->approved_at || $row->approver_id || $row->code_hash
+            || ($expectedEmail !== null && $row->email !== $expectedEmail) || ! $this->valid($row, $admins)
+            || ! DB::table('audit_logs')->where(['action' => 'admin.invitation.requested', 'actor_id' => $maker->id,
+                'subject_type' => 'admin_invitation', 'subject_id' => $id])->exists()) {
+            throw ValidationException::withMessages(['invitation' => 'Undangan lama tidak berlaku atau sudah memiliki kode.']);
+        }
+        $this->requireNewEmail($row->email);
+
+        return $this->issue($row, $admins, $expectedEmail === null ? $maker : null);
+    }
+
+    private function sendMail(string $email, AdminInvitationMail $message): void
     {
         if (in_array(config('mail.default'), ['log', 'failover'], true) || (app()->isProduction() && config('mail.default') !== 'smtp')) {
             throw new \RuntimeException;
@@ -180,37 +151,21 @@ final class AdminInvitations
         }
     }
 
-    public function approve(User $actor, int $id, array $input): string
-    {
-        $invitation = $this->gate->transaction($actor->id, 'provision', function () use ($actor, $id, $input) {
-            $admins = $this->lockAdmins();
-            $checker = $this->authorize($actor, $input, $admins);
-            $row = $this->open()->lockForUpdate()->find($id);
-            if (! $row || $row->approved_at || $row->maker_id === $checker->id || ! $this->valid($row, $admins)) {
-                throw ValidationException::withMessages(['invitation' => 'Pengajuan tidak berlaku atau memerlukan persetujuan admin lain.']);
-            }
-            $this->requireNewEmail($row->email);
-
-            return $this->issue($row, $admins, $checker);
-        });
-
-        return $this->deliver(...$invitation);
-    }
-
-    private function issue(object $row, Collection $admins, User $checker): array
+    private function issue(object $row, Collection $admins, ?User $actor): array
     {
         $code = Str::random(40);
-        $update = ['approver_id' => $checker->id, 'approved_at' => now()->toDateTimeString(),
+        $update = ['approver_id' => null, 'approved_at' => now()->toDateTimeString(),
             'expires_at' => now()->addDay()->toDateTimeString(), 'code_hash' => hash('sha256', $code)];
         $update['seal'] = $this->seal((object) ($update + (array) $row), $admins);
         DB::table('admin_invitations')->where('id', $row->id)->update($update);
-        AdminAudit::record($checker, 'admin.invitation.approved', 'admin_invitation', $row->id, [],
-            ['maker_id' => $row->maker_id, 'approver_id' => $checker->id]);
+        if ($actor) {
+            AdminAudit::record($actor, 'admin.invitation.issued', 'admin_invitation', $row->id, [], ['maker_id' => $row->maker_id]);
+        }
 
         return [$row->id, $row->email, $code, $update['expires_at']];
     }
 
-    // Pasang identitas, masa berlaku dan bukti kedua admin ke kode. Perubahan sandi/2FA membatalkan izin.
+    // Pertahankan bukti pemeriksa untuk kode lama. Kode baru hanya terikat pada pengundang. Perubahan sandi/2FA membatalkan izin.
     private function seal(object $row, Collection $admins): string
     {
         $proof = [];
@@ -235,18 +190,23 @@ final class AdminInvitations
     // Kode hanya berada di memori selama pengiriman, di luar transaksi dan tanpa antrean berisi rahasia.
     private function deliver(int $id, string $email, string $code, string $expires): string
     {
-        try {
-            $this->sendMail($email, new AdminInvitationMail($code, Carbon::parse($expires)->timezone('Asia/Jakarta')->format('d/m/Y H:i')));
-        } catch (Throwable) {
-            DB::transaction(function () use ($id) {
-                if ($this->open()->where('id', $id)->update(['code_hash' => null, 'seal' => null, 'revoked_at' => now()])) {
-                    AdminAudit::note(null, 'admin.invitation.failed', 'admin_invitation', $id, []);
-                }
-            });
-            throw ValidationException::withMessages(['invitation' => 'Email gagal dikirim. Undangan dibatalkan. Periksa layanan email dan buat undangan baru.']);
-        }
+        DB::afterCommit(function () use ($id, $email, $code, $expires) {
+            if (! $this->open()->where('id', $id)->where('code_hash', hash('sha256', $code))->exists()) {
+                return;
+            }
+            try {
+                $this->sendMail($email, new AdminInvitationMail($code, Carbon::parse($expires)->timezone('Asia/Jakarta')->format('d/m/Y H:i')));
+            } catch (Throwable) {
+                DB::transaction(function () use ($id) {
+                    if ($this->open()->where('id', $id)->update(['code_hash' => null, 'seal' => null, 'revoked_at' => now()])) {
+                        AdminAudit::note(null, 'admin.invitation.failed', 'admin_invitation', $id, []);
+                    }
+                });
+                throw ValidationException::withMessages(['invitation' => 'Email gagal dikirim. Undangan dibatalkan. Periksa layanan email dan buat undangan baru.']);
+            }
 
-        AdminAudit::note(null, self::ACTIVATION_SENT, 'admin_invitation', $id, []);
+            AdminAudit::note(null, self::ACTIVATION_SENT, 'admin_invitation', $id, []);
+        });
 
         return 'Kode aktivasi dikirim melalui email. Kode berlaku satu kali selama 24 jam.';
     }
@@ -282,7 +242,7 @@ final class AdminInvitations
             DB::transaction(function () use ($hash, $email, $password, $invalid) {
                 $admins = $this->lockAdmins();
                 $row = $this->open()->where('code_hash', $hash)->lockForUpdate()->first();
-                if (! $row || ! $row->approved_at || ! $row->approver_id || ! hash_equals($row->email, $email)
+                if (! $row || ! $row->approved_at || ! hash_equals($row->email, $email)
                     || ! hash_equals($row->code_hash, $hash) || ! $this->valid($row, $admins)
                     || User::whereRaw('LOWER(email) = ?', [$email])->exists()
                     || $this->open()->where('id', $row->id)->where('code_hash', $hash)

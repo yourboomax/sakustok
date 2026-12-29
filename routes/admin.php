@@ -22,8 +22,7 @@ Route::prefix('admin')->name('admin.')->controller(AdminController::class)
             Route::get('/', 'index')->name('index');
             Route::middleware('throttle:5,1,admin-sensitive')->group(function () {
                 Route::post('/undangan', 'store')->name('store');
-                Route::post('/undangan/{invitation}/beri-kabar', 'notify')->whereNumber('invitation')->name('notify');
-                Route::post('/undangan/{invitation}/setujui', 'approve')->whereNumber('invitation')->name('approve');
+                Route::post('/undangan/{invitation}/kirim-kode', 'issue')->whereNumber('invitation')->name('issue');
                 Route::post('/undangan/{invitation}/batalkan', 'revoke')->whereNumber('invitation')->name('revoke');
             });
         });
