@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Admin;
 
+use App\Support\AuditLabel;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -11,7 +12,7 @@ class MemberIndexRequest extends FormRequest
     {
         $statuses = match ($this->route()->getName()) {
             'admin.members.index' => ['active', 'frozen'],
-            'admin.transactions.index' => ['pending', 'success', 'failed'],
+            'admin.transactions.index', 'admin.transactions.export' => ['pending', 'success', 'failed'],
             'admin.deposits.index', 'admin.deposits.export' => ['unpaid', 'paid', 'expired', 'failed'],
             'admin.products.index' => ['active', 'inactive', 'disturbed', 'archived'],
             default => [],
@@ -29,6 +30,7 @@ class MemberIndexRequest extends FormRequest
             'until' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:from'],
             'review' => ['nullable', 'boolean'], 'stale' => ['nullable', 'boolean'],
             'category' => ['nullable', 'integer', 'min:1'],
+            'group' => ['nullable', 'string', Rule::in(array_keys(AuditLabel::GROUPS))],
         ];
     }
 }

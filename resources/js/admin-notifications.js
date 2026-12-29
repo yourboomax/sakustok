@@ -24,6 +24,7 @@ export default function adminNotifications(feed, read) {
         latest: 0,
         seen: 0,
         items: [],
+        todo: {},
         init() {
             refresh = () => this.load();
             document.addEventListener('visibilitychange', refresh);
@@ -88,6 +89,7 @@ export default function adminNotifications(feed, read) {
                 this.latest = data.latest;
                 this.seen = data.seen;
                 this.unread = data.unread;
+                this.todo = data.todo ?? {};
                 this.ready = true;
                 this.error = false;
             } catch {

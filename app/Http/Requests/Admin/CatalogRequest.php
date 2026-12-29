@@ -31,7 +31,7 @@ class CatalogRequest extends FormRequest
             'zone_profile' => ['nullable', Rule::in(array_keys(ProductInputProfile::ZONE_PROFILES))],
             'zone_label' => ['nullable', 'string', 'max:40'],
             'price' => ['required', 'integer', 'between:1,10000000000'],
-            'min_margin' => ['required', 'integer', 'between:0,1000000000', 'lt:price'],
+            'min_margin' => ['sometimes', 'required', 'integer', 'between:0,1000000000', 'lt:price'],
         ];
     }
 }

@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Actions\AdminTodo;
 use App\Jobs\SendAdminNotice;
 use App\Models\Deposit;
 use App\Models\Transaction;
@@ -139,6 +140,7 @@ final class AdminNotifications
         return [
             'latest' => $latest, 'seen' => $seen, 'unread' => $unread,
             'items' => $items->map(fn ($row) => self::describe($row))->all(),
+            'todo' => AdminTodo::counts(),
         ];
     }
 

@@ -149,7 +149,7 @@ class ServiceReadiness
         $mapped = $this->hasSellableProduct();
 
         return [$catalog, $this->check('Pemetaan', $mapped, $mapped ? 'Ada SKU aktif yang memenuhi margin.' : 'Tidak ada SKU layak jual.',
-            'Periksa pemetaan, status penjual dan margin minimum.')];
+            'Periksa pemetaan, status penjual dan margin.')];
     }
 
     private function hasSellableProduct(): bool

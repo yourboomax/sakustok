@@ -42,22 +42,22 @@
         ]]] : []),
         ['Halaman', 'pages', [
             'Pusat Informasi' => [route('member.information'), request()->routeIs('member.information')],
-            'Cara Jadi Reseller' => [$reseller ? route('tools.guide') : route('company.page', 'cara-kerja'), request()->routeIs('tools.guide')],
+            'Cara Jadi Reseller' => [$reseller ? route('tools.guide') : route('member.guide', 'cara-kerja'), request()->routeIs('tools.guide') || request()->route('page') === 'cara-kerja'],
             'Cara Pakai Printer' => [route('tools.printer'), request()->routeIs('tools.printer')],
-            'Persyaratan Layanan' => [route('company.page', 'ketentuan'), false],
-            'Pertanyaan Umum' => [route('company.page', 'faq'), false],
-            'Hubungi Admin' => [$reseller ? route('tickets.create') : route('company.page', 'kontak'), request()->routeIs('tickets.create')],
+            'Persyaratan Layanan' => [route('member.guide', 'ketentuan'), request()->route('page') === 'ketentuan'],
+            'Pertanyaan Umum' => [route('member.guide', 'faq'), request()->route('page') === 'faq'],
+            'Hubungi Admin' => [$reseller ? route('tickets.create') : route('member.guide', 'kontak'), request()->routeIs('tickets.create') || request()->route('page') === 'kontak'],
         ]],
         ['Monitoring', 'pulse', [
             ...$series('member.monitoring'),
             'Callback' => [route('integration.monitor'), request()->routeIs('integration.monitor')],
         ]],
         ['Dokumentasi API', 'api', [
-            'Profile' => [route('docs.topic', 'profile'), false],
-            'Prepaid' => [route('docs.topic', 'prepaid'), false],
-            'Sosial Media' => [route('docs.topic', 'social'), false],
-            'Game & Streaming' => [route('docs.topic', 'game'), false],
-            'Callback' => [route('docs.topic', 'callback'), false],
+            'Semua topik' => [route('member.docs'), request()->routeIs('member.docs') && !request()->route('topic')],
+            ...collect(\App\Support\Seo::DOC_TOPICS)->mapWithKeys(fn ($label, $topic) => [
+                (['profile' => 'Profile', 'prepaid' => 'Prepaid', 'social' => 'Sosial Media', 'game' => 'Game & Streaming', 'callback' => 'Callback'][$topic] ?? $label)
+                    => [route('member.docs', $topic), request()->routeIs('member.docs') && request()->route('topic') === $topic],
+            ])->all(),
             ...($canOperate ? [
                 'Contoh callback' => [route('integration.callback'), request()->routeIs('integration.callback')],
                 'Playground' => [route('integration.playground'), request()->routeIs('integration.playground')],

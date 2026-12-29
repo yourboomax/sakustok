@@ -39,7 +39,7 @@
                     <li><strong>Siapkan integrasi</strong><p>Jika Anda sudah punya developer, gunakan kunci Development untuk menyelesaikan alur pesanan dan callback sebelum menerima pelanggan.</p></li>
                 </ol>
                 <div class="reseller-choices mt-auto">
-                    <a href="{{ route('docs') }}" class="sks-secondary">Dokumentasi API</a>
+                    <a href="{{ route('member.docs') }}" class="sks-secondary">Dokumentasi API</a>
                     <a href="{{ route('integration.playground') }}" class="sks-secondary">Playground API</a>
                 </div>
             </aside>

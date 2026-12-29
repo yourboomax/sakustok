@@ -124,8 +124,9 @@ Alpine.data('menuFinder', () => ({
                 const href = link.href;
                 if (seen.has(href)) return;
                 seen.add(href);
-                const label = link.textContent.trim();
+                const label = (link.querySelector('[data-label]') ?? link).textContent.trim();
                 const parent =
+                    link.dataset.group ||
                     group || link.closest('details')?.querySelector('summary span')?.textContent?.trim() || '';
                 const words = [label, parent, link.dataset.match || ''].join(' ').toLowerCase();
                 const aliases = [
@@ -139,6 +140,10 @@ Alpine.data('menuFinder', () => ({
                     ['cara jadi reseller', 'panduan mulai tutorial jualan'],
                     ['tiket bantuan', 'kendala keluhan support'],
                     ['downline', 'kode undangan jaringan'],
+                    ['atur margin', 'harga laba untung persen basic spesial tarif'],
+                    ['semua log', 'riwayat catatan aktivitas monitor'],
+                    ['log audit', 'riwayat perubahan admin'],
+                    ['seller', 'pemasok supplier modal prioritas'],
                 ]
                     .filter(([key]) => words.includes(key))
                     .map(([, value]) => value);

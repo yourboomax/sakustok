@@ -9,7 +9,7 @@
             @elseif ($source === 'omnisaku')
                 <p class="mt-2 text-sm leading-6 text-indigo-50">Modal sama persis dengan modal Omnisaku, tanpa margin antaraplikasi. Harga jual ke member ditentukan di panel ini. Untuk sosial media, modal, harga, dan margin berlaku per 1.000 unit.</p>
             @endif
-            <p class="mt-2 text-sm leading-6 text-indigo-50">Harga jual otomatis mengikuti modal seller prioritas ditambah margin minimum. SKU terkunci mempertahankan harga manual. {{ $source === 'omnisaku' && count($sources) === 1 ? 'Paket baru langsung mendapat SKU.' : 'Produk baru harus dipetakan dahulu.' }}</p>
+            <p class="mt-2 text-sm leading-6 text-indigo-50">Harga jual otomatis mengikuti modal seller prioritas dan persentase di menu Atur margin. SKU terkunci mempertahankan harga manual. {{ $source === 'omnisaku' && count($sources) === 1 ? 'Paket baru langsung mendapat SKU.' : 'Produk baru harus dipetakan dahulu.' }}</p>
         </div>
         <form method="POST" action="{{ route('admin.catalog.sync') }}" x-data="{ busy: false }" @submit="busy = true">
             @csrf
@@ -40,11 +40,11 @@
     @endif
     @if ($unmapped > 0 && $source !== 'vip')
         <x-admin.card title="Impor semua produk">
-            <p class="text-sm leading-6 text-slate-600">{{ number_format($unmapped, 0, ',', '.') }} penawaran tersedia belum menjadi produk. Harga awal adalah modal ditambah margin. Hanya produk dengan kategori dan aturan input yang dikenali dapat langsung aktif. Kategori asing dan eSIM disimpan nonaktif dan terkunci. Pilih kategori dan periksa tujuan serta harga di detail produk sebelum mengaktifkannya.</p>
+            <p class="text-sm leading-6 text-slate-600">{{ number_format($unmapped, 0, ',', '.') }} penawaran tersedia belum menjadi produk. Harga awal mengikuti menu Atur margin. Merek yang belum punya persentase memakai tambahan rupiah di bawah. Hanya produk dengan kategori dan aturan input yang dikenali dapat langsung aktif. Kategori asing dan eSIM disimpan nonaktif dan terkunci. Pilih kategori dan periksa tujuan serta harga di detail produk sebelum mengaktifkannya.</p>
             <form method="POST" action="{{ route('admin.catalog.import_all') }}" class="grid items-end gap-3 sm:grid-cols-[1fr_1fr_auto]" x-data="{ busy: false }" @submit="busy = true">
                 @csrf
                 <input type="hidden" name="source" value="{{ $source }}">
-                <x-admin.field name="margin" label="Margin per produk (Rp)" type="number" min="0" max="1000000000" :value="old('margin', $margin)" />
+                <x-admin.field name="margin" label="Tambahan tanpa persentase (Rp)" type="number" min="0" max="1000000000" :value="old('margin', $margin)" />
                 <x-admin.field name="password" label="Kata sandi admin" type="password" />
                 <button type="submit" :disabled="busy" class="min-h-12 rounded-xl bg-indigo-700 px-5 font-bold text-white hover:bg-indigo-800 disabled:opacity-60" x-text="busy ? 'Mengimpor…' : 'Impor semua'">Impor semua</button>
             </form>

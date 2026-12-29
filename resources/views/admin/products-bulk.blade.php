@@ -39,7 +39,7 @@
                 <x-admin.field name="status" label="Status baru" :options="['' => 'Biarkan status', 'active' => 'Aktif', 'inactive' => 'Nonaktif', 'disturbed' => 'Gangguan']" :value="old('status', $input['status'] ?? '')" :required="false" />
                 <x-admin.field name="password" type="password" label="Kata sandi admin (untuk menyimpan)" :required="false" autocomplete="current-password" />
             </div>
-            <p class="text-xs text-slate-600">Nilai negatif menurunkan harga. Produk yang akan aktif tidak boleh dijual di bawah modal seller termurah ditambah margin minimum.</p>
+            <p class="text-xs text-slate-600">Nilai negatif menurunkan harga. Produk yang akan aktif tidak boleh dijual di bawah modal seller termurah ditambah marginnya. SKU yang harganya otomatis kembali mengikuti menu Atur margin saat katalog diperbarui.</p>
             <div class="mt-3 flex flex-wrap gap-3">
                 <x-admin.button>Pratinjau</x-admin.button>
             </div>

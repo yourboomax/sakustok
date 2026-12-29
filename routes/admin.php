@@ -3,6 +3,7 @@
 use App\Http\Controllers\Admin\ApprovalController;
 use App\Http\Controllers\Admin\BinanceController;
 use App\Http\Controllers\Admin\NotificationController;
+use App\Http\Controllers\Admin\PricingController;
 use App\Http\Controllers\Admin\ProductMonitorController;
 use App\Http\Controllers\Admin\TeamController;
 use App\Http\Controllers\AdminController;
@@ -62,10 +63,18 @@ Route::prefix('admin')->name('admin.')->controller(AdminController::class)
             Route::post('/{offer}', 'store')->whereNumber('offer')->middleware('throttle:5,1,admin-sensitive')->name('store');
         });
         Route::match(['get', 'post'], '/kalkulator-harga/{product?}', [PriceSimulationController::class, '__invoke'])->whereNumber('product')->name('simulation');
+        Route::get('/margin', [PricingController::class, 'index'])->name('pricing.index');
+        // Pratinjau dikirim lewat POST. Alamatnya yang dibuka ulang dari riwayat kembali ke formulir.
+        Route::get('/margin/pratinjau', fn () => to_route('admin.pricing.index'));
         Route::get('/produk', 'products')->name('products.index');
         Route::get('/produk/massal', 'bulkProducts')->name('products.bulk');
         Route::get('/produk/baru', 'product')->name('products.create');
-        Route::get('/produk/{product}', 'product')->name('products.show');
+        Route::get('/produk/seller', 'sellerProducts')->name('products.sellers');
+        Route::get('/produk/arsip', 'archivedProducts')->name('products.archived');
+        Route::get('/produk/{product}/seller', 'sellerMapping')->whereNumber('product')->name('products.mapping');
+        Route::get('/produk/{product}/arsip', 'archiveForm')->whereNumber('product')->name('products.archive.form');
+        Route::get('/produk/{product}', 'product')->whereNumber('product')->name('products.show');
+        Route::get('/kategori', 'categories')->name('categories.index');
         Route::get('/rekonsiliasi', 'reconciliation')->middleware('throttle:30,1,admin-finance')->name('reconciliation');
         Route::get('/pengumuman', 'announcements')->name('announcements.index');
         Route::post('/pengumuman/{announcement?}', 'saveAnnouncement')->whereNumber('announcement')->middleware('throttle:5,1,admin-sensitive')->name('announcements.save');
@@ -107,7 +116,11 @@ Route::prefix('admin')->name('admin.')->controller(AdminController::class)
             Route::post('/produk/{product}/seller/{seller?}', 'saveSeller')->name('sellers.save');
             Route::post('/kategori/{category?}', 'saveCategory')->name('categories.save');
             Route::post('/rekonsiliasi', 'report')->name('report');
-            Route::post('/pengaturan/harga-h2h', 'configureBrand')->middleware('throttle:5,1,admin-sensitive')->name('pricing.brand');
+            Route::prefix('margin')->name('pricing.')->controller(PricingController::class)->group(function () {
+                Route::post('/', 'store')->middleware('throttle:10,1,admin-pricing')->name('brand');
+                Route::post('/pratinjau', 'preview')->name('preview');
+                Route::post('/hapus', 'destroy')->middleware('throttle:10,1,admin-pricing')->name('remove');
+            });
             Route::post('/member/{member}/premium', [NetworkController::class, 'premium'])->whereNumber('member')->middleware('throttle:5,1,admin-sensitive')->name('members.premium');
             Route::post('/member/{member}/pulihkan-spesial', 'restoreSpecial')->whereNumber('member')->middleware('throttle:5,1,admin-sensitive')->name('members.restore-special');
             Route::post('/pengaturan', 'configure')->middleware('throttle:5,1,admin-sensitive')->name('configure');

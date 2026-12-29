@@ -33,6 +33,17 @@ class AdminOperations
         });
     }
 
+    /** Unduhan memuat data member, jadi pelaku dan filternya ikut tercatat. */
+    public function exported(User $actor, string $type, array $filters): void
+    {
+        // Pencarian bebas bisa berisi nomor tujuan, email, atau referensi pembayaran.
+        if (filled($filters['q'] ?? null)) {
+            $filters['searched'] = true;
+        }
+        unset($filters['q']);
+        DB::transaction(fn () => AdminAudit::record($actor, $type.'.exported', 'export', 0, [], array_filter($filters, fn ($value) => $value !== null)));
+    }
+
     public function settings(): array
     {
         $values = DB::table('settings')->whereIn('key', ['min_deposit', 'default_margin', 'site_name', 'maintenance_message'])->pluck('value', 'key');
@@ -54,13 +65,19 @@ class AdminOperations
 
     public function configure(User $actor, array $values): void
     {
-        $values['default_margin'] = app(ImportAllCatalogOffers::class)->parseDefaultMargin($values['default_margin'] ?? null)
-            ?? throw new H2hException('23', 'Margin awal tidak valid.');
+        if (array_key_exists('default_margin', $values)) {
+            $values['default_margin'] = app(ImportAllCatalogOffers::class)->parseDefaultMargin($values['default_margin'])
+                ?? throw new H2hException('23', 'Margin awal tidak valid.');
+        }
 
         DB::transaction(function () use ($actor, $values) {
             AdminAudit::authorize($actor);
             $before = $this->settings();
             foreach (array_keys($before) as $key) {
+                // Persentase di menu Atur margin menggantikan kolom ini, jadi formulir pengaturan tidak lagi mengirimnya.
+                if ($key === 'default_margin' && ! array_key_exists($key, $values)) {
+                    continue;
+                }
                 // Nama situs dan pesan pemeliharaan kosong berarti hapus (kembali ke bawaan / nonaktif).
                 if (in_array($key, ['site_name', 'maintenance_message'], true) && blank($values[$key] ?? null)) {
                     DB::table('settings')->where('key', $key)->delete();

@@ -252,7 +252,7 @@ class OmnisakuCatalogTest extends TestCase
         foreach ($items as $item) {
             $this->assertSame($item['unit_cost_idr'], $products->get($item['sku'])?->sellers->sole()->cost ?? $item['unit_cost_idr']);
         }
-        $this->assertSame([20600, 20500, 9500], [$products['GAME-1']->price->price, $products['GAME-1']->price->special_price, $products['GAME-3']->price->price]);
+        $this->assertSame([20600, 20400, 9500], [$products['GAME-1']->price->price, $products['GAME-1']->price->special_price, $products['GAME-3']->price->price]);
         $this->assertSame(['game', 'ppob', 'digital', 'sosmed'], array_column(array_column($this->calls, 'body'), 'type'));
     }
 

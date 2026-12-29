@@ -14,7 +14,7 @@
                 </a>
                 <h1 class="sks-title">Pengaturan API</h1>
             </div>
-            <a class="sks-secondary api-doc-link" href="{{ route('docs') }}" aria-label="Dokumentasi API">
+            <a class="sks-secondary api-doc-link" href="{{ route('member.docs') }}" aria-label="Dokumentasi API">
                 <x-sks-icon name="pages" size="17" />
                 <span class="hidden sm:inline">Dokumentasi API</span>
                 <span class="sm:hidden">Panduan</span>
@@ -251,7 +251,7 @@
                 <div class="flex flex-wrap items-center gap-3 text-sm font-semibold">
                     <a class="rounded-xl bg-indigo-700 px-4 py-3 text-white hover:bg-indigo-800" href="{{ route('client.download') }}">Unduh skrip PHP</a>
                     <a class="rounded-xl border border-indigo-200 px-4 py-3 text-indigo-800 hover:bg-indigo-50" href="{{ route('client.csv') }}">Unduh CSV produk</a>
-                    <a class="px-2 py-3 text-indigo-700 hover:underline" href="{{ route('docs.topic', 'sinkron-katalog') }}">Cara memasang</a>
+                    <a class="px-2 py-3 text-indigo-700 hover:underline" href="{{ route('member.docs', 'sinkron-katalog') }}">Cara memasang</a>
                 </div>
             </section>
         @endcan

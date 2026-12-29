@@ -6,13 +6,11 @@ use App\Models\Announcement;
 use App\Models\BalanceMutation;
 use App\Models\Category;
 use App\Models\Deposit;
-use App\Models\MemberTicket;
 use App\Models\MemberTransfer;
 use App\Models\Product;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Services\AdminBulkCatalog;
-use App\Services\AdminOperations;
 use App\Services\AdminReconciliationService;
 use App\Services\AdminWebhookHistory;
 use App\Services\CompanyService;
@@ -20,11 +18,13 @@ use App\Services\Deposits\BinancePay;
 use App\Services\Deposits\DepositAmounts;
 use App\Services\Deposits\DepositSettlement;
 use App\Services\FinancialReport;
+use App\Services\H2hPricing;
 use App\Services\ServiceReadiness;
 use App\Services\Suppliers\OmnisakuDriver;
 use App\Services\Suppliers\SupplierRegistry;
 use App\Services\TradingMode;
 use App\Services\WalletService;
+use App\Support\AuditLabel;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -32,6 +32,8 @@ use Illuminate\Support\LazyCollection;
 
 class AdminPanel
 {
+    public const TREND_DAYS = 14;
+
     /** @return array{ready: int, at: ?Carbon, issue: ?string} */
     private function source(string $mode): array
     {
@@ -56,31 +58,70 @@ class AdminPanel
         // Ambil jumlah member, tiket, voucher dan deposit dalam satu kueri.
         $summary = User::where('role', 'member')
             ->selectRaw('COUNT(*) AS members, COUNT(partner_code) AS premium')
-            ->selectSub(MemberTicket::where('status', 'open')->selectRaw('COUNT(*)'), 'waiting')
             ->selectSub(MemberTransfer::where('status', 'held')->where('expires_at', '<=', now())->selectRaw('COUNT(*)'), 'overdue')
-            ->selectSub(Deposit::where('environment', $mode)->awaitingReview()->selectRaw('COUNT(*)'), 'deposits')
+            ->selectSub(DB::table('failed_jobs')->where('failed_at', '>=', now()->subDay())->selectRaw('COUNT(*)'), 'jobs')
+            ->selectSub(DB::table('webhook_deliveries')->where('updated_at', '>=', now()->subDay())->whereNull('delivered_at')
+                ->whereNull('next_retry_at')->selectRaw('COUNT(*)'), 'webhooks')
+            ->tap(fn ($query) => AdminTodo::select($query->getQuery(), $mode))
             ->toBase()->first();
         $report = new FinancialReport($filters);
+        $trend = $this->trend(clone $orders, $today);
 
         return [
-            'counts' => (clone $orders)->where('created_at', '>=', $today)->selectRaw('status, COUNT(*) AS total')->groupBy('status')->pluck('total', 'status'),
+            'counts' => end($trend)['counts'],
+            'trend' => $trend,
             'report' => $report,
             'finance' => $report->summary(),
             'operationsFrom' => $operationsFrom->copy()->timezone('Asia/Jakarta')->toDateString(),
             'stale' => $stale->count(),
-            'openAlerts' => DB::table('fraud_alerts')->whereIn('state', ['open', 'investigating'])->count(),
+            'openAlerts' => (int) $summary->fraud,
             'lastScan' => ServiceReadiness::lastScan(),
             'source' => SupplierRegistry::primary() === SupplierRegistry::OMNISAKU ? $this->source($mode) : null,
             'balance' => TradingMode::ordersEnabled() && ($snapshot['environment'] ?? null) === $mode ? $snapshot : null,
             'members' => (int) $summary->members,
             'premium' => (int) $summary->premium,
-            'waitingTickets' => (int) $summary->waiting,
+            'waitingTickets' => (int) $summary->tickets,
+            'approvals' => (int) $summary->approvals,
+            'failedJobs' => (int) $summary->jobs,
+            'failedWebhooks' => (int) $summary->webhooks,
             'overdueVouchers' => (int) $summary->overdue,
             'deposits' => (int) $summary->deposits,
             'orders' => $orders->with('user')->withServiceBrand()->where(fn ($q) => $q->where('needs_review', true)
                 ->orWhere(fn ($q) => SupplierRegistry::overdue($q)))
                 ->oldest('id')->limit(10)->get(),
         ];
+    }
+
+    /**
+     * Satu kueri untuk 14 hari kalender WIB. Batas harinya dikirim sebagai parameter, jadi tidak bergantung
+     * pada fungsi tanggal milik basis data tertentu.
+     *
+     * @return list<array{day: Carbon, counts: array<string, int>, total: int, sales: int}>
+     */
+    private function trend(Builder $orders, Carbon $today): array
+    {
+        $start = $today->copy()->subDays(self::TREND_DAYS - 1);
+        $days = [];
+        $case = '';
+        $limits = [];
+        for ($i = 0; $i < self::TREND_DAYS; $i++) {
+            $day = $start->copy()->addDays($i);
+            $days[$i] = ['day' => $day->copy()->timezone('Asia/Jakarta'), 'counts' => ['success' => 0, 'pending' => 0, 'failed' => 0], 'total' => 0, 'sales' => 0];
+            if ($i < self::TREND_DAYS - 1) {
+                $case .= " WHEN created_at < ? THEN $i";
+                $limits[] = $day->copy()->addDay();
+            }
+        }
+        $rows = $orders->where('created_at', '>=', $start)->toBase()
+            ->selectRaw("CASE$case ELSE ".(self::TREND_DAYS - 1).' END AS bucket, status, COUNT(*) AS total, SUM(price - refunded_amount) AS sales', $limits)
+            ->groupBy('bucket', 'status')->get();
+        foreach ($rows as $row) {
+            $days[$row->bucket]['counts'][$row->status] = (int) $row->total;
+            $days[$row->bucket]['total'] += (int) $row->total;
+            $days[$row->bucket]['sales'] += $row->status === 'success' ? (int) $row->sales : 0;
+        }
+
+        return $days;
     }
 
     public function announcements(): array
@@ -142,7 +183,21 @@ class AdminPanel
 
     public function orders(array $filters): array
     {
-        $query = Transaction::with('user')->withServiceBrand()->when($filters['q'] ?? null, fn ($query, $q) => $query->where(fn ($query) => $query
+        return ['orders' => $this->orderQuery($filters)->withServiceBrand()->latest('id')->paginate(20)->withQueryString()];
+    }
+
+    /** Seluruh hasil saringan, dibaca bertahap. Bukan hanya halaman yang sedang tampil. */
+    public function orderRows(array $filters): LazyCollection
+    {
+        return $this->orderQuery($filters)->lazyByIdDesc(500)->map(fn (Transaction $order) => [
+            $order->created_at->timezone('Asia/Jakarta')->format('Y-m-d H:i:s'), $order->trx_id, $order->ref_id, $order->user?->name,
+            $order->sku, $order->destination, $order->zone, $order->price, $order->cost, $order->status, $order->sn,
+        ]);
+    }
+
+    private function orderQuery(array $filters): Builder
+    {
+        return Transaction::with('user')->when($filters['q'] ?? null, fn ($query, $q) => $query->where(fn ($query) => $query
             ->where('ref_id', 'like', "%$q%")->orWhere('trx_id', 'like', "%$q%")->orWhere('destination', $q)))
             ->when($filters['status'] ?? null, fn ($query, $status) => $query->where('status', $status))
             ->when($filters['mode'] ?? null, fn ($query, $mode) => $query->where('mode', $mode))
@@ -152,8 +207,6 @@ class AdminPanel
             ->when($filters['until'] ?? null, fn ($query, $until) => $query->where('created_at', '<', Carbon::parse($until, 'Asia/Jakarta')->startOfDay()->addDay()->utc()))
             ->when($filters['review'] ?? null, fn ($query) => $query->where('needs_review', true))
             ->when($filters['stale'] ?? null, fn ($query) => SupplierRegistry::overdue($query));
-
-        return ['orders' => $query->latest('id')->paginate(20)->withQueryString()];
     }
 
     public function order(Transaction $order, bool $retryOnly = false): array
@@ -248,6 +301,15 @@ class AdminPanel
             ->when($filters['category'] ?? null, fn ($query, $category) => $query->where('category_id', (int) $category));
     }
 
+    public function categoryList(): array
+    {
+        $mode = TradingMode::current();
+
+        return ['categories' => Category::where('type', '!=', 'sandbox')->select('categories.*')
+            ->selectSub(Product::where('environment', $mode)->whereColumn('category_id', 'categories.id')->selectRaw('COUNT(*)'), 'total')
+            ->orderBy('name')->get()];
+    }
+
     private function categories()
     {
         return Category::where('type', '!=', 'sandbox')->orderBy('name')->get();
@@ -260,7 +322,8 @@ class AdminPanel
         return [
             'product' => $product?->load(['price', 'sellers' => fn ($query) => $query->orderByRaw(SupplierRegistry::RANK_SQL)
                 ->orderBy('priority')->orderBy('cost')->orderBy('id'), 'sellers.score']),
-            'categories' => $this->categories(), 'margin' => app(AdminOperations::class)->settings()['default_margin'],
+            'categories' => $this->categories(),
+            'rates' => $product ? H2hPricing::rule(H2hPricing::rules($product->environment), (string) $product->brand) : null,
             'sellerLogs' => $product ? DB::table('seller_order_logs as l')->join('users as u', 'u.id', '=', 'l.actor_id')
                 ->where('l.product_id', $product->id)->orderByDesc('l.id')->limit(20)
                 ->get(['l.id', 'l.supplier_product_id', 'l.before', 'l.after', 'l.created_at', 'u.name as actor']) : collect(),
@@ -294,7 +357,14 @@ class AdminPanel
     {
         return ['events' => DB::table('audit_logs as a')->leftJoin('users as u', 'u.id', '=', 'a.actor_id')
             ->when($filters['q'] ?? null, fn ($query, $q) => $query->where(fn ($query) => $query
-                ->where('a.action', 'like', "%$q%")->orWhere('u.name', 'like', "%$q%")))
+                ->where('a.action', 'like', "%$q%")->orWhere('u.name', 'like', "%$q%")->orWhereIn('a.action', AuditLabel::search($q))))
+            ->when($filters['group'] ?? null, fn ($query, $group) => $query->where(function ($query) use ($group) {
+                foreach (AuditLabel::GROUPS[$group][1] as $prefix) {
+                    $query->orWhere('a.action', 'like', $prefix.'%');
+                }
+            }))
+            ->when($filters['from'] ?? null, fn ($query, $from) => $query->where('a.created_at', '>=', Carbon::parse($from, 'Asia/Jakarta')->startOfDay()->utc()))
+            ->when($filters['until'] ?? null, fn ($query, $until) => $query->where('a.created_at', '<', Carbon::parse($until, 'Asia/Jakarta')->startOfDay()->addDay()->utc()))
             ->select('a.*', 'u.name as actor')->orderByDesc('a.id')->paginate(25)->withQueryString()];
     }
 }

@@ -35,27 +35,7 @@
                 <x-advantages />
                 @break
             @case('cara-kerja')
-                <section>
-                    <h2>Dari pendaftaran sampai pesanan pertama</h2>
-                    <ol class="shop-steps">
-                        @foreach ([
-                            ['user', 'Buat akun gratis', 'Daftarkan nomor WhatsApp dan email aktif. Buka tautan verifikasi di email untuk melanjutkan. Nama toko tidak wajib.', auth()->check() ? route('profile.edit') : route('register'), auth()->check() ? 'Buka profil' : 'Daftar gratis'],
-                            ['wallet', 'Isi saldo', 'Minimal deposit Rp'.number_format($minimum, 0, ',', '.').'. Periksa tagihan dan saldo bersih sebelum membayar. Saldo hanya untuk pembelian dan tidak bisa ditarik tunai.', route('status'), 'Cek status deposit'],
-                            ['order', 'Periksa dan pesan', 'Pilih produk dan isi tujuan. Periksa nominal, wilayah akun jika ada, dan total pembayaran sebelum mengonfirmasi pesanan.', route('company.page', 'produk'), 'Lihat produk'],
-                        ] as [$icon, $title, $text, $url, $link])
-                            <li>
-                                <div class="step-heading"><x-sks-icon :name="$icon" size="24" /><span>0{{ $loop->iteration }}</span></div>
-                                <h3>{{ $title }}</h3><p>{{ $text }}</p>
-                                <a class="site-text-link" href="{{ $url }}">{{ $link }} <x-sks-icon name="arrow" size="16" /></a>
-                            </li>
-                        @endforeach
-                    </ol>
-                </section>
-                <div class="prose-page">
-                    <h2>Bagaimana cara mengetahui hasilnya?</h2>
-                    <p>Buka Riwayat transaksi untuk memeriksa status, nomor seri, atau struk. Jika pesanan masih diproses, jangan pesan ulang. Jika dipastikan gagal, saldo kembali otomatis.</p>
-                    <p>Untuk bantuan, sertakan nomor referensi melalui <a href="{{ route('company.page', 'kontak') }}">formulir kontak</a>. Jangan membagikan kata sandi atau PIN.</p>
-                </div>
+                <x-company-steps :$minimum />
                 @break
             @case('produk')
                 @if ($types)
@@ -124,18 +104,7 @@
                 <x-reseller-cta />
                 @break
             @case('ketentuan')
-                <article class="prose-page">
-                    <h2>Akun dan akses</h2>
-                    <p>Gunakan email yang dapat Anda akses dan verifikasi sebelum melakukan transaksi. Simpan kata sandi dan kunci API secara rahasia. Jika akses diduga disalahgunakan, perbarui kredensial dan hubungi kami.</p>
-                    <h2>Pembelian dan saldo</h2>
-                    <p>Periksa produk, harga, ID tujuan, dan zona sebelum konfirmasi. Saldo dipotong saat pesanan diterima. Saldo dikembalikan otomatis jika pesanan dipastikan gagal. Status pending bukan kegagalan. Gunakan referensi yang sama untuk pengecekan ulang.</p>
-                    <h2>Level dan harga</h2>
-                    <p>Akun baru memakai harga Basic. Setelah satu pesanan API Production sukses, harga Spesial berlaku untuk pesanan API berikutnya. Pesanan lewat web memakai harga Basic dan mencabut level Spesial saat saldo dipotong, termasuk bila pesanan kemudian dikembalikan. Hanya admin yang dapat memulihkan level tersebut.</p>
-                    <h2 id="deposit">Deposit dan pengaduan</h2>
-                    <p>Saldo deposit digunakan untuk membeli produk SakuStok. Sisa saldo tidak dapat ditarik tunai atau dicairkan ke rekening. Pengembalian untuk pesanan yang dipastikan gagal masuk kembali ke saldo SakuStok.</p>
-                    <p>Periksa nominal, tarif layanan, total bayar, dan saldo yang akan masuk sebelum menyetujui tagihan. Biaya admin, biaya kanal pembayaran, dan kode unik yang ditampilkan ditambahkan ke total bayar. Komponen tersebut tidak menambah saldo. Potongan layanan mengurangi saldo yang masuk. Biaya pemrosesan yang menjadi tanggungan SakuStok tidak dipotong lagi dari saldo.</p>
-                    <p>Bayar tepat sesuai tagihan sebelum batas waktu. Jika nominal tidak sesuai atau saldo belum masuk, jangan membayar ulang. Pembayaran setelah kedaluwarsa memerlukan pemeriksaan admin. Sertakan referensi melalui <a href="{{ route('company.page', 'kontak') }}">formulir kontak</a>.</p>
-                </article>
+                <x-company-terms />
                 @break
             @case('privasi')
                 <article class="prose-page">

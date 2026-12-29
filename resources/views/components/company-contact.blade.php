@@ -1,4 +1,4 @@
-@props(['company'])
+@props(['company', 'panel' => false])
 <section id="kontak" class="contact">
     <div class="contact-info">
         <h2>Bantuan transaksi dan integrasi</h2>
@@ -24,7 +24,7 @@
             @endif
         </dl>
     </div>
-    <form method="POST" action="{{ route('company.contact') }}">
+    <form method="POST" action="{{ route($panel ? 'member.contact' : 'company.contact') }}">
         @csrf
         <x-bot-guard form="contact" />
         @if (session('contact_sent'))<p class="contact-sent" role="status">{{ session('contact_sent') }}</p>@endif

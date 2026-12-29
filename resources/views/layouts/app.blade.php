@@ -18,7 +18,7 @@
                     <aside role="status" class="mx-4 mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-950 sm:mx-6">
                         <strong>Akun dibekukan dan dalam mode baca-saja.</strong>
                         <p>Transaksi baru, pembayaran deposit dan akses API dinonaktifkan. Anda tetap bisa melihat riwayat, mengubah kata sandi, mengelola verifikasi dua langkah dan mencabut kunci API.</p>
-                        <a class="font-semibold underline" href="{{ route('company.page', 'kontak') }}">Hubungi dukungan untuk meninjau pembekuan dan memulihkan akses.</a>
+                        <a class="font-semibold underline" href="{{ route('member.guide', 'kontak') }}">Hubungi dukungan untuk meninjau pembekuan dan memulihkan akses.</a>
                         Jangan berikan kata sandi, kode verifikasi atau kunci API.
                     </aside>
                 @endcannot

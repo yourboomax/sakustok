@@ -50,7 +50,7 @@
         </section>
         <p class="text-sm leading-6 text-slate-600">Ada perangkat yang tidak Anda kenal?
             <a class="font-semibold text-indigo-800 underline" href="{{ route('profile.edit') }}#sandi">Ganti kata sandi</a>
-            dan <a class="font-semibold text-indigo-800 underline" href="{{ route('company.page', 'kontak') }}">hubungi admin</a>.
+            dan <a class="font-semibold text-indigo-800 underline" href="{{ route('member.guide', 'kontak') }}">hubungi admin</a>.
         </p>
     </x-member-page>
 </x-app-layout>

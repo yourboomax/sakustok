@@ -61,6 +61,12 @@ Route::prefix('deposit/verifikasi-tripay')->name('tripay.sandbox.')->controller(
 
 Route::middleware(['auth', 'verified', 'can:access-panel'])->group(function () {
     Route::view('/panduan/printer', 'member.printer')->name('tools.printer');
+    Route::prefix('panduan')->middleware('cache.headers:no_store;private')->name('member.')->group(function () {
+        Route::get('/{page}', [HomeController::class, 'guide'])->whereIn('page', ['ketentuan', 'faq', 'kontak', 'cara-kerja'])->name('guide');
+        Route::post('/kontak', [HomeController::class, 'contact'])->middleware(['throttle:5,1,contact-store', 'bot:contact'])->name('contact');
+        Route::get('/status', PublicStatusController::class)->name('status');
+        Route::view('/api/{topic?}', 'api.docs')->whereIn('topic', array_keys(Seo::DOC_TOPICS))->name('docs');
+    });
     Route::middleware('can:reseller')->group(function () {
         Route::get('/panduan/reseller', [ResellerToolController::class, 'guide'])->name('tools.guide');
         Route::get('/alat/kalkulator', [ResellerToolController::class, 'calculator'])->name('tools.calculator');

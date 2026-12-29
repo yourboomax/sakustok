@@ -57,7 +57,7 @@
     "price": 5501, "price_unit": "per_1000",
     "min_qty": 100, "max_qty": 10000, "extra_data": null
 }</code></pre>
-        <p>Contoh callback lanjutan untuk <a href="{{ route('docs.topic', 'social') }}">pesanan 333 unit</a>. Setelah Rp439 kembali ke saldo, biaya bersih menjadi Rp1.393.</p>
+        <p>Contoh callback lanjutan untuk <a href="{{ route($topicRoute, 'social') }}">pesanan 333 unit</a>. Setelah Rp439 kembali ke saldo, biaya bersih menjadi Rp1.393.</p>
         <pre><code>{
     "data": {
         "trx_id": "SKS01KCT6ZKFPE91234567890ABCE",
