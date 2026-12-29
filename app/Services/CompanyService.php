@@ -117,10 +117,12 @@ class CompanyService
     {
         $catalog = $this->catalog();
         $categories = array_intersect_key(CategoryLabel::TYPES, $catalog);
-        $counts = array_map(fn ($rows) => $rows->sum('total'), $catalog);
-        $category = $filters['kategori'] ?? null;
-        $brands = collect($category ? ($catalog[$category] ?? []) : collect($catalog)->flatten(1))
-            ->pluck('brand')->uniqueStrict()->sortBy(fn ($name) => ServiceBrand::order($name, $category))->values()->all();
+        $tabs = $catalog === [] ? [] : MemberServices::tabs($this->sellable()->whereIn('c.type', array_keys($categories))->reorder()
+            ->groupBy('c.type', 'c.slug')->get(['c.type', 'c.slug', DB::raw('COUNT(*) AS total')]));
+        [$type, $slugs, $category] = $tabs === [] ? [null, [], null] : MemberServices::resolve($filters['kategori'] ?? null, $filters['brand'] ?? '', $tabs);
+        $listed = $slugs ? GameRegion::cards($this->sellable()->whereIn('c.slug', $slugs)->orderBy('p.brand'), ['c.type', 'p.brand'])->groupBy('type')->all() : $catalog;
+        $brands = collect($type ? ($listed[$type] ?? []) : collect($catalog)->flatten(1))
+            ->pluck('brand')->uniqueStrict()->sortBy(fn ($name) => ServiceBrand::order($name, $type))->values()->all();
         $brand = in_array($filters['brand'] ?? null, $brands, true) ? $filters['brand'] : null;
         $search = $filters['q'] ?? '';
         $kind = null;
@@ -133,7 +135,8 @@ class CompanyService
             $products = new Paginated([], 0, 24);
         } else {
             $query = $this->sellable()->whereIn('c.type', array_keys($categories))
-                ->when($category, fn ($query) => $query->where('c.type', $category))
+                ->when($type, fn ($query) => $query->where('c.type', $type))
+                ->when($slugs, fn ($query) => $query->whereIn('c.slug', $slugs))
                 ->when($brand, fn ($query) => $query->where('p.brand', $brand));
             $regions = $brand ? GameRegion::totals(clone $query, $brand) : [];
             $region = isset($regions[$filters['region'] ?? '']) ? $filters['region'] : array_key_first($regions);
@@ -150,7 +153,7 @@ class CompanyService
                 ->appends(array_diff_key($filters, ['page' => true]));
         }
 
-        return compact('products', 'categories', 'counts', 'category', 'brands', 'brand', 'regions', 'region', 'kinds', 'kind', 'services', 'service', 'search');
+        return compact('products', 'categories', 'tabs', 'category', 'brands', 'brand', 'regions', 'region', 'kinds', 'kind', 'services', 'service', 'search');
     }
 
     /** @return array<string, int> jumlah layanan per jenis, hanya untuk platform sosial media */

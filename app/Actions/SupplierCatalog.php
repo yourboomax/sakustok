@@ -62,7 +62,7 @@ class SupplierCatalog
         abort_unless($offer && ! $offer->product_id && $offer->available, 404);
 
         return [
-            'offer' => $offer, 'margin' => $operations->settings()['default_margin'],
+            'offer' => $offer, 'margin' => $operations->settings()['default_margin'], 'brandNames' => AdminPanel::brandNames(),
             'categories' => Category::where('type', '!=', 'sandbox')->orderBy('name')->pluck('name', 'id')->all(),
         ];
     }

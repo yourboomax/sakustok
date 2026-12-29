@@ -1,0 +1,779 @@
+/*
+ * Ukuran ringkas untuk panel admin dan member. Dimuat terakhir supaya satu tempat ini menentukan kepadatan
+ * semua halaman. Teks isi tidak pernah di bawah 12px, dan sasaran sentuh di ponsel tetap 40px atau lebih.
+ */
+.portal-panel {
+    --sks-shadow: none;
+    --radius-card: 10px;
+    --radius-control: 7px;
+    --control: 40px;
+    font-size: 0.875rem;
+}
+body.portal-panel {
+    background: #f6f7fa;
+}
+.portal-panel > header > div {
+    height: 56px;
+}
+.portal-panel > header img,
+.portal-panel > header a > svg {
+    max-height: 34px;
+}
+
+/* Judul dan jarak */
+.portal-panel main h1 {
+    font-size: 1.22rem;
+    font-weight: 700;
+    line-height: 1.35;
+    letter-spacing: -0.02em;
+}
+.portal-panel main :is(h2, .text-lg, .text-xl) {
+    font-size: 0.95rem;
+    line-height: 1.45;
+    letter-spacing: -0.01em;
+}
+.portal-panel main h3 {
+    font-size: 0.88rem;
+    letter-spacing: 0;
+}
+.portal-panel main :is(.text-2xl, .text-3xl):not(h1) {
+    font-size: 1.2rem;
+    line-height: 1.35;
+}
+.portal-panel main p.text-sm {
+    font-size: 0.82rem;
+    line-height: 1.55;
+}
+.portal-panel :is(main, .member-page).space-y-5 > * + * {
+    margin-top: 12px;
+}
+.portal-panel main .space-y-5:not(.member-page) > * + * {
+    margin-top: 12px;
+}
+.admin-panel main {
+    padding-top: 16px;
+}
+
+/* Kartu datar */
+.portal-panel .member-card,
+.portal-panel .board-card,
+.portal-panel .admin-activity,
+.portal-panel .admin-tile,
+.portal-panel .admin-ledger,
+.portal-panel .portal-service,
+.portal-panel article.rounded-2xl,
+.portal-panel main .rounded-3xl {
+    border-radius: var(--radius-card);
+    border-color: #e4e8f0;
+    box-shadow: none;
+}
+.portal-panel .member-card {
+    padding: 14px 16px;
+}
+.portal-panel .member-card.space-y-4 > * + * {
+    margin-top: 10px;
+}
+.portal-panel .portal-hero {
+    padding: 14px 18px;
+    border-radius: var(--radius-card);
+    box-shadow: none;
+    background: #3f35b8;
+}
+.portal-panel .portal-hero :is(h1, h2, .text-3xl) {
+    margin-block: 2px;
+    font-size: 1.1rem;
+}
+.portal-panel .portal-service {
+    padding: 12px 14px;
+}
+.portal-panel .portal-service p.my-2 {
+    margin-block: 2px;
+}
+.portal-panel main :is(p, div, aside, section, pre, dialog).rounded-xl,
+.portal-panel main .rounded-2xl:not(dialog) {
+    border-radius: 8px;
+}
+.portal-panel main p.rounded-xl.p-4 {
+    padding: 9px 12px;
+}
+
+/* Tombol dan isian */
+.portal-panel :is(.sks-primary, .sks-secondary),
+.portal-panel main :is(button, a).rounded-xl {
+    min-height: var(--control);
+    padding: 7px 14px;
+    border-radius: var(--radius-control);
+    font-size: 0.82rem;
+    font-weight: 650;
+    box-shadow: none;
+}
+.portal-panel .sks-primary {
+    background: var(--sks-brand);
+}
+.portal-panel .sks-primary:hover {
+    background: #3a2fc4;
+}
+.portal-panel .sks-primary:disabled {
+    background: #8a90a5;
+}
+body.portal-panel :is(main, dialog) :is(input:not([type='checkbox'], [type='radio'], [type='hidden']), select, textarea) {
+    min-height: var(--control);
+    padding-block: 7px;
+    border-radius: var(--radius-control);
+    border-color: #ccd4e2;
+    font-size: 1rem;
+    line-height: 1.4;
+}
+.portal-panel main label :is(input, select, textarea).mt-2 {
+    margin-top: 4px;
+}
+.portal-panel main label.text-sm {
+    font-size: 0.8rem;
+}
+.portal-panel main .gap-4 {
+    gap: 12px;
+}
+.portal-panel :is(.admin-chip, .access-chip, .balance-pill) {
+    min-height: 0;
+    padding: 5px 10px;
+    border-radius: var(--radius-control);
+    font-size: 0.76rem;
+    box-shadow: none;
+}
+
+/* Sidebar */
+.portal-panel .sks-sidebar {
+    top: 56px;
+    padding: 10px;
+}
+.portal-panel .sks-nav > * + * {
+    margin-top: 1px;
+}
+.portal-panel .sks-nav > .nav-section {
+    margin: 12px 10px 3px;
+    font-size: 0.75rem;
+    font-weight: 650;
+    letter-spacing: 0;
+    text-transform: none;
+}
+.portal-panel :is(.sks-nav > a, .sks-nav > form button, .sks-nav summary, .sks-profile-menu a, .sks-profile-menu button) {
+    min-height: var(--control);
+    gap: 10px;
+    padding: 5px 10px;
+    border-radius: var(--radius-control);
+    font-size: 0.82rem;
+    font-weight: 560;
+}
+.portal-panel .sks-nav > a[aria-current] {
+    background: var(--sks-soft);
+    color: #3b2fc7;
+    box-shadow: none;
+    font-weight: 700;
+}
+.portal-panel .sks-nav > a[aria-current] svg {
+    color: #3b2fc7;
+}
+.portal-panel .sks-nav svg:not(.sks-caret) {
+    width: 17px;
+    height: 17px;
+}
+.portal-panel .sks-nav hr {
+    margin: 8px 4px;
+}
+.portal-panel .sks-subnav {
+    margin: 2px 0 4px 17px;
+    padding-left: 8px;
+}
+.portal-panel .sks-subnav a {
+    min-height: 36px;
+    padding: 4px 9px;
+    border-radius: 6px;
+    font-size: 0.8rem;
+}
+.portal-panel .menu-search {
+    margin-bottom: 6px;
+}
+.portal-panel .menu-search input[type='search'] {
+    min-height: 38px;
+    border-radius: var(--radius-control);
+}
+.portal-panel .sks-avatar {
+    width: 30px;
+    height: 30px;
+}
+.portal-panel .admin-bell {
+    width: 40px;
+    height: 40px;
+    border-radius: 9px;
+}
+
+/* Tab halaman */
+.portal-panel :is(.account-tabs, .sks-groups) a {
+    min-height: 38px;
+    padding: 6px 11px;
+    font-size: 0.8rem;
+    border-bottom-width: 2px;
+}
+.portal-panel :is(.report-periods, .mutation-types) a {
+    min-height: 36px;
+    padding: 5px 11px;
+}
+.portal-panel .admin-tabs a {
+    min-height: 38px;
+    border-radius: var(--radius-control);
+}
+
+/* Beranda member dan ringkasan admin */
+.portal-panel .member-board {
+    --gap: 12px;
+    --radius: var(--radius-card);
+}
+.portal-panel :is(.board-card, .wallet-face) {
+    padding: 14px 16px;
+}
+.admin-panel .board-card {
+    gap: 10px;
+}
+.portal-panel .wallet-face {
+    background: linear-gradient(120deg, #3f35b8, #5145eb);
+    box-shadow: none;
+}
+.portal-panel .wallet-rings {
+    display: none;
+}
+.portal-panel .board-summary > * {
+    min-height: 0;
+    gap: 12px;
+}
+.portal-panel .wallet-amount {
+    margin-top: 2px;
+    font-size: 1.55rem;
+}
+.portal-panel .wallet-links a {
+    min-height: 36px;
+    padding: 5px 13px;
+    border-radius: var(--radius-control);
+    font-size: 0.8rem;
+}
+.portal-panel .board-metrics dd {
+    margin-top: 2px;
+    font-size: 1.25rem;
+}
+.portal-panel .board-total {
+    padding-top: 9px;
+}
+.portal-panel .member-board .level-note {
+    padding: 8px 14px;
+    border-radius: var(--radius-card);
+}
+.portal-panel .board-services .board-title {
+    margin-bottom: 8px;
+}
+.portal-panel .featured-brands {
+    margin-bottom: 10px;
+    padding-bottom: 10px;
+}
+.portal-panel .featured-brands .brand-logo {
+    --logo: 42px !important;
+}
+.portal-panel .tile-grid {
+    gap: 8px;
+}
+.portal-panel .service-tile {
+    grid-template-rows: 38px auto auto;
+    gap: 4px;
+    padding: 10px 6px;
+    border-radius: 9px;
+    font-size: 0.79rem;
+}
+.portal-panel .service-tile .kind-icon {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+}
+.portal-panel .service-tile .kind-icon img {
+    width: 24px;
+    height: 24px;
+}
+.portal-panel .service-tile small {
+    font-size: 0.75rem;
+}
+.portal-panel .admin-todo a {
+    min-height: 50px;
+    padding: 7px 10px;
+    gap: 10px;
+    border-radius: 8px;
+}
+.portal-panel .admin-todo strong {
+    font-size: 0.82rem;
+}
+.portal-panel .admin-todo b {
+    font-size: 1rem;
+}
+.portal-panel .admin-todo-icon {
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+}
+.portal-panel .admin-todo-icon svg {
+    width: 16px;
+    height: 16px;
+}
+.portal-panel .admin-quick a {
+    grid-template-columns: auto minmax(0, 1fr);
+    justify-items: start;
+    align-items: center;
+    min-height: 44px;
+    padding: 7px 10px;
+    border-radius: 8px;
+    font-size: 0.8rem;
+    text-align: left;
+}
+.portal-panel .admin-figure {
+    font-size: 1.15rem;
+}
+.portal-panel .admin-tile {
+    padding: 10px 14px;
+}
+.portal-panel .admin-tile dd {
+    margin-top: 0;
+    font-size: 1.12rem;
+}
+.portal-panel .admin-ledger {
+    padding: 10px 14px;
+}
+.portal-panel :is(.admin-ledger dl > div, .admin-facts > div) {
+    padding: 5px 0;
+    font-size: 0.82rem;
+}
+.portal-panel .admin-axis {
+    height: 140px;
+}
+.portal-panel .admin-stack {
+    height: 139px;
+}
+.portal-panel .admin-bars {
+    background-position:
+        0 0,
+        0 70px,
+        0 139px;
+}
+.portal-panel .admin-tip {
+    bottom: calc(100% - 40px);
+}
+
+/* Daftar */
+.portal-panel .admin-product-row {
+    gap: 12px;
+    padding: 7px 6px;
+    font-size: 0.83rem;
+}
+.portal-panel :is(.admin-product-row, .order-service, .price-item) .brand-logo {
+    --logo: 34px !important;
+}
+.portal-panel .admin-product-row p {
+    font-size: 0.75rem;
+}
+.portal-panel .admin-row-side {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+.portal-panel .admin-row-link {
+    min-height: 32px;
+    padding: 3px 10px;
+    border-radius: 6px;
+    font-size: 0.78rem;
+}
+.portal-panel .admin-table :is(th, td) {
+    padding: 7px 10px;
+}
+.portal-panel .admin-rates > li {
+    padding: 6px 4px;
+    font-size: 0.83rem;
+}
+.portal-panel .admin-rates dl > div {
+    display: flex;
+    gap: 5px;
+    align-items: baseline;
+}
+.portal-panel .admin-audit > li {
+    gap: 3px;
+    padding: 9px 0;
+}
+.portal-panel .admin-audit dl {
+    margin-top: 2px;
+    padding: 5px 10px;
+    border-radius: 7px;
+}
+.portal-panel .admin-audit dl > div {
+    padding: 2px 0;
+}
+.portal-panel .admin-sources {
+    gap: 10px;
+}
+.portal-panel .admin-sources a {
+    min-height: 32px;
+    padding: 3px 9px;
+    border-radius: 6px;
+    font-size: 0.81rem;
+}
+.portal-panel main .divide-y > a.py-4 {
+    padding-block: 8px;
+}
+.portal-panel .price-row {
+    padding-block: 9px;
+    border-radius: 8px;
+}
+.portal-panel .sks-empty {
+    padding: 18px 12px;
+    font-size: 0.83rem;
+}
+.portal-panel .report-stats .member-card {
+    padding: 10px 14px;
+}
+
+/* Beli produk */
+.portal-panel .buy-layout {
+    gap: 12px;
+}
+.portal-panel .buy-main {
+    gap: 14px;
+}
+.buy-switch { display: none; }
+.buy-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--sks-line);
+}
+.buy-tabs a,
+.operator-list a {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 36px;
+    padding: 4px 11px;
+    border: 1px solid #dfe4ee;
+    border-radius: 7px;
+    background: #fff;
+    color: #3c4963;
+    font-size: 0.8rem;
+    font-weight: 600;
+}
+.buy-tabs a:hover,
+.operator-list a:hover {
+    border-color: #b4abff;
+    background: #f8f7ff;
+}
+.buy-tabs a[aria-current],
+.operator-list a[aria-current] {
+    border-color: var(--sks-brand);
+    background: var(--sks-soft);
+    color: #3b2fc7;
+    font-weight: 700;
+}
+.operator-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+.operator-list .brand-logo {
+    --logo: 22px !important;
+    border-radius: 5px;
+}
+.buy-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+}
+.portal-panel .buy-title h2 {
+    font-size: 1.02rem;
+    outline: none;
+}
+.buy-title p {
+    font-size: 0.78rem;
+    color: var(--sks-muted);
+}
+.buy-picker {
+    flex: 0 1 17rem;
+    margin-left: auto;
+}
+.buy-picker select {
+    width: 100%;
+}
+.buy-field {
+    display: grid;
+    gap: 5px;
+    font-size: 0.82rem;
+    font-weight: 650;
+}
+.buy-field small {
+    font-size: 0.75rem;
+    font-weight: 500;
+    color: var(--sks-muted);
+}
+.buy-step,
+.buy-field > span {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 0.84rem;
+    font-weight: 700;
+}
+:is(.buy-step, .buy-field) i {
+    display: inline-grid;
+    place-items: center;
+    width: 19px;
+    height: 19px;
+    border: 1.5px solid var(--sks-brand);
+    border-radius: 50%;
+    color: var(--sks-brand);
+    font-size: 0.7rem;
+    font-style: normal;
+    font-weight: 750;
+}
+legend.buy-step {
+    margin-bottom: 8px;
+}
+.buy-target {
+    display: grid;
+    gap: 10px;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+}
+.portal-panel .order-form {
+    gap: 12px;
+}
+.portal-panel .buy-heading {
+    margin-bottom: 6px;
+}
+.portal-panel .buy-search {
+    flex-basis: auto;
+    width: min(100%, 22rem);
+}
+.portal-panel .buy-search input[type='search'] {
+    min-height: 38px;
+    padding-left: 38px;
+    border-radius: var(--radius-control);
+    background: #fff;
+}
+.portal-panel .nominal-search {
+    margin-bottom: 8px;
+}
+.portal-panel .region-options {
+    gap: 6px;
+}
+.portal-panel .region-chip {
+    min-height: 34px;
+    padding: 3px 10px;
+    border-radius: 7px;
+    font-size: 0.79rem;
+    box-shadow: none;
+}
+.portal-panel .region-picker > p {
+    margin-top: 6px;
+    font-size: 0.77rem;
+}
+.portal-panel .mlbb-guide {
+    padding: 7px 11px;
+    border-radius: 7px;
+    font-size: 0.78rem;
+}
+.portal-panel .brand-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 6.6rem), 1fr));
+    gap: 8px;
+}
+.portal-panel .brand-card {
+    gap: 5px;
+    padding: 9px 5px;
+    border-radius: 9px;
+    font-size: 0.78rem;
+}
+.portal-panel .brand-card .brand-logo {
+    --logo: 42px !important;
+}
+.portal-panel .nominal-grid,
+.portal-panel .nominal-grid.is-short {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+}
+.portal-panel .nominal-option {
+    border-color: #cfd3f3;
+    border-radius: 8px;
+}
+.portal-panel .nominal-option:hover {
+    box-shadow: none;
+}
+.portal-panel .nominal-option:has(:checked) {
+    background: var(--sks-soft);
+    box-shadow: inset 0 0 0 1px var(--sks-brand);
+}
+.portal-panel .nominal-option > label,
+.portal-panel .is-short .nominal-option > label {
+    grid-template-columns: minmax(0, 1fr) 16px;
+    gap: 3px 8px;
+    padding: 9px 11px;
+}
+.portal-panel .nominal-option input[type='radio'] {
+    width: 16px;
+    height: 16px;
+}
+.portal-panel .nominal-name {
+    font-size: 0.82rem;
+    font-weight: 620;
+    line-height: 1.4;
+}
+.portal-panel .nominal-name .variant-summary {
+    margin-top: 0;
+    font-size: 0.75rem;
+}
+.portal-panel .nominal-amount {
+    padding-right: 48px;
+    font-size: 0.86rem;
+    font-weight: 700;
+    letter-spacing: 0;
+}
+.portal-panel .nominal-meta,
+.portal-panel .is-short .nominal-meta {
+    position: absolute;
+    right: 4px;
+    bottom: 1px;
+    min-height: 0;
+    padding: 0;
+}
+.nominal-name .stock-state {
+    display: block;
+    font-size: .75rem;
+    color: #9f1239;
+}
+.portal-panel .nominal-meta .detail-button {
+    min-height: 36px;
+    text-decoration: none;
+}
+.portal-panel .buy-summary {
+    gap: 10px;
+    font-size: 0.8rem;
+}
+
+@media (min-width: 1024px) {
+    .portal-panel {
+        --control: 34px;
+    }
+    .portal-panel .sks-sidebar {
+        height: calc(100vh - 56px);
+    }
+    body.portal-panel :is(main, dialog) :is(input:not([type='checkbox'], [type='radio'], [type='hidden']), select, textarea) {
+        font-size: 0.84rem;
+    }
+    .portal-panel .sks-nav :is(a, summary),
+    .portal-panel .sks-nav > form button {
+        min-height: 32px;
+    }
+    .portal-panel .sks-subnav a {
+        min-height: 29px;
+    }
+    .portal-panel .menu-search input[type='search'] {
+        min-height: 34px;
+    }
+}
+@media (min-width: 1180px) {
+    .portal-panel .buy-layout {
+        grid-template-columns: minmax(0, 1fr) 250px;
+    }
+}
+@media (max-width: 639px) {
+    .portal-panel .member-card {
+        padding: 12px;
+    }
+    .portal-panel .buy-switch {
+        display: grid;
+        gap: 4px;
+        font-size: .8rem;
+        font-weight: 650;
+    }
+    .buy-switch:not([x-cloak]) + .buy-tabs,
+    .portal-panel .buy-title.has-operator {
+        display: none;
+    }
+    .portal-panel .buy-tabs a { min-height: 44px; }
+    .portal-panel .operator-list a {
+        min-height: 44px;
+        padding: 4px 7px;
+    }
+    .portal-panel .buy-picker {
+        flex-basis: 100%;
+        margin-left: 0;
+    }
+    .portal-panel .nominal-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .portal-panel .nominal-grid.is-short {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .portal-panel .tile-grid[data-size] {
+        --cols: 3;
+    }
+    .portal-panel .service-tile {
+        overflow-wrap: anywhere;
+        padding: 7px 3px;
+        font-size: 0.75rem;
+    }
+    .portal-panel .service-tile small {
+        display: none;
+    }
+    .portal-panel .admin-todo {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+    }
+    .portal-panel .admin-todo a {
+        grid-template-columns: minmax(0, 1fr) auto;
+    }
+    .portal-panel .admin-todo .admin-todo-icon {
+        display: none;
+    }
+    .portal-panel .admin-todo small {
+        display: none;
+    }
+}
+
+.portal-panel .product-selector {
+    display: grid;
+    align-items: end;
+    gap: 10px;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+}
+.product-selector label:has(select[name='product']) { grid-column: span 2; }
+@media (max-width: 700px) {
+    .portal-panel .product-selector { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .product-selector .sks-secondary { min-height: 40px; }
+}
+@media (min-width: 640px) {
+    .admin-panel article.admin-product-row { grid-template-columns: auto minmax(0, 1.4fr) minmax(0, 1fr) auto; }
+}
+
+.portal-panel .buy-field select { min-width: 0; max-width: 100%; }
+.portal-panel .buy-field input { width: 100%; }
+.portal-panel .nominal-grid:not(.is-short) { grid-auto-rows: auto; }
+@media (pointer: coarse) {
+    .portal-panel :is(.admin-row-link, .admin-sources a, .sks-nav > a, .sks-subnav a, .sks-nav summary, .sks-primary, .sks-secondary, .operator-list a, .buy-tabs a, .admin-tabs a) { min-height: 44px; }
+}
+@media (max-width: 639px) {
+    .portal-panel .admin-table :is(th, td) { padding: 0; }
+    .portal-panel .admin-product-row { gap: 6px 9px; }
+    .portal-panel .admin-product-row > .admin-row-side { flex-wrap: wrap; gap: 4px; }
+    .portal-panel .brand-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .portal-panel .buy-layout .order-form label { min-width: 0; }
+    .portal-panel .nominal-option > label, .portal-panel .is-short .nominal-option > label { padding-inline: 7px; gap: 6px 3px; }
+    .portal-panel .nominal-amount { padding-right: 44px; font-size: .81rem; }
+    .portal-panel .nominal-meta .detail-button { font-size: .75rem; min-height: 34px; }
+    .portal-panel .nominal-meta, .portal-panel .is-short .nominal-meta { right: 2px; }
+    .portal-panel .nominal-option:has(.nominal-amount.is-wide) > label { padding-bottom: 32px; }
+    .portal-panel .nominal-amount.is-wide { padding-right: 0; }
+}
+
+@media (max-width: 359px) {
+    .portal-panel .is-short .nominal-option > label { padding-bottom: 32px; }
+    .portal-panel .is-short .nominal-amount { padding-right: 0; }
+}

@@ -1,4 +1,4 @@
-@props(['categories', 'counts', 'brands', 'brand', 'regions', 'region', 'kinds', 'kind', 'services', 'service', 'search', 'member' => false])
+@props(['tabs', 'category', 'brands', 'brand', 'regions', 'region', 'kinds', 'kind', 'services', 'service', 'search', 'member' => false])
 @use('App\Support\ServiceBrand')
 @use('App\Support\GameRegion')
 <form method="GET" data-live-filter>
@@ -8,10 +8,12 @@
         <label>Kategori
             <select name="kategori" class="select-control">
                 <option value="">Semua kategori</option>
-                @foreach ($categories as $type => $label)
-                    @continue(empty($counts[$type]) && request('kategori') !== $type)
-                    <option value="{{ $type }}" @selected(request('kategori') === $type)>{{ $label }} ({{ number_format($counts[$type] ?? 0, 0, ',', '.') }})</option>
+                @foreach ($tabs as $tab)
+                    @continue($tab['count'] === 0 && $category !== $tab['value'])
+                    <option value="{{ $tab['value'] }}" @selected($category === $tab['value'])>{{ $tab['title'] }} ({{ number_format($tab['count'], 0, ',', '.') }})</option>
                 @endforeach
+                {{-- Tautan lama menyebut jenis utama tanpa bagiannya. --}}
+                @if ($category && ! in_array($category, array_column($tabs, 'value'), true))<option value="{{ $category }}" selected>Semua {{ mb_strtolower(\App\Support\CategoryLabel::TYPES[$category] ?? $category) }}</option>@endif
             </select>
         </label>
         <label>Layanan

@@ -3,10 +3,9 @@
 namespace App\Http\Requests\Admin;
 
 use App\Services\H2hPricing;
-use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Validator;
 
-class BrandMarkupRequest extends FormRequest
+class BrandMarkupRequest extends CatalogChangeRequest
 {
     protected $redirectRoute = 'admin.pricing.index';
 
@@ -18,7 +17,7 @@ class BrandMarkupRequest extends FormRequest
             'brand' => ['required', 'string', 'max:100'],
             'basic' => $percent,
             'special' => $percent,
-            'password' => $this->routeIs('admin.pricing.preview') ? ['exclude'] : ['required', 'current_password'],
+            'password' => $this->passwordRules(),
         ];
     }
 

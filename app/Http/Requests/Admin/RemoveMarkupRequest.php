@@ -2,15 +2,13 @@
 
 namespace App\Http\Requests\Admin;
 
-use Illuminate\Foundation\Http\FormRequest;
-
-class RemoveMarkupRequest extends FormRequest
+class RemoveMarkupRequest extends CatalogChangeRequest
 {
     protected $redirectRoute = 'admin.pricing.index';
 
     public function rules(): array
     {
-        return ['brand' => ['required', 'string', 'max:100'], 'password' => ['required', 'current_password']];
+        return ['brand' => ['required', 'string', 'max:100'], 'password' => $this->passwordRules()];
     }
 
     public function messages(): array

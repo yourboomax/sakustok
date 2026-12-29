@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\PublicCatalogRequest;
 use App\Services\CompanyService;
+use App\Services\MemberServices;
 use App\Support\GameRegion;
 use App\Support\Seo;
 use App\Support\ServiceBrand;
@@ -96,7 +97,7 @@ class PublicCatalogController extends Controller
             'services' => $services, 'service' => $service,
             'kinds' => $kinds, 'kind' => $kind, 'search' => $search,
             'regions' => $regions, 'region' => $region,
-            'brand' => ['key' => $found['brand'], 'type' => $found['type'], 'url' => $brandUrl],
+            'brand' => ['key' => $found['brand'], 'type' => $found['type'], 'filter' => MemberServices::priceFilter($found['type'], $found['slug']), 'url' => $brandUrl],
         ]);
     }
 }

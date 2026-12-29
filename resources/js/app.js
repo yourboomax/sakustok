@@ -7,6 +7,13 @@ import depositForm, { depositTracker, depositPopup, paymentCode } from './deposi
 import Alpine from 'alpinejs';
 import focus from '@alpinejs/focus';
 
+document.addEventListener('change', (event) => {
+    if (!event.target.matches('[data-select-all]')) return;
+    event.target.form.querySelectorAll('[data-product]').forEach((item) => {
+        item.checked = event.target.checked;
+    });
+});
+
 Alpine.plugin(focus);
 Alpine.data('adminNotifications', adminNotifications);
 Alpine.data('orderForm', orderForm);

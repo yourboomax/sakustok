@@ -40,6 +40,7 @@ final class AuditLabel
         'network.joined' => 'Member bergabung sebagai downline', 'network.left' => 'Member keluar dari downline',
         'pricing.applied' => 'Harga diperbarui sesuai margin', 'pricing.brand_removed' => 'Margin khusus merek dihapus', 'pricing.brand_updated' => 'Margin diubah',
         'product.archived' => 'Produk diarsipkan', 'product.bulk_updated' => 'Produk diubah massal', 'product.category_held' => 'Produk ditahan untuk kurasi',
+        'product.transfer_classified' => 'Pulsa transfer dipisahkan dari pulsa reguler',
         'product.restored' => 'Produk dipulihkan', 'product.saved' => 'Produk disimpan', 'reconciliation.reported' => 'Nominal rekonsiliasi dicatat', 'security.pin_changed' => 'PIN keamanan diubah',
         'seller.package_changed' => 'Kode pemasok berganti paket', 'seller.priority.restored' => 'Prioritas seller dipulihkan', 'seller.saved' => 'Seller disimpan',
         'settings.updated' => 'Pengaturan situs diubah', 'supplier.balance' => 'Saldo pemasok diperiksa', 'ticket.closed' => 'Tiket ditutup', 'ticket.replied' => 'Tiket dibalas',

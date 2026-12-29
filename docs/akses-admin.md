@@ -18,6 +18,12 @@ Secara bawaan, admin harus memasang autentikator sebelum membuka panel. Admin ya
 - Untuk menunda pendaftaran baru bagi admin saat menguji deposit dengan pesanan aktif, gunakan `ADMIN_2FA_REQUIRED=before_deposits` lalu muat ulang cache konfigurasi. Admin yang belum memasang autentikator masuk dengan sandi melalui pintu admin privat. Menu pemasangan disembunyikan dan kunci lama yang belum dikonfirmasi tidak dapat digunakan. 2FA member tetap opsional. Tindakan yang memerlukan kode tetap ditolak tanpa autentikator.
 - Kembalikan `ADMIN_2FA_REQUIRED=true` dan muat ulang cache untuk melanjutkan pemasangan. Kewajiban juga kembali otomatis jika mode TriPay produksi dinyalakan atau saklar deposit diaktifkan. Siapkan dua admin dengan 2FA untuk persetujuan dua orang dan pemulihan.
 
+## Konfirmasi untuk pengelolaan katalog
+
+Admin yang telah melewati 2FA dapat memakai satu konfirmasi sandi untuk margin, prioritas dan pemetaan seller, impor, dan aksi massal selama 15 menit dalam sesi yang sama. Pratinjau tidak membutuhkan sandi dan tidak membuka akses untuk menyimpan. Menyimpan tanpa mengetik sandi lagi tidak memperpanjang batas waktu. Setelah berganti sesi, sandi, atau autentikator, konfirmasi ulang diperlukan.
+
+Konfirmasi katalog tidak berlaku untuk koreksi saldo, pembayaran, penanganan transaksi, undangan admin, atau keamanan akun. Verifikasi sandi, OTP, dan persetujuan admin kedua tetap berlaku sesuai tindakan.
+
 ## Menambah admin di panel
 
 Buka **Sistem → Pengguna admin** lewat sesi admin yang sudah melewati 2FA. Masukkan nama dan alamat email baru khusus admin, lalu konfirmasi dengan sandi dan kode autentikator Anda. Semua admin memiliki akses penuh. Akun member tidak dapat diubah menjadi admin melalui undangan.

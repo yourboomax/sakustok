@@ -1,7 +1,7 @@
 <x-admin.layout title="Arsip produk" description="Produk di sini tidak tampil di katalog dan tidak bisa dibeli.">
     <x-slot:actions><a class="sks-secondary" href="{{ route('admin.products.index') }}"><x-sks-icon name="layers" size="17" />Daftar produk</a></x-slot:actions>
     <x-admin.card>
-        <x-admin.filter label="SKU, merek, atau nama" :categories="$categories" />
+        <x-admin.product-filter :$picker :$categories />
         <div class="divide-y">
             @forelse ($products as $product)
                 <form action="{{ route('admin.products.restore', $product->id) }}" method="POST" class="flex flex-wrap items-center justify-between gap-3 py-4 text-sm">

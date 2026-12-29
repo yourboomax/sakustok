@@ -12,6 +12,6 @@
     @endif
     <x-admin.field name="priority" type="number" label="Prioritas" min="1" max="9999" :value="$seller?->priority ?? 100" />
     <x-admin.field name="is_blocked" label="Akses seller" :value="(int) $seller?->is_blocked" :options="[0 => 'Izinkan', 1 => 'Blokir']" />
-    <x-admin.field name="password" label="Kata sandi admin" type="password" />
+    <x-admin.catalog-confirmation />
     <x-admin.button>Simpan pemetaan</x-admin.button>
 </form>

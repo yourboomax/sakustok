@@ -53,7 +53,7 @@
             <section class="type-section" data-live data-live-top>
                 <div class="shop-heading">
                     <h2 tabindex="-1" data-live-focus>{{ $services ? 'Layanan per 1.000' : 'Pilihan nominal' }} @if ($region) · {{ GameRegion::label($region, $brand['key']) }} @endif</h2>
-                    <a class="site-text-link" href="{{ route('prices.public', array_filter(['kategori' => $brand['type'], 'brand' => $brand['key'], 'region' => $region, 'jenis_paket' => $kind, 'tipe' => $service, 'q' => $search], fn ($value) => filled($value))) }}">Daftar harga <x-sks-icon name="arrow" size="16" /></a>
+                    <a class="site-text-link" href="{{ route('prices.public', array_filter(['kategori' => $brand['filter'], 'brand' => $brand['key'], 'region' => $region, 'jenis_paket' => $kind, 'tipe' => $service, 'q' => $search], fn ($value) => filled($value))) }}">Daftar harga <x-sks-icon name="arrow" size="16" /></a>
                 </div>
                 @if (count($regions) > 1)
                     <nav class="region-options" aria-label="Wilayah akun" data-live-links>

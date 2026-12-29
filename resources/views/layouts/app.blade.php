@@ -11,7 +11,7 @@
     </head>
     <body class="portal-panel min-h-screen font-sans antialiased{{ request()->routeIs('orders.show', 'tools.printer') ? ' receipt-page' : '' }}" x-data="{ menu: false }" @keydown.escape.window="menu = false">
         @include('layouts.navigation')
-        <div class="mx-auto grid max-w-screen-2xl lg:grid-cols-[248px_minmax(0,1fr)]">
+        <div class="mx-auto grid max-w-screen-2xl lg:grid-cols-[222px_minmax(0,1fr)]">
             <x-member-sidebar />
             <main class="min-w-0 pb-24 lg:pb-10">
                 @cannot('active-account')

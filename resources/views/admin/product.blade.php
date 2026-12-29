@@ -31,7 +31,7 @@
             <div class="grid items-end gap-4 sm:grid-cols-2">
                 @unless ($product)<x-admin.field name="sku" label="SKU internal" :value="old('sku')" maxlength="64" />@endunless
                 <x-admin.field name="name" label="Nama produk" :value="old('name', $product?->name)" />
-                <x-admin.field name="brand" label="Merek" :value="old('brand', $product?->brand)" />
+                <x-admin.brand-field :brands="$brandNames" :value="$product?->brand" />
                 <x-admin.field name="category_id" label="Kategori" :options="['' => 'Pilih kategori'] + $categories->pluck('name', 'id')->all()" :value="old('category_id', $product?->category_id)" />
                 <x-admin.field name="process_estimate" type="number" label="Estimasi proses (menit)" :value="old('process_estimate', $product?->process_estimate)" min="1" max="65535" :required="false" />
                 @foreach (['description' => ['Deskripsi produk', 1000], 'notes' => ['Catatan untuk pembeli', 500]] as $field => [$label, $limit])

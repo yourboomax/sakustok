@@ -1,5 +1,5 @@
 @props(['heading', 'description' => null])
-<div class="member-page mx-auto max-w-6xl space-y-5 px-4 pt-5 sm:px-6" data-live>
+<div class="member-page mx-auto max-w-6xl space-y-5 px-4 pt-4 sm:px-5" data-live>
     <div class="flex flex-wrap items-end justify-between gap-3">
         <div class="min-w-0">
             <h1 class="break-words text-2xl font-bold tracking-tight">{{ $heading }}</h1>

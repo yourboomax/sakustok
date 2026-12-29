@@ -24,7 +24,7 @@
                 <div class="grid gap-4 sm:grid-cols-2">
                     <x-admin.field name="sku" label="SKU internal" maxlength="64" :value="old('sku')" />
                     <x-admin.field name="name" label="Nama untuk member" maxlength="120" :value="old('name')" />
-                    <x-admin.field name="brand" label="Merek publik" maxlength="100" :value="old('brand')" />
+                    <x-admin.brand-field :brands="$brandNames" label="Merek publik" />
                     <x-admin.field name="category_id" label="Kategori internal" :value="old('category_id')" :options="['' => 'Pilih kategori'] + $categories" />
                     @if ($format)
                         <div class="text-sm">
@@ -49,7 +49,7 @@
                     </label>
                 @endif
             </fieldset>
-            <x-admin.field name="password" type="password" label="Kata sandi admin" />
+            <x-admin.catalog-confirmation />
             <x-admin.button x-bind:disabled="sent">Simpan pemetaan</x-admin.button>
         </form>
     </x-admin.card>

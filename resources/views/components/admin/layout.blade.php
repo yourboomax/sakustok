@@ -74,7 +74,7 @@
             </div>
         </div>
     </header>
-    <div class="mx-auto max-w-screen-2xl lg:grid lg:grid-cols-[260px_minmax(0,1fr)]">
+    <div class="mx-auto max-w-screen-2xl lg:grid lg:grid-cols-[222px_minmax(0,1fr)]">
         <button x-cloak x-show="open" class="fixed inset-0 z-10 bg-slate-950/50 lg:hidden" @click="open = false" aria-label="Tutup menu"></button>
         <aside id="admin-menu" class="sks-sidebar fixed bottom-0 top-16 z-20 hidden w-72 max-w-[86vw] overflow-y-auto border-r border-indigo-100 bg-white p-4 lg:sticky lg:block lg:h-[calc(100vh-4rem)] lg:w-full" :class="{'!block':open}">
             <div x-data="menuFinder" x-id="['menu-results']" class="menu-finder" @keydown.escape="if (query) { $event.stopPropagation(); clear() }">
