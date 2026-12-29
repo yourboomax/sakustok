@@ -26,18 +26,20 @@ Konfirmasi katalog tidak berlaku untuk koreksi saldo, pembayaran, penanganan tra
 
 ## Menambah admin di panel
 
-Buka **Sistem → Pengguna admin** lewat sesi admin yang sudah melewati 2FA. Masukkan nama dan alamat email baru khusus admin, lalu konfirmasi dengan sandi dan kode autentikator Anda. Semua admin memiliki akses penuh. Akun member tidak dapat diubah menjadi admin melalui undangan.
+Buka **Sistem → Pengguna admin** lewat sesi admin yang sudah melewati 2FA. Masukkan nama, alamat email baru khusus admin, dan sandi Anda. Mengirim undangan atau pemberitahuan tidak meminta kode autentikator lagi. Semua admin memiliki akses penuh. Akun member tidak dapat diubah menjadi admin melalui undangan.
 
-- Jika baru ada satu admin, ia dapat mengundang satu rekan. Jika sudah ada dua atau lebih, admin lain harus menyetujui setiap pengajuan dari halaman yang sama dalam 24 jam. Setiap keputusan memerlukan kode baru.
+- Selama hanya ada satu admin, hanya satu undangan boleh mendapat kode aktivasi langsung. Pengajuan lain tetap dapat dibuat. Setelah ada dua admin, setiap pengajuan baru memerlukan persetujuan admin lain dalam 24 jam. Persetujuan dan pembatalan tetap memerlukan sandi dan kode autentikator baru.
+- Saat pengajuan perlu persetujuan, calon admin langsung mendapat email pemberitahuan tanpa kode atau akses. Pengiriman ini tidak mengikuti pilihan email pribadi admin. Jika belum ada pemeriksa yang siap, admin kedua harus memasang autentikator terlebih dahulu.
+- Untuk pengajuan lama yang belum diberi tahu, pengaju dapat memilih **Kirim pemberitahuan** di Undangan aktif. Jika pengiriman belum terkonfirmasi, pilih **Coba kirim lagi**. Pemberitahuan tidak memperpanjang masa berlaku dan tidak memberikan izin aktivasi.
 - Setelah disetujui, penerima memperoleh kode sekali pakai melalui email. Kode berlaku 24 jam, tidak masuk URL dan hanya disimpan sebagai hash. Membatalkan undangan, mengubah kata sandi atau autentikator pemberi izin, serta membekukan akun pemberi izin akan menggagalkan aktivasi.
 - Penerima membuka halaman aktivasi di luar sesi lain, memakai email, kode dan sandi baru, lalu menyimpan alamat masuk privat yang terbuka setelah berhasil. Masuk dengan sandi tersebut dan daftarkan autentikator sendiri. Jangan meneruskan kode atau alamat masuk melalui obrolan.
-- Jika alamat keliru, batalkan undangan aktif dan ajukan ulang. Kegagalan pengiriman membatalkan kode. Riwayat pengajuan, persetujuan, pembatalan dan pembuatan akun tercatat di log audit.
+- Jika alamat keliru, batalkan undangan aktif dan ajukan ulang. Kegagalan pengiriman kode aktivasi membatalkan kode. Kegagalan pemberitahuan awal tidak membatalkan pengajuan. Riwayat pengajuan, pengiriman email, persetujuan, pembatalan dan pembuatan akun tercatat di log audit.
 
 Formulir undangan memakai `/register/undangan-admin`. Periksa respons pertama tanpa cookie setelah mengganti hosting atau konfigurasi proxy. Pastikan header `Cache-Control` berisi `no-store` dan proxy melewati cache untuk alamat ini. Alamat lama hanya mengarahkan ke formulir dan mengabaikan parameter URL.
 
 ## Email dan aktivitas terbaru
 
-Gunakan SMTP berdomain sendiri dengan TLS, nama pengirim SakuStok dan alamat no-reply. Simpan kredensial hanya di konfigurasi privat. Pengiriman undangan berlangsung langsung setelah persetujuan tersimpan. Pengiriman notifikasi memakai antrean `webhooks` dengan tiga percobaan. Worker harus melayani antrean itu. Kegagalan email tidak membatalkan transaksi atau deposit.
+Gunakan SMTP berdomain sendiri dengan TLS, nama pengirim SakuStok dan alamat no-reply. Simpan kredensial hanya di konfigurasi privat. Pemberitahuan untuk calon admin dikirim setelah pengajuan tersimpan, sedangkan kode aktivasi dikirim setelah persetujuan tersimpan. Keduanya dikirim langsung. Catatan terkirim berarti server email menerima pesan, bukan jaminan pesan masuk kotak utama. Notifikasi untuk anggota tim memakai antrean `webhooks` dengan tiga percobaan. Worker harus melayani antrean itu. Kegagalan email tidak membatalkan transaksi atau deposit.
 
 Notifikasi admin aktif secara bawaan di produksi. Gunakan `ADMIN_NOTIFICATIONS_ENABLED=false` untuk menjeda pemberitahuan operasional baru. Perbarui cache konfigurasi dan muat ulang worker setelah perubahan. Setiap admin dapat memilih email di **Pengguna admin → Notifikasi email saya**. Email hanya diberikan ke admin aktif terverifikasi dan diperiksa kembali saat antrean berjalan. Pesanan masuk, deposit berhasil, kasus tinjauan, tiket, persetujuan dan verifikasi member memiliki pilihan tersendiri. Status pesanan berhasil dan permintaan deposit baru tampil di panel saja.
 
