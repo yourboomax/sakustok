@@ -74,7 +74,7 @@ php artisan schedule:work
 
 Daftar dan verifikasi akun uji. Bila email diarahkan ke log lokal, gunakan tautan di log tanpa membagikannya. Dari menu integrasi, unduh CSV daftar harga atau gunakan skrip CLI untuk membuat katalog JSON privat. Halaman **Status layanan** membedakan kesiapan pembelian dan deposit.
 
-> **Versi pengembangan, bukan rilis transaksi nyata.** Transaksi API pengembangan memakai produk simulasi. Untuk pengujian, periksa pula [aktivasi dan kuota deposit](docs/aktivasi-dan-kuota-deposit.md).
+> **Instalasi lokal hanya untuk pengembangan.** Layanan produksi berjalan di [sakustok.id](https://sakustok.id), dengan ketersediaan terbaru di [Status layanan](https://sakustok.id/status). Jangan memakai kredensial atau basis data produksi di komputer lokal. Transaksi API pengembangan memakai produk simulasi. Untuk pengujian, periksa pula [aktivasi dan kuota deposit](docs/aktivasi-dan-kuota-deposit.md).
 
 ### Catatan pengelolaan
 
