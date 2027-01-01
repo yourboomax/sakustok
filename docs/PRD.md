@@ -1,5 +1,24 @@
 # PRD SakuStok: Platform H2H Produk Digital
 
+[Beranda](../README.md) · [Diagram dan ERD](DIAGRAM.md)
+
+> **Catatan retrospektif.** Ringkasan berikut disusun dari produk yang sudah dibangun. Spesifikasi asli tetap di bawah. “Sudah ada” berarti ada implementasi di repositori, bukan pengesahan transaksi nyata.
+
+**Masalah dan tujuan.** Reseller perlu menerima hasil yang konsisten ketika permintaan terputus. Dari panel atau API, pilih produk, kirim referensi dan tujuan, lalu cocokkan hasil dengan mutasi saldo. Lihat bagian 3 untuk alur lengkap dan bagian 5 untuk aturan bisnis.
+
+| Kebutuhan | Status | Rujukan |
+| --- | --- | --- |
+| Mencari produk dan menyimpan favorit | Sudah ada | [Tes panel](../tests/Feature/ResellerTest.php) |
+| Membuat dan melacak deposit | Sudah ada | [Deposit](deposit.md) |
+| Mencegah debit ganda untuk referensi yang sama | Sudah ada | [Tes H2H](../tests/Feature/H2hTest.php) |
+| Memeriksa hasil dan pengiriman webhook | Sudah ada | [Monitor webhook](../tests/Feature/WebhookMonitorTest.php) |
+| Menarik saldo ke rekening | Belum ada | Batasan versi pertama, bagian 1 |
+
+- **Konsistensi:** [pemroses](../app/Services/TransactionProcessor.php) memeriksa transaksi yang belum pasti. [Layanan saldo](../app/Services/WalletService.php) mencatat pengembalian setelah kegagalan final.
+- **Pemisahan akun:** [riwayat transaksi](../tests/Feature/MemberOrderTrackingTest.php) hanya dapat diperiksa pemiliknya.
+
+---
+
 Versi 1.0, 18 Desember 2026. Aturan level, Premium dan deposit diperbarui pada 27 Desember 2026, sumber produk pada 28 Desember 2026.
 Lihat [alur H2H bersama Omnisaku](h2h-omnisaku.md) untuk pemisahan akun kerjasama, margin, dan akses member.
 Sumber: Proposal SakuStok v1.0 (16 Desember 2026), disusun ulang untuk agent pengembang.
