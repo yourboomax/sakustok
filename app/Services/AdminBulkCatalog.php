@@ -50,7 +50,7 @@ class AdminBulkCatalog
             if ($violations->isNotEmpty()) {
                 $message = $violations->where('price_invalid', true)->isNotEmpty()
                     ? 'Harga hasil markup harus antara Rp1 dan Rp10.000.000.000.'
-                    : $violations->count().' produk akan dijual di bawah modal seller ditambah margin minimum. Perbaiki harga atau nonaktifkan produk itu.';
+                    : $violations->count().' produk akan dijual di bawah modal seller ditambah marginnya. Perbaiki harga atau nonaktifkan produk itu.';
                 throw new H2hException('22', $message);
             }
             $blocked = $rows->where('blocked', true);

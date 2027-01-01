@@ -15,7 +15,7 @@
             @endif
         </div>
         @if ($user->h2h_level === 'revoked')
-            <a class="inline-flex min-h-11 items-center font-semibold text-indigo-800 hover:underline" href="{{ route('company.page', 'kontak') }}">Hubungi admin</a>
+            <a class="inline-flex min-h-11 items-center font-semibold text-indigo-800 hover:underline" href="{{ route('member.guide', 'kontak') }}">Hubungi admin</a>
         @elseif (! $user->isFrozen())
             <a class="inline-flex min-h-11 items-center font-semibold text-indigo-800 hover:underline" href="{{ route('credentials.index') }}">Pengaturan API <span aria-hidden="true">&nbsp;→</span></a>
         @endif

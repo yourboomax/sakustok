@@ -31,7 +31,7 @@ class SandboxPlayground
         } elseif ($action === 'products') {
             $data = [];
             foreach (MockDriver::PRODUCTS as $sku => [$name, $cost]) {
-                $data[] = compact('sku', 'name') + ['brand' => 'Development', 'region' => null, 'needs_zone' => false,
+                $data[] = compact('sku', 'name') + ['brand' => 'Development', 'region' => null, 'nominal' => null, 'needs_zone' => false,
                     'category' => 'sandbox', 'price' => $cost + 500, 'status' => 'active'];
             }
             $hint = 'SKU Development menentukan hasil transaksi. Pilih transaksi untuk melihat alurnya.';

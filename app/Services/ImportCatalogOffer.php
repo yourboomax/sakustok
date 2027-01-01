@@ -69,6 +69,12 @@ class ImportCatalogOffer
                         throw new H2hException('22', 'Kategori perlu kurasi. Gunakan SKU baru atau SKU nonaktif yang terkunci tanpa pengaktifan otomatis.');
                     }
                 }
+                if (($terms['type'] ?? null) === 'sosmed') {
+                    if ($input['target'] !== 'new' || $product->category()->value('type') !== 'social') {
+                        throw new H2hException('23', 'Gunakan SKU baru dengan kategori Sosial Media.');
+                    }
+                    $product->update(OmnisakuOffer::attributes($terms));
+                }
                 $priority = 1 + (int) $product->sellers()->max('priority');
                 if ($priority > 9999) {
                     throw new H2hException('22', 'Atur ulang prioritas seller sebelum menambahkan pemetaan.');

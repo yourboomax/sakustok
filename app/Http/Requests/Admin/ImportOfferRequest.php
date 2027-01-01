@@ -2,10 +2,9 @@
 
 namespace App\Http\Requests\Admin;
 
-use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
-class ImportOfferRequest extends FormRequest
+class ImportOfferRequest extends CatalogChangeRequest
 {
     public function rules(): array
     {
@@ -20,7 +19,7 @@ class ImportOfferRequest extends FormRequest
             'category_id' => ['exclude_unless:target,new', 'required', 'integer', Rule::exists('categories', 'id')->whereNot('type', 'sandbox')],
             'needs_zone' => ['exclude_unless:target,new', 'required', 'boolean'],
             'margin' => ['exclude_unless:target,new', 'required', 'integer', 'between:0,1000000000'],
-            'password' => ['required', 'current_password'],
+            'password' => $this->passwordRules(),
         ];
     }
 

@@ -71,6 +71,9 @@ trait FakesOmnisaku
                 return Http::failedConnection()($request);
             }
             [$status, $data] = $answer;
+            if (is_string($data)) {
+                return Http::response($data, $status, ['Content-Type' => 'text/html']);
+            }
 
             return Http::response($status < 300 ? ['success' => true, 'environment' => $this->environment, ...$data] : ['success' => false, ...$data], $status);
         }]);

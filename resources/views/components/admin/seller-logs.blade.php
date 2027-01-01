@@ -24,7 +24,7 @@
                     <input type="hidden" name="log" value="{{ $log->id }}">
                     <input type="hidden" name="request_id" value="{{ (string) \Illuminate\Support\Str::uuid() }}">
                     <x-admin.field name="reason" label="Alasan pemulihan" minlength="5" maxlength="200" />
-                    <x-admin.field name="password" label="Kata sandi admin" type="password" />
+                    <x-admin.catalog-confirmation />
                     <x-admin.button>Pulihkan prioritas {{ $before[$id] }}</x-admin.button>
                 </form>
             @else

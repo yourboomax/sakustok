@@ -13,13 +13,18 @@ use App\Services\CatalogService;
 use App\Services\Deposits\BinancePay;
 use App\Services\Deposits\DepositMethods;
 use App\Services\Deposits\DepositService;
+use App\Services\Deposits\TripayChannels;
+use App\Services\Deposits\TripaySandbox;
+use App\Services\H2hException;
 use App\Services\MemberInsights;
 use App\Services\MemberServices;
 use App\Services\ResellerTools;
 use App\Services\TradingMode;
+use App\Services\VariantFilter;
 use App\Services\WalletService;
 use App\Support\GameRegion;
 use App\Support\ProductInputProfile;
+use App\Support\ProductVariant;
 use App\Support\ServiceBrand;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
@@ -54,10 +59,10 @@ class MemberPanel
     {
         $today = now('Asia/Jakarta')->startOfDay()->utc();
         $stats = $this->orders($user)->where('created_at', '>=', $today)
-            ->selectRaw("COUNT(*) AS total, SUM(CASE WHEN status = 'success' THEN 1 ELSE 0 END) AS success, SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pending, SUM(CASE WHEN status = 'success' THEN price ELSE 0 END) AS spent")
+            ->selectRaw("COUNT(*) AS total, SUM(CASE WHEN status = 'success' THEN 1 ELSE 0 END) AS success, SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pending, SUM(CASE WHEN status = 'success' THEN ".Transaction::NET_PRICE.' ELSE 0 END) AS spent')
             ->first();
         $walletToday = BalanceMutation::where('user_id', $user->id)->where('created_at', '>=', $today)
-            ->selectRaw("SUM(CASE WHEN type = 'adjustment' THEN amount ELSE 0 END) AS adjustment, SUM(CASE WHEN type = 'refund' THEN amount ELSE 0 END) AS refund")->first();
+            ->selectRaw("SUM(CASE WHEN type = 'adjustment' THEN amount ELSE 0 END) AS adjustment, SUM(CASE WHEN type IN ('refund', 'partial_refund') THEN amount ELSE 0 END) AS refund")->first();
         $tiles = MemberServices::tiles();
         $balance = $this->wallet->amount($user->id);
 
@@ -113,25 +118,40 @@ class MemberPanel
             : null;
         $category = $selected['category'] ?? $filters['layanan'] ?? null;
         $category = array_key_exists((string) $category, self::CATEGORIES) ? $category : array_key_first(self::CATEGORIES);
-        $catalog = $this->catalog->brands('production');
-        $section = ! $selected ? ($filters['jenis'] ?? null) : null;
-        if ($section && MemberServices::SECTIONS[$section][1] !== $category) {
+        $tabs = MemberServices::tabs();
+        $wanted = $selected['brand'] ?? $filters['brand'] ?? '';
+        $section = $selected ? null : ($filters['jenis'] ?? null);
+        if ($section !== null && $tabs[$section]['type'] !== $category) {
             $section = null;
         }
-        $slugs = $section ? MemberServices::SECTIONS[$section][2] : [];
-        $brands = ($slugs ? $this->catalog->brands('production', $slugs) : $catalog)[$category] ?? [];
-        usort($brands, fn (array $a, array $b) => ServiceBrand::order($a['brand']) <=> ServiceBrand::order($b['brand']));
-        $brand = $selected['brand'] ?? $filters['brand'] ?? '';
-        $brand = in_array($brand, array_column($brands, 'brand'), true) ? $brand : '';
+        if ($selected) {
+            // Pilihan lain di sekitar SKU ini tetap satu jenis dengannya.
+            $slug = Product::where('sku', $selected['sku'])->join('categories', 'categories.id', '=', 'products.category_id')->value('categories.slug');
+            $section = array_key_first(array_filter($tabs, fn (array $tab) => $tab['type'] === $category && in_array($slug, $tab['slugs'], true)));
+        }
+        // Pulsa, paket telepon dan masa aktif berbeda barang walaupun operatornya sama, jadi tidak pernah digabung.
+        $section ??= MemberServices::defaultSection($category, $wanted, $tabs);
+        $slugs = $section ? $tabs[$section]['slugs'] : [];
+        $brands = $this->catalog->brands('production', $slugs)[$category] ?? [];
+        usort($brands, fn (array $a, array $b) => ServiceBrand::order($a['brand'], $category) <=> ServiceBrand::order($b['brand'], $category));
+        $brand = in_array($wanted, array_column($brands, 'brand'), true) ? $wanted : '';
         $regions = $this->catalog->regions('production', $category, $brand, $slugs);
         // Nominal langsung tampil begitu layanan dipilih. Akun lintas wilayah tidak bisa saling diisi, jadi tidak pernah dicampur.
         $region = $selected ? ($selected['region'] ?? GameRegion::UNKNOWN) : ($filters['region'] ?? null);
         $region = isset($regions[$region]) ? $region : array_key_first($regions);
         $search = trim($filters['q'] ?? '');
+        $kinds = [];
+        $kind = $selected ? null : ($filters['jenis_paket'] ?? null);
         // Beli lagi hanya menampilkan SKU asal. Tautan katalog tetap memberi pilihan nominal lain.
-        $pages = $brand !== '' && ! isset($filters['repeat'])
-            ? $this->packages(['category' => $category, 'brand' => $brand, 'slugs' => $slugs, 'region' => $region], $selected['sku'] ?? null, $search)
-            : null;
+        $social = $category === 'social';
+        $services = $social && $brand !== '' ? $this->catalog->services('production', $brand) : [];
+        $service = $selected['service'] ?? (isset($services[$filters['tipe'] ?? '']) ? $filters['tipe'] : null);
+        $pages = match (true) {
+            $brand === '' || isset($filters['repeat']) => null,
+            // Setiap layanan sosial media berbeda syarat dan kecepatannya, jadi tidak ada kembaran yang disatukan.
+            $social => $this->catalog->paginate('production', ['category' => $category, 'brand' => $brand, 'service' => $service, 'q' => $search, 'cheapest' => true], self::PACKAGES),
+            default => $this->packages(['category' => $category, 'brand' => $brand, 'slugs' => $slugs, 'region' => $region], $selected['sku'] ?? null, $search, $kind, $kinds),
+        };
         $products = $pages?->items() ?? [];
         if ($selected && ! in_array($selected['sku'], array_column($products, 'sku'), true)) {
             array_unshift($products, $selected);
@@ -144,11 +164,13 @@ class MemberPanel
             $isGame = $category === 'game';
             $products = array_map(function (array $item) use ($metaBySku, $isGame): array {
                 $profile = ProductInputProfile::forProduct($metaBySku->get($item['sku']));
+                $variant = ProductVariant::describe($item, $profile);
 
                 return [
                     ...$item,
                     'title' => ServiceBrand::product($item['name'], $item['brand']),
-                    'package' => ServiceBrand::package($item['name'], $item['brand']),
+                    'package' => $variant['name'],
+                    'variant' => $variant,
                     'destination_label' => $profile['destination']['field'] ?? ($isGame ? 'User ID' : 'ID tujuan atau nomor HP'),
                     'destination_pattern' => $profile['destination']['pattern'],
                     'destination_inputmode' => $profile['destination']['inputmode'],
@@ -164,7 +186,8 @@ class MemberPanel
         return [
             'balance' => $this->wallet->amount($user->id),
             'ordersEnabled' => TradingMode::ordersEnabled(),
-            'counts' => $this->categoryCounts($catalog),
+            'tabs' => array_filter($tabs, fn (array $tab, string $key) => $tab['count'] > 0 || $key === ($section ?? $category), ARRAY_FILTER_USE_BOTH),
+            'phone' => in_array($section, MemberServices::PHONE, true),
             'brands' => $brands,
             'products' => $products,
             'initialCategory' => $category,
@@ -172,25 +195,27 @@ class MemberPanel
             'initialBrand' => $brand,
             'regions' => isset($filters['repeat']) ? array_intersect_key($regions, [$region => 0]) : $regions,
             'region' => $region,
-            'pages' => $pages, 'search' => $search,
+            'pages' => $pages, 'search' => $search, 'kinds' => $kinds, 'kind' => $kind,
+            'perThousand' => $social, 'services' => $services, 'service' => $service,
             'unavailable' => isset($filters['sku']) && ! $selected,
             'initialSku' => $selected['sku'] ?? '',
         ];
     }
 
     /** Satu baris per nominal. Layanan terbesar berisi sekitar seribu SKU, jadi penyaringan kembar cukup di memori. */
-    private function packages(array $filters, ?string $selected, string $search): LengthAwarePaginator
+    private function packages(array $filters, ?string $selected, string $search, ?string &$kind, array &$kinds): LengthAwarePaginator
     {
         // Kembaran yang sedang tidak bisa dipesan tidak boleh menutupi SKU lain yang siap, walaupun lebih murah.
         [$ready, $closed] = collect($this->catalog->products('production', $filters + ['cheapest' => true]))
             ->partition(fn (array $item) => $item['status'] === 'active');
-        $packages = ServiceBrand::distinct([...$ready, ...$closed], $selected);
-        if ($search !== '') {
-            // Pemasok menulis "1.128" maupun "1128", jadi titik ribuan diabaikan di kedua sisi.
-            $plain = fn (string $text) => str_replace('.', '', mb_strtolower($text));
-            $packages = array_values(array_filter($packages, fn (array $item) => str_contains(
-                $plain(ServiceBrand::package($item['name'], $item['brand']).' '.$item['name'].' '.$item['sku']), $plain($search))));
+        $items = [...$ready, ...$closed];
+        $kinds = VariantFilter::kinds($items);
+        $kind = in_array($kind, $kinds, true) ? $kind : null;
+        // Filter dahulu agar SKU yang merinci bonus tidak tertutup oleh paket bertotal sama.
+        if ($search !== '' || $kind !== null) {
+            $items = array_filter($items, fn (array $item) => VariantFilter::matches($item, $kind, $search));
         }
+        $packages = ServiceBrand::distinct($items, $selected);
         $page = Paginator::resolveCurrentPage();
 
         return (new Paginated(array_slice($packages, ($page - 1) * self::PACKAGES, self::PACKAGES), count($packages), self::PACKAGES, $page, [
@@ -222,14 +247,25 @@ class MemberPanel
             return [];
         }
 
-        return $this->orders($user)->whereKey($ids)->get(['id', 'product_id', 'status', 'sn', 'sn_release_hash', 'sn_approval_id', 'cost', 'max_cost', 'needs_review', 'message', 'finalized_at'])
+        return $this->orders($user)->whereKey($ids)->get(['id', 'product_id', 'status', 'sn', 'sn_release_hash', 'sn_approval_id', 'cost', 'max_cost', 'needs_review', 'message', 'finalized_at', 'price', 'quantity', 'delivered_quantity', 'refunded_amount'])
             ->map(fn (Transaction $order) => [
                 'id' => $order->id, 'status' => $order->status,
+                ...($order->quantity === null ? [] : ['price' => $order->price, ...$order->quantityData()]),
                 'label' => self::STATUSES[$order->status] ?? $order->status,
                 'message' => $order->message,
                 'finalized_at' => $order->finalized_at?->timezone('Asia/Jakarta')->format('d/m/Y H:i:s \W\I\B'),
                 'sn' => $order->memberSn(), 'needs_review' => (bool) $order->needs_review,
             ])->all();
+    }
+
+    /** Pertahankan format CSV lama bila tidak ada pesanan per jumlah. Pesanan baru masuk ekspor berikutnya. */
+    public function orderExport(User $user, array $filters): array
+    {
+        $query = $this->filteredOrders($user, $filters);
+        $last = (clone $query)->max('id') ?? 0;
+        $query->where('id', '<=', $last);
+
+        return [$query->with('product:id,name')->lazyByIdDesc(500), (clone $query)->whereNotNull('quantity')->exists()];
     }
 
     public function filteredOrders(User $user, array $filters): Builder
@@ -261,19 +297,36 @@ class MemberPanel
         $service = app(DepositService::class);
         $quota = $service->quota();
         $count = $service->activeInvoiceCount($user->id);
-        $groups = [];
-        foreach (DepositMethods::forMember($user) as $code => $label) {
-            if ($code === BinancePay::METHOD) {
-                $groups['Binance Pay'][$code] = $label;
-
-                continue;
+        $groups = $channels = $held = [];
+        $unavailable = false;
+        $enabled = TradingMode::depositProcessingEnabled();
+        if ($enabled && TripayChannels::enabled()) {
+            try {
+                $channels = app(TripayChannels::class)->available();
+            } catch (H2hException) {
+                $unavailable = true;
             }
-            $groups[$code === 'QRIS' ? 'QRIS' : (str_ends_with($code, 'VA') ? 'Virtual Account' : 'Lainnya')][$code] = $label;
+        }
+        $methods = DepositMethods::forMember($user);
+        if (TripayChannels::enabled()) {
+            $held = array_intersect_key($methods, array_filter($channels, fn ($channel) => $channel['held']));
+            $methods = array_diff_key(array_intersect_key($methods, $channels + [BinancePay::METHOD => true]), $held);
+        }
+        foreach ($methods as $code => $label) {
+            $group = match (TripayChannels::kind($code)) {
+                'binance' => 'Binance Pay', 'qr' => 'QRIS', 'va' => 'Virtual Account',
+                'store' => 'Gerai', 'wallet' => 'Dompet digital', default => 'Lainnya',
+            };
+            $groups[$group][$code] = $label;
         }
 
         return [
             'balance' => $this->wallet->amount($user->id),
-            'depositsEnabled' => $groups !== [] && TradingMode::depositProcessingEnabled(),
+            'depositsEnabled' => $groups !== [] && $enabled,
+            'channelLimits' => array_intersect_key($channels, $methods),
+            'channelsUnavailable' => $unavailable,
+            'heldChannels' => $held,
+            'tripayEntry' => app(TripaySandbox::class)->memberEntry($user),
             'minimum' => app(AdminOperations::class)->settings()['min_deposit'],
             'methodGroups' => $groups,
             'recent' => Deposit::where('user_id', $user->id)->latest('id')->limit(5)->get(),
@@ -301,28 +354,38 @@ class MemberPanel
     public function prices(User $user, array $filters): array
     {
         $catalog = $this->catalog->brands('production');
-        $category = $filters['kategori'] ?? null;
+        $tabs = MemberServices::tabs();
+        [$category, $slugs, $value] = MemberServices::resolve($filters['kategori'] ?? null, $filters['brand'] ?? '', $tabs);
         $types = isset($filters['grup']) ? MemberInsights::categories($filters['grup']) : [];
         if ($types) {
             $catalog = array_intersect_key($catalog, array_flip($types));
+            $tabs = array_filter($tabs, fn (array $tab) => in_array($tab['type'], $types, true));
         }
-        $brands = $category ? array_column($catalog[$category] ?? [], 'brand') : array_merge(...array_values(array_map(fn ($rows) => array_column($rows, 'brand'), $catalog)));
+        $listed = $slugs ? array_intersect_key($this->catalog->brands('production', $slugs), $catalog) : $catalog;
+        $brands = $category ? array_column($listed[$category] ?? [], 'brand') : array_merge(...array_values(array_map(fn ($rows) => array_column($rows, 'brand'), $catalog)));
         $brands = array_values(array_unique($brands));
         natcasesort($brands);
         $brands = array_values($brands);
         // Kategori yang diganti tidak boleh menyisakan layanan atau wilayah lama yang membuat daftar kosong.
         $brand = in_array($filters['brand'] ?? null, $brands, true) ? $filters['brand'] : null;
-        $regions = $brand === null ? [] : $this->catalog->regions('production', $category, $brand);
+        $regions = $brand === null ? [] : $this->catalog->regions('production', $category, $brand, $slugs);
         $region = isset($regions[$filters['region'] ?? '']) ? $filters['region'] : null;
+        $kinds = $brand === null ? [] : $this->catalog->kinds('production', ['category' => $category, 'slugs' => $slugs, 'categories' => $types, 'brand' => $brand, 'region' => $region]);
+        $kind = in_array($filters['jenis_paket'] ?? null, $kinds, true) ? $filters['jenis_paket'] : null;
+        $services = $brand === null ? [] : $this->catalog->services('production', $brand);
+        $service = isset($services[$filters['tipe'] ?? '']) ? $filters['tipe'] : null;
 
         return [
+            'services' => $services, 'service' => $service, 'kinds' => $kinds, 'kind' => $kind, 'search' => $filters['q'] ?? '',
             'ordersEnabled' => TradingMode::ordersEnabled(),
             'brands' => $brands, 'brand' => $brand, 'regions' => $regions, 'region' => $region,
             'products' => $this->catalog->paginate('production', [
                 'member' => $user->id, 'favorites' => $filters['favorit'] ?? false,
-                'category' => $category, 'categories' => $types, 'brand' => $brand, 'region' => $region, 'q' => $filters['q'] ?? null, 'cheapest' => $brand !== null,
+                'category' => $category, 'slugs' => $slugs, 'categories' => $types, 'brand' => $brand, 'region' => $region, 'q' => $filters['q'] ?? null,
+                'cheapest' => $brand !== null && ! isset($filters['urut']), 'kind' => $kind, 'service' => $service, 'sort' => $filters['urut'] ?? null,
+                'available' => $filters['tersedia'] ?? false,
             ]),
-            'counts' => $this->categoryCounts($catalog),
+            'counts' => $this->categoryCounts($catalog), 'tabs' => $tabs, 'category' => $value,
         ];
     }
 
@@ -339,10 +402,10 @@ class MemberPanel
         if ($group) {
             MemberInsights::filter($orders, $group);
         }
-        $totals = (clone $orders)->selectRaw("COUNT(*) AS total, SUM(CASE WHEN status = 'success' THEN 1 ELSE 0 END) AS success, SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed, SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pending, SUM(CASE WHEN status = 'success' THEN price ELSE 0 END) AS spent")->first();
+        $totals = (clone $orders)->selectRaw("COUNT(*) AS total, SUM(CASE WHEN status = 'success' THEN 1 ELSE 0 END) AS success, SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed, SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pending, SUM(CASE WHEN status = 'success' THEN ".Transaction::NET_PRICE.' ELSE 0 END) AS spent')->first();
         $byBrand = (clone $orders)->join('products', 'products.id', '=', 'transactions.product_id')
             ->groupBy('products.brand')->orderByDesc('spent')->orderBy('products.brand')
-            ->selectRaw("products.brand AS brand, COUNT(*) AS total, SUM(CASE WHEN transactions.status = 'success' THEN 1 ELSE 0 END) AS success, SUM(CASE WHEN transactions.status = 'success' THEN transactions.price ELSE 0 END) AS spent")
+            ->selectRaw("products.brand AS brand, COUNT(*) AS total, SUM(CASE WHEN transactions.status = 'success' THEN 1 ELSE 0 END) AS success, SUM(CASE WHEN transactions.status = 'success' THEN ".Transaction::NET_PRICE.' ELSE 0 END) AS spent')
             ->limit(20)->get();
         $total = (int) $totals->total;
 

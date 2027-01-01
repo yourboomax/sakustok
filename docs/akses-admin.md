@@ -8,14 +8,43 @@ Sebelum akses pertama, wajib gunakan HTTPS, APP_DEBUG=false dan sembunyikan segm
 
 ## Verifikasi dua langkah admin
 
-Seluruh route `admin.*` memerlukan 2FA aktif dan sesi yang melewati kode autentikator. Admin tanpa 2FA hanya dapat membuka halaman pemasangan 2FA. Sesi dari cookie "ingat saya" dan sesi yang dibuat sebelum rilis ini harus masuk ulang.
+Secara bawaan, admin harus memasang autentikator sebelum membuka panel. Admin yang sudah mengaktifkan 2FA selalu harus melewati tantangan kode, termasuk saat pemasangan baru ditunda. Cookie "ingat saya" tidak menggantikan verifikasi tersebut.
 
 - Satu kode hanya berlaku satu kali untuk seluruh tindakan (masuk, mengajukan, memutuskan). Tunggu kode berikutnya bila baru dipakai.
 - Lima kode salah per akun atau dua puluh per IP dalam lima menit menahan percobaan berikutnya. Kegagalan tercatat di `security_events`.
 - Kode pemulihan hanya untuk masuk atau mengganti autentikator, sekali pakai, dan tidak dapat menyetujui tindakan finansial.
 - Bila autentikator dan kode pemulihan hilang: `php artisan admin:2fa-reset EMAIL --approver=EMAIL_ADMIN_LAIN --reason="..."`. Perintah meminta kode autentikator admin lain dan tercatat di audit. Panel tetap terkunci sampai autentikator baru dipasang.
 - Selama penyiapan, pemilik dapat mengisi `ADMIN_2FA_REQUIRED=false` di `.env` lalu menjalankan `php artisan config:cache`. Admin yang belum memasang 2FA dapat membuka panel dengan kata sandinya. Refund, koreksi saldo, persetujuan serta perubahan email dan kata sandi admin tetap meminta kode, dan admin yang sudah memasang 2FA tetap melewati kodenya. Penundaan berakhir sendiri begitu konfigurasi pesanan lengkap atau deposit diaktifkan.
-- **Sebelum pesanan atau deposit dibuka**, pastikan minimal dua admin aktif memasang 2FA. Dengan satu admin, persetujuan dua orang dan pemulihan tidak dapat dijalankan.
+- Untuk menunda pendaftaran baru bagi admin saat menguji deposit dengan pesanan aktif, gunakan `ADMIN_2FA_REQUIRED=before_deposits` lalu muat ulang cache konfigurasi. Admin yang belum memasang autentikator masuk dengan sandi melalui pintu admin privat. Menu pemasangan disembunyikan dan kunci lama yang belum dikonfirmasi tidak dapat digunakan. 2FA member tetap opsional. Tindakan yang memerlukan kode tetap ditolak tanpa autentikator.
+- Kembalikan `ADMIN_2FA_REQUIRED=true` dan muat ulang cache untuk melanjutkan pemasangan. Kewajiban juga kembali otomatis jika mode TriPay produksi dinyalakan atau saklar deposit diaktifkan. Siapkan dua admin dengan 2FA untuk persetujuan dua orang dan pemulihan.
+
+## Konfirmasi untuk pengelolaan katalog
+
+Admin yang telah melewati 2FA dapat memakai satu konfirmasi sandi untuk margin, prioritas dan pemetaan seller, impor, dan aksi massal selama 15 menit dalam sesi yang sama. Pratinjau tidak membutuhkan sandi dan tidak membuka akses untuk menyimpan. Menyimpan tanpa mengetik sandi lagi tidak memperpanjang batas waktu. Setelah berganti sesi, sandi, atau autentikator, konfirmasi ulang diperlukan.
+
+Konfirmasi katalog tidak berlaku untuk koreksi saldo, pembayaran, penanganan transaksi, pembuatan admin, atau keamanan akun. Verifikasi sandi, OTP, dan persetujuan admin kedua tetap berlaku sesuai tindakan.
+
+## Menambah admin di panel
+
+Buka **Sistem → Pengguna admin** dari sesi yang sudah melewati 2FA. Isi nama, email khusus admin, sandi baru dua kali, lalu sandi Anda sendiri. Pilih **Buat akun admin**. Akun langsung aktif tanpa persetujuan kedua atau kode autentikator tambahan. Penambahan ini tidak dapat dipakai untuk mengubah akun member atau mengganti sandi akun yang sudah ada.
+
+- Pastikan alamat dikuasai orang yang dituju. Seperti pembuatan melalui konsol, pengelola mengonfirmasi email sebagai terverifikasi. Pakai sandi unik minimal 14 karakter dengan huruf dan angka, maksimal 72 byte. Bagikan alamat masuk privat dan sandi melalui sarana aman. Sandi tidak dikirim lewat email atau disimpan dalam log.
+- Setiap akun baru mengikuti kebijakan 2FA bawaan. Login khusus dengan email dan sandi hanya tersedia bagi penerima lama yang secara eksplisit ditetapkan oleh operator melalui proses migrasi yang tercatat. Tidak ada saklar pengecualian pada formulir. Akun tersebut tetap harus masuk melalui halaman admin privat. Login ini tidak memberi bukti OTP untuk pengelolaan tim atau tindakan keuangan.
+- Pengecualian terikat pada ID dan email akun aktif yang telah terverifikasi. Aktivasi autentikator mengakhirinya dan pengguna harus melewati 2FA pada login berikutnya. Reset autentikator tidak mengembalikan pengecualian.
+
+### Sandi pertama untuk email yang sudah dikirim
+
+Penerbitan undangan telah dihentikan. Selama kode yang sudah dikirim masih berlaku, penerima dapat membuka tautan lama di luar sesi lain, memasukkan email dan kode, lalu membuat sandi sendiri. Simpan alamat masuk privat yang terbuka setelahnya. Masa berlaku kode tidak diperpanjang. Formulir di jalur lama `/register/undangan-admin` ditutup ketika tidak ada lagi kode yang berlaku. Pastikan proxy melewati cache dan respons memakai `no-store`.
+
+Pengirim semula juga dapat memilih **Tetapkan sandi** pada daftar **Belum membuat sandi**. Untuk penerima yang ditetapkan saat migrasi, pengirim tetap bisa menetapkan sandi sesudah tenggat kode email. Kewenangan pengirim dan bukti awal diperiksa ulang. Perubahan sandi atau autentikator pengirim serta pembekuan akunnya dapat membatalkan bukti. Penyimpanan sandi pertama melalui salah satu jalur menghabiskan kode dan tercatat satu kali di log audit.
+
+## Email dan aktivitas terbaru
+
+Gunakan SMTP berdomain sendiri dengan TLS, nama pengirim SakuStok dan alamat no-reply. Simpan kredensial hanya di konfigurasi privat. Notifikasi untuk anggota tim memakai antrean `webhooks` dengan tiga percobaan. Worker harus melayani antrean itu. Kegagalan email tidak membatalkan transaksi atau deposit.
+
+Notifikasi admin aktif secara bawaan di produksi. Gunakan `ADMIN_NOTIFICATIONS_ENABLED=false` untuk menjeda pemberitahuan operasional baru. Perbarui cache konfigurasi dan muat ulang worker setelah perubahan. Setiap admin dapat memilih email di **Pengguna admin → Notifikasi email saya**. Email hanya diberikan ke admin aktif terverifikasi dan diperiksa kembali saat antrean berjalan. Pesanan masuk, deposit berhasil, kasus tinjauan, tiket, persetujuan dan verifikasi member memiliki pilihan tersendiri. Status pesanan berhasil dan permintaan deposit baru tampil di panel saja.
+
+Lonceng menampilkan 12 aktivitas terbaru, termasuk empat yang juga tampil di Ringkasan. Status baca berlaku per admin. Pembaruan setiap lima detik berhenti saat tab tersembunyi atau setelah 15 menit tanpa interaksi dan dilanjutkan saat aktif kembali. Dashboard member memperbarui kabar akunnya sendiri. Tidak ada nomor tujuan, isi tiket, bukti pembayaran, sandi atau kode produk yang dikirim dalam pemberitahuan aktivitas.
 
 ## Tindakan dua admin
 

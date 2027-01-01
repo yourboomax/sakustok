@@ -17,8 +17,11 @@ use App\Http\Controllers\ResellerToolController;
 use App\Http\Controllers\SitemapController;
 use App\Http\Controllers\TicketController;
 use App\Http\Controllers\TransferController;
+use App\Http\Controllers\TripaySandboxController;
 use App\Http\Controllers\TwoFactorController;
 use App\Services\MemberInsights;
+use App\Support\CategoryLabel;
+use App\Support\Seo;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', HomeController::class)->name('home');
@@ -26,21 +29,44 @@ Route::get('/status', PublicStatusController::class)->name('status');
 Route::get('/sitemap.xml', SitemapController::class)->name('sitemap');
 
 Route::view('/docs', 'api.docs')->name('docs');
-Route::get('/docs/openapi.yaml', fn () => response()->download(
+// Hosting dapat memutus permintaan berakhiran .yaml sebelum mencapai Laravel.
+$downloadOpenApi = static fn () => response()->download(
     base_path('docs/openapi.yaml'), 'openapi.yaml', ['Content-Type' => 'application/yaml']
-))->name('docs.openapi');
+);
+Route::get('/docs/openapi', $downloadOpenApi)->name('docs.openapi');
+Route::get('/docs/openapi.yaml', $downloadOpenApi);
+Route::view('/docs/{topic}', 'api.docs')->whereIn('topic', array_keys(Seo::DOC_TOPICS))->name('docs.topic');
 Route::get('/katalog', [PublicCatalogController::class, 'index'])->name('catalog.index');
 Route::get('/katalog/{category}', [PublicCatalogController::class, 'category'])
     ->where('category', '[a-z0-9-]{1,40}')->name('catalog.category');
 Route::get('/katalog/{category}/{brand}', [PublicCatalogController::class, 'brand'])
     ->where('category', '[a-z0-9-]{1,40}')->where('brand', '[a-z0-9-]{1,40}')->name('catalog.brand');
-Route::get('/{page}', [HomeController::class, 'page'])->whereIn('page', ['tentang', 'produk', 'faq', 'kontak', 'ketentuan', 'privasi', 'testimoni'])->name('company.page');
+Route::get('/produk/{type}', [HomeController::class, 'products'])->whereIn('type', array_keys(CategoryLabel::TYPES))->name('products.type');
+Route::get('/harga', [PublicCatalogController::class, 'prices'])->name('prices.public');
+Route::get('/{page}', [HomeController::class, 'page'])->whereIn('page', array_diff(array_keys(Seo::companyPages()), ['harga']))->name('company.page');
 Route::post('/kontak', [HomeController::class, 'contact'])->middleware(['throttle:5,1,contact-store', 'bot:contact'])->name('company.contact');
 Route::post('/newsletter', [HomeController::class, 'subscribe'])->middleware(['throttle:5,1,newsletter-store', 'bot:newsletter'])->name('company.subscribe');
 Route::post('/testimoni', [HomeController::class, 'testimonial'])->middleware(['auth', 'verified', 'throttle:3,1,testimonials-store', 'bot:testimonial'])->name('company.testimonial');
 
+// Verifikator dengan undangan hanya mendapat simulasi tersendiri, tanpa sesi member atau hak atas saldo.
+Route::prefix('deposit/verifikasi-tripay')->name('tripay.sandbox.')->controller(TripaySandboxController::class)
+    ->where(['ref' => 'SKS-(?:DEP|UJI)-[0-9A-HJKMNP-TV-Z]{26}'])->group(function () {
+        Route::get('/', 'index')->name('index');
+        Route::get('/akses', 'invite')->middleware(['signed', 'throttle:12,1,tripay-invite'])->name('invite');
+        Route::post('/rincian', 'review')->middleware('throttle:10,1,tripay-preview')->name('review');
+        Route::post('/tagihan', 'store')->middleware('throttle:4,1,tripay-create')->name('store');
+        Route::get('/{ref}', 'show')->name('show');
+        Route::post('/{ref}/status', 'refresh')->middleware('throttle:10,1,tripay-status')->name('refresh');
+    });
+
 Route::middleware(['auth', 'verified', 'can:access-panel'])->group(function () {
     Route::view('/panduan/printer', 'member.printer')->name('tools.printer');
+    Route::prefix('panduan')->middleware('cache.headers:no_store;private')->name('member.')->group(function () {
+        Route::get('/{page}', [HomeController::class, 'guide'])->whereIn('page', ['ketentuan', 'faq', 'kontak', 'cara-kerja'])->name('guide');
+        Route::post('/kontak', [HomeController::class, 'contact'])->middleware(['throttle:5,1,contact-store', 'bot:contact'])->name('contact');
+        Route::get('/status', PublicStatusController::class)->name('status');
+        Route::view('/api/{topic?}', 'api.docs')->whereIn('topic', array_keys(Seo::DOC_TOPICS))->name('docs');
+    });
     Route::middleware('can:reseller')->group(function () {
         Route::get('/panduan/reseller', [ResellerToolController::class, 'guide'])->name('tools.guide');
         Route::get('/alat/kalkulator', [ResellerToolController::class, 'calculator'])->name('tools.calculator');
@@ -100,6 +126,8 @@ Route::middleware(['auth', 'verified', 'can:access-panel'])->group(function () {
     Route::post('/deposit/{deposit}/bukti-binance', [DepositController::class, 'proof'])->whereNumber('deposit')
         ->middleware(['can:reseller', 'throttle:6,1,deposit-proof'])->name('deposits.binance');
     Route::get('/deposit/{deposit}', [DepositController::class, 'show'])->whereNumber('deposit')->name('deposits.show');
+    Route::get('/deposit/{deposit}/dompet', [DepositController::class, 'wallet'])->whereNumber('deposit')
+        ->middleware(['can:active-account', 'throttle:10,1,deposit-wallet'])->name('deposits.wallet');
     Route::get('/deposit/{deposit}/lanjutkan', [DepositController::class, 'continue'])->whereNumber('deposit')->middleware('throttle:10,1,deposits-continue')->name('deposits.continue');
     Route::get('/deposit/riwayat', [DepositController::class, 'history'])->name('deposits.history');
     Route::get('/mutasi', [MemberController::class, 'mutations'])->name('mutations.index');

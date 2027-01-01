@@ -1,40 +1,14 @@
 <x-admin.layout title="Pengaturan">
-    <x-admin.card title="Saldo dan harga">
+    <x-admin.card title="Situs dan deposit">
         <form method="POST" action="{{ route('admin.configure') }}" class="grid items-end gap-4 sm:grid-cols-2">
             @csrf
             <x-admin.field name="min_deposit" label="Minimal deposit (Rp)" type="number" :value="$min_deposit" min="10000" max="10000000" />
-            <x-admin.field name="default_margin" label="Margin awal produk baru (Rp)" type="number" :value="$default_margin" min="0" max="10000000" />
             <x-admin.field name="site_name" label="Nama situs di header publik (kosongkan untuk bawaan)" :value="$site_name" :required="false" maxlength="60" />
             <x-admin.field name="maintenance_message" label="Pesan pemeliharaan (kosongkan untuk menonaktifkan banner)" :value="$maintenance_message" :required="false" maxlength="300" />
             <x-admin.field name="password" label="Kata sandi admin" type="password" />
             <x-admin.button>Simpan pengaturan</x-admin.button>
         </form>
-        <p class="text-sm text-slate-600">Perubahan minimum berlaku untuk deposit berikutnya. Margin produk yang sudah ada tidak ikut berubah.</p>
-    </x-admin.card>
-    <x-admin.card title="Harga H2H per merek" id="harga-h2h">
-        <p class="text-sm leading-6 text-slate-600">Basic berlaku untuk pembelian manual dan pesanan API pertama. Setelah satu transaksi API produksi berhasil, member memperoleh harga Spesial untuk pesanan API berikutnya. Pesanan manual mencabut level Spesial.</p>
-        @foreach ($pricingRules as $brand => $rates)
-            <div class="flex flex-wrap justify-between gap-2 rounded-xl bg-indigo-50 p-4 text-sm">
-                <strong>{{ $pricingBrands[$brand] ?? Str::title($brand) }}</strong>
-                <span>Basic {{ \App\Services\H2hPricing::percent($rates['basic_bps']) }}% · Spesial {{ \App\Services\H2hPricing::percent($rates['special_bps']) }}%</span>
-            </div>
-        @endforeach
-        <form method="POST" action="{{ route('admin.pricing.brand') }}" class="grid items-end gap-4 sm:grid-cols-2" x-data="{ rates: @js($pricingRules), selected: '', basic: '', special: '' }">
-            @csrf
-            <label class="block text-sm font-semibold sm:col-span-2">Merek
-                <select name="brand" required x-model="selected" @change="basic = ((rates[$event.target.value]?.basic_bps ?? 300) / 100).toFixed(2).replace('.', ','); special = ((rates[$event.target.value]?.special_bps ?? 200) / 100).toFixed(2).replace('.', ',')" class="mt-2 block min-h-11 w-full rounded-xl border-slate-300 text-sm">
-                    <option value="">Pilih merek</option>
-                    @foreach ($pricingBrands + array_combine(array_keys($pricingRules), array_keys($pricingRules)) as $key => $label)
-                        <option value="{{ $key }}">{{ $label }}</option>
-                    @endforeach
-                </select>
-            </label>
-            <x-admin.field name="basic" label="Basic (% dari modal)" x-model="basic" inputmode="decimal" placeholder="3,00" />
-            <x-admin.field name="special" label="Spesial (% dari modal)" x-model="special" inputmode="decimal" placeholder="2,00" />
-            <x-admin.field name="password" label="Kata sandi admin" type="password" />
-            <x-admin.button>Simpan tarif H2H</x-admin.button>
-        </form>
-        <p class="text-sm leading-6 text-slate-600">Persentase dihitung dari modal, dibulatkan ke atas dalam rupiah. Margin minimum tiap SKU tetap berlaku. Contoh modal Rp100.000 dengan tarif 3% dan 2% menghasilkan Rp103.000 dan Rp102.000 jika batas minimum terpenuhi. Isi kedua tarif dengan 0 untuk memakai margin rupiah saja. Perubahan berlaku saat sinkronisasi berikutnya untuk produk yang tidak dikunci.</p>
+        <a href="{{ route('admin.pricing.index') }}" class="sks-secondary" id="harga-h2h"><x-sks-icon name="prices" />Atur margin Basic dan Spesial</a>
     </x-admin.card>
     <x-admin.card title="Tarif layanan deposit" id="tarif-deposit">
         <a class="reseller-link" href="{{ route('admin.binance.index') }}">Atur kurs dan periksa bukti Binance Pay</a>
@@ -77,6 +51,9 @@
     </x-admin.card>
     <x-admin.card title="Metode deposit" id="metode-deposit">
         <p class="text-sm text-slate-600">Pilih metode TriPay untuk tagihan baru. Tagihan yang sudah terbit tetap dapat dibayar sampai batas waktunya.</p>
+        @if (\App\Services\Deposits\TripayChannels::enabled())
+            <p class="text-sm text-slate-600">Member hanya melihat metode yang juga aktif di merchant TriPay. Kedua QRIS memerlukan biaya pelanggan nol. Biaya di gerai mencakup biaya kasir tambahan.</p>
+        @endif
         @if ($depositMethods)
             <form method="POST" action="{{ route('admin.deposit-methods.update') }}" class="space-y-4">
                 @csrf

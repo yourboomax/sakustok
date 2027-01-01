@@ -29,6 +29,12 @@
                         'SKU' => $order->sku,
                         'Tujuan' => $order->destination.($order->zone ? ' ('.$order->zone.')' : ''),
                         'Harga' => 'Rp'.number_format($order->price, 0, ',', '.'),
+                        ...($order->quantity === null ? [] : [
+                            'Jumlah pesanan' => number_format($order->quantity, 0, ',', '.'),
+                            'Terkirim' => $order->delivered_quantity === null ? 'Belum dilaporkan' : number_format($order->delivered_quantity, 0, ',', '.'),
+                            'Dana kembali' => 'Rp'.number_format($order->returnedPrice(), 0, ',', '.'),
+                            'Biaya bersih' => 'Rp'.number_format($order->price - $order->returnedPrice(), 0, ',', '.'),
+                        ]),
                         'Kanal' => $order->channel,
                         'Harga saat dipesan' => $order->pricing_level === 'special' ? 'Spesial' : 'Basic',
                         'Status akhir' => $order->finalized_at?->timezone('Asia/Jakarta')->format('d/m/Y H:i:s \W\I\B') ?? 'Belum final',
@@ -36,7 +42,7 @@
                     ] as $label => $value)
                         <div>
                             <dt class="text-xs font-bold uppercase tracking-wide text-slate-500">{{ $label }}</dt>
-                            <dd class="mt-1 break-all" @if ($label === 'Status akhir') data-finalized @elseif ($label === 'Serial number') data-sn @endif>{{ $value }}</dd>
+                            <dd class="mt-1 break-all" @if ($label === 'Status akhir') data-finalized @elseif ($label === 'Serial number') data-sn @elseif ($label === 'Terkirim') data-delivered @elseif ($label === 'Dana kembali') data-refund @elseif ($label === 'Biaya bersih') data-net @endif>{{ $value }}</dd>
                         </div>
                     @endforeach
                 </dl>

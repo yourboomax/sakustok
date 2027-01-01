@@ -56,7 +56,9 @@ Lonceng diperiksa terpisah dari daftar ini. Di SakuStok, buka lonceng atau `/not
 
 ## Pintasan produk Home
 
-Pintasan menuju `/beli` dengan filter di bawah. Kategori akan mengikuti pemetaan admin dan ketersediaan katalog. Sebagian pintasan utama dapat muncul dengan jumlah nol. Buka **Daftar Harga** untuk memeriksa SKU yang siap dijual.
+Pintasan menuju `/beli` dengan filter di bawah. Di ponsel, pilih **Jenis layanan** dari daftar. Di komputer, pilih tab layanan. Tautan `layanan=pulsa` membuka pulsa reguler, bukan seluruh paket operator. Tautan dari SKU atau **Beli lagi** mengikuti jenis produk aslinya. Buka **Daftar Harga** untuk memeriksa SKU yang siap dijual.
+
+Untuk nomor Indonesia, panel mencocokkan awalan di peramban, tanpa mengirim nomor ke URL pencarian. Operator bisa dipilih secara manual. Awalan 0851 tidak cukup untuk membedakan by.U dan Telkomsel. Pastikan operator, tujuan, paket, dan total benar sebelum membayar.
 
 | Pintasan            | Parameter                           |
 | ------------------- | ----------------------------------- |
@@ -64,7 +66,10 @@ Pintasan menuju `/beli` dengan filter di bawah. Kategori akan mengikuti pemetaan
 | Pulsa Transfer      | `layanan=pulsa&jenis=transfer`      |
 | Pulsa Internasional | `layanan=pulsa&jenis=internasional` |
 | Paket Internet      | `layanan=data&jenis=internet`       |
-| Paket SMS / Telpon  | `layanan=pulsa&jenis=sms`           |
+| SMS & Telepon       | `layanan=pulsa&jenis=sms`           |
+| Masa Aktif          | `layanan=pulsa&jenis=masaaktif`     |
+| Aktivasi Perdana    | `layanan=ppob&jenis=perdana`        |
+| Aktivasi Voucher    | `layanan=voucher&jenis=aktivasi`    |
 | Token PLN           | `layanan=ppob&jenis=pln`            |
 | Saldo E-Money       | `layanan=ppob&jenis=emoney`         |
 | Streaming & TV      | `layanan=streaming`                 |

@@ -4,10 +4,9 @@ namespace App\Http\Requests\Admin;
 
 use App\Services\CatalogSyncService;
 use App\Services\Suppliers\SupplierRegistry;
-use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
-class SellerRequest extends FormRequest
+class SellerRequest extends CatalogChangeRequest
 {
     public function rules(): array
     {
@@ -20,7 +19,7 @@ class SellerRequest extends FormRequest
             'priority' => ['required', 'integer', 'between:1,9999', Rule::unique('supplier_products', 'priority')->where('product_id', $this->route('product')->id)->ignore($this->route('seller'))],
             'cost' => [$manual, 'integer', 'between:1,1000000000'],
             'is_active' => [$manual, 'boolean'], 'is_blocked' => ['required', 'boolean'],
-            'password' => ['required', 'current_password'],
+            'password' => $this->passwordRules(),
         ];
     }
 

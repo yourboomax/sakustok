@@ -52,9 +52,11 @@ final class ServiceBrand
     }
 
     /** Kunci urut: layanan pilihan lebih dahulu, lalu abjad tanpa membedakan huruf besar. */
-    public static function order(?string $brand): string
+    public static function order(?string $brand, ?string $category = null): string
     {
-        $place = array_search(self::key($brand), self::FEATURED, true);
+        $place = $category === 'social'
+            ? array_search($brand, array_values(SocialService::PLATFORMS), true)
+            : array_search(self::key($brand), self::FEATURED, true);
 
         return sprintf('%03d', $place === false ? 999 : $place).self::key(self::label($brand));
     }
@@ -75,9 +77,6 @@ final class ServiceBrand
         if ($rest !== null && self::key($brand) === 'magic chess') {
             $rest = (string) preg_replace('/^go go\s+/iu', '', $rest);
         }
-        if (GameRegion::applies($brand) && ($amount = self::diamonds($rest ?? $short)) !== null) {
-            return $amount;
-        }
 
         // Sisa berupa angka saja (misalnya "10.000") tidak menjelaskan apa yang dibeli.
         return $rest !== null && preg_match('/\p{L}{2}/u', $rest) === 1 ? $rest : self::product($short, $brand);
@@ -96,32 +95,28 @@ final class ServiceBrand
     {
         $packages = [];
         foreach ($items as $item) {
-            $key = data_get($item, 'region').'|'.mb_strtolower(self::package(data_get($item, 'name'), data_get($item, 'brand')));
-            if (! isset($packages[$key]) || ($selected !== null && data_get($item, 'sku') === $selected)) {
-                $packages[$key] = $item;
+            $game = data_get($item, 'category') === 'game' ? GamePackage::of($item) : null;
+            $key = data_get($item, 'region').'|'.($game?->key() ?? mb_strtolower(self::package(data_get($item, 'name'), data_get($item, 'brand'))));
+            $split = $game?->bonus === null ? '' : $game->base.'+'.$game->bonus;
+            $shown = $packages[$key] ?? [];
+            // Total yang sama dengan rincian berbeda, misalnya 102 + 10 dan 101 + 11, tetap pilihan tersendiri.
+            // Paket yang hanya menulis total tidak bisa dibedakan, jadi mengikuti yang sudah tampil.
+            if ($shown === [] || ($split !== '' && ! isset($shown['']) && ! isset($shown[$split]) && data_get($item, 'status') === 'active')) {
+                $packages[$key][$split] = $item;
+            } elseif ($selected !== null && data_get($item, 'sku') === $selected) {
+                $packages[$key] = [$split => $item];
             }
         }
 
-        return array_values($packages);
-    }
-
-    /** "86 (78+8) Diamonds", "78 + 8 Diamonds", dan "86 Diamond" adalah nominal yang sama. */
-    private static function diamonds(string $package): ?string
-    {
-        $bonus = '(?:\(\s*[\d.]+\s*\+\s*[\d.]+\s*\)\s*)?';
-        if (preg_match('/\A(\d[\d.]*)\s*(?:\+\s*(\d[\d.]*)\s*)?'.$bonus.'diamonds?\s*'.$bonus.'\z/iu', trim($package), $match) !== 1) {
-            return null;
-        }
-        $total = (int) str_replace('.', '', $match[1]) + (int) str_replace('.', '', $match[2] ?? '');
-
-        return number_format($total, 0, ',', '.').' Diamonds';
+        return array_merge(...array_map(array_values(...), array_values($packages)));
     }
 
     private static function withoutBrand(string $name, ?string $brand): ?string
     {
         $name = Str::squish($name);
-        $brand = Str::squish((string) $brand);
-        if ($brand === '' || preg_match('/\A'.preg_quote($brand, '/').'\s+(?=\S)/iu', $name, $match) !== 1) {
+        // "Banishers: Faiths Entwined" dan "Banishers Faiths Entwined" adalah gim yang sama.
+        $words = preg_split('/[^\p{L}\p{N}]+/u', (string) $brand, -1, PREG_SPLIT_NO_EMPTY);
+        if ($words === [] || preg_match('/\A'.implode('[^\p{L}\p{N}]+', $words).'[^\p{L}\p{N}\s(]*\s+(?=\S)/iu', $name, $match) !== 1) {
             return null;
         }
 

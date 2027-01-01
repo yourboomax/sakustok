@@ -4,7 +4,9 @@
             @if (auth()->user()->hasVerifiedEmail())
                 <a class="sks-secondary" href="{{ route('member.activity') }}"><x-sks-icon name="history" size="17" />Aktivitas Login</a>
             @endif
-            <a class="sks-primary" href="{{ route('two-factor.show') }}"><x-sks-icon name="shield" size="17" />Keamanan 2FA</a>
+            @can('manage-two-factor')
+                <a class="sks-primary" href="{{ route('two-factor.show') }}"><x-sks-icon name="shield" size="17" />Keamanan 2FA</a>
+            @endcan
         </x-slot:actions>
         <section class="member-card">
             <div class="flex flex-wrap items-center justify-between gap-4">
@@ -48,7 +50,7 @@
         </section>
         <p class="text-sm leading-6 text-slate-600">Ada perangkat yang tidak Anda kenal?
             <a class="font-semibold text-indigo-800 underline" href="{{ route('profile.edit') }}#sandi">Ganti kata sandi</a>
-            dan <a class="font-semibold text-indigo-800 underline" href="{{ route('company.page', 'kontak') }}">hubungi admin</a>.
+            dan <a class="font-semibold text-indigo-800 underline" href="{{ route('member.guide', 'kontak') }}">hubungi admin</a>.
         </p>
     </x-member-page>
 </x-app-layout>

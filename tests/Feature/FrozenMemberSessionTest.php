@@ -37,7 +37,7 @@ class FrozenMemberSessionTest extends TestCase
         foreach (['/dashboard', '/riwayat', '/mutasi', '/deposit/riwayat', '/laporan', '/daftar-harga',
             '/integrasi', '/integrasi/webhook', '/profile', '/profile/dua-langkah'] as $url) {
             $this->get($url)->assertOk()->assertSee('Akun dibekukan dan dalam mode baca-saja.')
-                ->assertSee('Hubungi dukungan untuk meninjau pembekuan')->assertSee(route('company.page', 'kontak'))
+                ->assertSee('Hubungi dukungan untuk meninjau pembekuan')->assertSee(route('member.guide', 'kontak'))
                 ->assertDontSee('href="'.route('orders.create'), false)
                 ->assertDontSee('href="'.route('deposits.create').'"', false)
                 ->assertDontSee(route('integration.playground'))

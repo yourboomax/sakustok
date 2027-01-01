@@ -48,7 +48,25 @@ final class AttemptEvidence
         return ($request['ref_id'] ?? null) === $attempt->supplier_ref_id
             && ($request['customer_no'] ?? null) === $order->destination.$order->zone
             && is_string($request['buyer_sku_code'] ?? null) && $request['buyer_sku_code'] !== ''
-            && is_int($request['max_price'] ?? null) && $request['max_price'] > 0 && $request['max_price'] <= $order->max_cost;
+            && is_int($request['max_price'] ?? null) && $request['max_price'] > 0 && $request['max_price'] <= $order->max_cost
+            && ($request['quantity'] ?? null) === $order->quantity && ($order->quantity !== null) === self::gradual($attempt)
+            && ($order->quantity === null || (($request['destination'] ?? null) === $order->destination && ($request['zone'] ?? null) === null
+                && ($request['terms']['input_version'] ?? null) === ($order->service_snapshot['version'] ?? null)
+                && $request['buyer_sku_code'] === ($order->service_snapshot['code'] ?? null)))
+            && ($order->extra_data === null ? ! isset($request['extra_hash'])
+                : IntegrityKey::verify('order.extra', $order->id.'|'.$order->extra_data, $request['extra_hash'] ?? null));
+    }
+
+    /** Isian pembeli hanya tersimpan terenkripsi di pesanannya. Upaya memuat sidiknya, supaya kiriman ulang pasti sama. */
+    public static function extraHash(Transaction $order): ?string
+    {
+        return $order->extra_data === null ? null : IntegrityKey::mac('order.extra', $order->id.'|'.$order->extra_data);
+    }
+
+    /** Layanan per jumlah dikerjakan bertahap, jadi hasilnya dapat menunggu berjam-jam dan dapat terkirim sebagian. */
+    public static function gradual(?TransactionAttempt $attempt): bool
+    {
+        return ($attempt?->request['supplier'] ?? null) === SupplierRegistry::OMNISAKU && ($attempt->request['terms']['type'] ?? null) === 'sosmed';
     }
 
     public static function matches(Transaction $order, TransactionAttempt $attempt, array $raw): bool
@@ -56,7 +74,9 @@ final class AttemptEvidence
         return self::validRequest($order, $attempt)
             && ($raw['ref_id'] ?? null) === $attempt->supplier_ref_id
             && ($raw['customer_no'] ?? null) === $attempt->request['customer_no']
-            && ($raw['buyer_sku_code'] ?? null) === $attempt->request['buyer_sku_code'];
+            && ($raw['buyer_sku_code'] ?? null) === $attempt->request['buyer_sku_code']
+            && ($order->quantity === null || (($raw['quantity'] ?? null) === $order->quantity
+                && ($raw['extra_hash'] ?? null) === ($attempt->request['extra_hash'] ?? null)));
     }
 
     public static function result(Transaction $order, TransactionAttempt $attempt, array $raw, bool $initialRejection = false): string
@@ -143,6 +163,25 @@ final class AttemptEvidence
         return $found;
     }
 
+    /** Bukti terakhir harus menyatakan pengembalian tepat pada pesanan ini, bukan hanya sukses atau notifikasi. */
+    public static function partialReturned(Transaction $order, int $cost): bool
+    {
+        $attempt = $order->attempts()->latest('id')->lockForUpdate()->first();
+        if (! self::gradual($attempt) || $attempt->result !== 'success' || $attempt->send_state !== self::STARTED || $attempt->approval_id !== null
+            || $attempt->supplier_product_id !== $order->supplier_product_id || $order->send_token !== null || $order->cost > $order->max_cost
+            || ($rows = SupplierEvidence::rows($order->id)) === null || ! self::verified($order, $attempt, 'success', $rows)) {
+            return false;
+        }
+        $last = end($rows);
+        $data = $last->data;
+
+        return (int) $last->transaction_attempt_id === $attempt->id && $last->classification === 'success'
+            && $last->trust === SupplierEvidence::VERIFIED && in_array($last->source, ['send', 'check'], true)
+            && self::result($order, $attempt, $data) === 'success' && ($data['provider_status'] ?? null) === 'partial'
+            && isset($data['provider_ref']) && $data['provider_ref'] === ($attempt->raw_response['provider_ref'] ?? null)
+            && ($data['price'] ?? null) === $order->cost && ($data['refunded_amount'] ?? null) === $cost;
+    }
+
     public static function hasConflict(Transaction $order): bool
     {
         // Kolom dibaca dari baris yang sudah dikunci. Audit lama tetap dihitung bila kolomnya diubah.
@@ -159,7 +198,7 @@ final class AttemptEvidence
         $entries = DB::table('balance_mutations')->useWritePdo()->where('reference_type', 'transaction')->where('reference_id', $order->id);
 
         return $order->environment === TradingMode::guard() && $order->price > 0
-            && ! (clone $entries)->where('type', 'refund')->exists()
+            && ! (clone $entries)->whereIn('type', ['refund', 'partial_refund'])->exists()
             && $entries->where('user_id', $order->user_id)->where('type', 'purchase')->where('amount', -$order->price)->exists();
     }
 

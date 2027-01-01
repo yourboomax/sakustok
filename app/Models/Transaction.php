@@ -15,9 +15,13 @@ class Transaction extends Model
 {
     protected $guarded = ['id'];
 
-    protected $hidden = ['buyer_hash', 'send_token', 'cost', 'max_cost', 'needs_review', 'supplier_product_id', 'sn_release_hash', 'sn_approval_id', 'evidence_count', 'conflict_at'];
+    /** Belanja bersih. Pesanan yang terkirim sebagian mengembalikan sebagian harganya. */
+    public const NET_PRICE = 'transactions.price - transactions.refunded_amount';
 
-    protected $casts = ['price' => 'integer', 'cost' => 'integer', 'max_cost' => 'integer', 'needs_review' => 'boolean', 'finalized_at' => 'datetime'];
+    protected $hidden = ['service_snapshot', 'extra_data', 'buyer_hash', 'send_token', 'cost', 'max_cost', 'refunded_cost', 'needs_review', 'supplier_product_id', 'sn_release_hash', 'sn_approval_id', 'evidence_count', 'conflict_at'];
+
+    protected $casts = ['price' => 'integer', 'cost' => 'integer', 'max_cost' => 'integer', 'needs_review' => 'boolean', 'finalized_at' => 'datetime',
+        'service_snapshot' => 'array', 'extra_data' => 'encrypted', 'quantity' => 'integer', 'delivered_quantity' => 'integer', 'refunded_amount' => 'integer', 'refunded_cost' => 'integer'];
 
     public function product(): BelongsTo
     {
@@ -84,10 +88,24 @@ class Transaction extends Model
         return IntegrityKey::mac('sn.proposal', $this->id.'|'.$sn);
     }
 
+    public function returnedPrice(): int
+    {
+        return $this->status === 'failed' ? $this->price : (int) $this->refunded_amount;
+    }
+
+    public function quantityData(): array
+    {
+        return $this->quantity === null ? [] : [
+            'quantity' => $this->quantity, 'delivered_quantity' => $this->delivered_quantity,
+            'refunded_amount' => $this->returnedPrice(),
+        ];
+    }
+
     public function memberData(): array
     {
         return [
             ...$this->only(['trx_id', 'ref_id', 'sku', 'destination', 'zone', 'price', 'status']),
+            ...$this->quantityData(),
             'sn' => $this->memberSn(),
             'message' => $this->message,
             'created_at' => $this->created_at->toIso8601String(),

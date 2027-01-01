@@ -2,8 +2,10 @@
 @import './deposit.css';
 @import './reseller.css';
 @import './member-board.css';
+@import './admin.css';
 @import './catalog.css';
 @import './front.css';
+@import './compact.css';
 
 @tailwind base;
 @tailwind components;

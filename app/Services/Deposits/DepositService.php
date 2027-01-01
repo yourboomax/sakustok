@@ -5,6 +5,7 @@ namespace App\Services\Deposits;
 use App\Models\Deposit;
 use App\Models\User;
 use App\Services\ActiveAccount;
+use App\Services\AdminNotifications;
 use App\Services\AdminOperations;
 use App\Services\H2hException;
 use App\Services\TradingMode;
@@ -65,6 +66,7 @@ class DepositService
             throw new H2hException('23', 'Total pembayaran melebihi Rp10.000.000. Kurangi nominal deposit.');
         }
         $unique = $tariff->unique ? app(DepositCode::class)->choose($environment, $method, $nominal + $tariff->admin) : 0;
+        app(TripayChannels::class)->check($method, $nominal + $tariff->admin + $unique);
         $fees = $environment === 'mock' ? ['customer' => 0, 'merchant' => 0]
             : $this->tripay->fees($method, $nominal + $tariff->admin + $unique);
         $amounts = DepositAmounts::quote($tariff, $method, $nominal, $fees['customer'], $fees['merchant'], $unique);
@@ -86,12 +88,38 @@ class DepositService
         }
     }
 
+    /** Hubungi TriPay di luar transaksi. Data konfirmasi diperiksa ulang di bawah kunci akun. */
+    private function checkChannel(User $user, array $input, string $environment): void
+    {
+        $method = $input['method'] ?? null;
+        if (! TripayChannels::enabled() || $method === BinancePay::METHOD) {
+            return;
+        }
+        $this->confirmTerms($input);
+        if (! is_string($method) || ! isset(DepositMethods::active()[$method]) || ! is_string($input['quote'] ?? null)) {
+            throw new H2hException('23', 'Periksa kembali metode dan biaya deposit.', 409);
+        }
+        $nominal = (int) ($input['amount'] ?? 0);
+        $this->verifyNominal($nominal);
+        $columns = DepositQuote::accept($input['quote'], $user, $environment, $method, $nominal, DepositTariff::current());
+        if (Deposit::where('quote_id', $columns['quote_id'])->exists()) {
+            throw new H2hException('23', 'Tagihan ini sudah dibuat. Periksa riwayat deposit sebelum membayar.', 409);
+        }
+        $base = $nominal + $columns['admin_fee'] + $columns['unique_code'];
+        app(TripayChannels::class)->check($method, $base, refresh: true);
+        $fees = $this->tripay->fees($method, $base);
+        if ($fees['customer'] !== $columns['fee'] || $fees['merchant'] !== $columns['merchant_fee']) {
+            throw new H2hException('23', 'Biaya kanal berubah. Periksa kembali rincian deposit.', 409);
+        }
+    }
+
     public function create(User $user, array $input): Deposit
     {
         $environment = $this->availableEnvironment($user);
         $testPayment = $environment === 'mock' && app()->runningUnitTests();
         // Tutup tagihan lewat tenggat lebih dulu, di luar transaksi, agar tetap tersimpan walau
         // pembuatan tagihan baru ditolak kuota atau gagal.
+        $this->checkChannel($user, $input, $environment);
         $this->closeExpired($user);
         // Satu transaksi: kunci member, cek kuota, lalu simpan tagihan.
         // Pembuatan di gateway berjalan setelah baris tersimpan; kegagalannya menahan tagihan
@@ -119,6 +147,12 @@ class DepositService
                 $this->verifyNominal($nominal);
                 if ($method === BinancePay::METHOD) {
                     return BinancePay::create($member, $environment, $nominal, $token);
+                }
+                if (TripayChannels::enabled()) {
+                    $member = User::whereKey($member->id)->lockForUpdate()->firstOrFail(['id', 'email', 'whatsapp']);
+                    if ($member->email !== $user->email || $member->whatsapp !== $user->whatsapp) {
+                        throw new H2hException('23', 'Profil berubah. Periksa kembali rincian deposit.', 409);
+                    }
                 }
                 $columns = DepositQuote::accept($token, $member, $environment, $method, $nominal, DepositTariff::current(lock: true));
                 if (Deposit::where('quote_id', $columns['quote_id'])->exists()) {
@@ -168,6 +202,9 @@ class DepositService
             $deposit->save();
         } catch (UniqueConstraintViolationException) {
             Deposit::whereKey($deposit->id)->update(['needs_review' => true]);
+            if ($deposit->environment === 'live') {
+                AdminNotifications::publish('deposit.review', $deposit->id, $deposit->amount);
+            }
             throw new H2hException('99', 'Referensi tagihan perlu diperiksa admin.', 503);
         }
 
@@ -198,6 +235,17 @@ class DepositService
 
             return $bill;
         }, 3);
+    }
+
+    public function walletCheckout(User $member, Deposit $deposit): string
+    {
+        $bill = $this->reopen($member, $deposit);
+        if ($bill->environment !== 'live' || TripayChannels::kind($bill->method) !== 'wallet'
+            || DepositPayment::read($bill) === null) {
+            throw new H2hException('23', 'Tautan pembayaran tidak tersedia. Periksa tagihan di riwayat.', 409);
+        }
+
+        return $bill->checkout_url;
     }
 
     public function canReopen(User $user, Deposit $deposit): bool

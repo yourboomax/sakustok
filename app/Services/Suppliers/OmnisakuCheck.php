@@ -13,7 +13,8 @@ final class OmnisakuCheck
 {
     /** Kode => [jenis, wilayah, modal, tujuan, zona]. Versi isian mengikuti rumus Omnisaku untuk paket Development. */
     private const PACKAGES = [
-        1 => ['GAME', 'game', 'id', '123456789', '1234'], 4 => ['PPOB', 'ppob', 'id', '081234567890', null], 8 => ['DIGITAL', 'digital', null, 'reseller@example.com', null],
+        1 => ['GAME', 'game', 'id', '123456789', '1234'], 4 => ['PPOB', 'ppob', 'id', '081234567890', null], 7 => ['SOSMED', 'sosmed', null, 'akunpublik', null],
+        8 => ['DIGITAL', 'digital', null, 'reseller@example.com', null],
     ];
 
     public function __construct(private OmnisakuDriver $driver) {}
@@ -37,7 +38,11 @@ final class OmnisakuCheck
 
     private function check(): array
     {
-        $offers = array_column($this->driver->pricelist(), null, 'buyer_sku_code');
+        try {
+            $offers = array_column(iterator_to_array($this->driver->pricelist(), false), null, 'buyer_sku_code');
+        } catch (H2hException) {
+            return ['Katalog memuat semua jenis produk' => false];
+        }
         $base = 'SKS-DEV-'.Str::ulid();
         $results = ['Katalog memuat semua jenis produk' => ! isset($offers['error'])];
         foreach (self::PACKAGES as $id => [$name, $type, $region, $target, $zone]) {
@@ -50,6 +55,7 @@ final class OmnisakuCheck
             }
             $request = fn (string $suffix, string $destination) => ['ref_id' => $base.'-'.$id.$suffix, 'customer_no' => $destination.$zone, 'buyer_sku_code' => $code,
                 'max_price' => $offer['price'], 'destination' => $destination, 'zone' => $zone, 'terms' => $offer['terms'],
+                ...($type === 'sosmed' ? ['quantity' => 1000] : []),
                 'account' => SupplierRegistry::account(SupplierRegistry::OMNISAKU)];
             $paid = $request('A', $target);
             $first = $this->driver->transact($paid);
@@ -57,6 +63,11 @@ final class OmnisakuCheck
                 && $offer['terms']['region'] === $region;
             $results['Kiriman ulang '.$type.' tidak membuat pesanan kedua'] = $this->driver->transact($paid) === $first;
             $results['Status '.$type.' sama dengan jawaban pesanan'] = $this->driver->status($paid, []) === $first;
+            if ($type === 'sosmed') {
+                $partial = $this->driver->transact($request('B', 'akun0004'));
+                $results['Jumlah terkirim dan modal kembali sebagian sesuai'] = [$partial['status'] ?? null, $partial['delivered_quantity'] ?? null, $partial['refunded_amount'] ?? null]
+                    === ['Sukses', 500, intdiv($offer['price'], 2)];
+            }
             if ($type === 'digital') {
                 $results['Data akun dapat dibaca pemilik pesanan'] = (bool) $this->driver->accounts($paid);
             }

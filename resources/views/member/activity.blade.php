@@ -18,6 +18,6 @@
             </ul>
         </section>
         {{ $items->links() }}
-        <p class="text-sm text-slate-600">Tidak mengenali aktivitas ini? <a class="font-semibold text-indigo-800 underline" href="{{ route('profile.edit') }}#sandi">Ganti kata sandi</a> dan <a class="font-semibold text-indigo-800 underline" href="{{ route('company.page', 'kontak') }}">hubungi admin</a>.</p>
+        <p class="text-sm text-slate-600">Tidak mengenali aktivitas ini? <a class="font-semibold text-indigo-800 underline" href="{{ route('profile.edit') }}#sandi">Ganti kata sandi</a> dan <a class="font-semibold text-indigo-800 underline" href="{{ route('member.guide', 'kontak') }}">hubungi admin</a>.</p>
     </x-member-page>
 </x-app-layout>

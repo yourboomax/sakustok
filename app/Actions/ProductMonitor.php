@@ -6,6 +6,7 @@ use App\Models\Product;
 use App\Models\SupplierProduct;
 use App\Services\CatalogSyncService;
 use App\Services\H2hPricing;
+use App\Services\Suppliers\PartnerNotifications;
 use App\Services\Suppliers\SupplierRegistry;
 use App\Services\TradingMode;
 use Illuminate\Database\Query\Builder;
@@ -49,6 +50,7 @@ final class ProductMonitor
         return [
             // Pembelian memeriksa jalur utama lebih dulu, termasuk untuk SKU yang dilayani pemasok lain.
             'accepting' => TradingMode::ordersEnabled(), 'suppliers' => $this->suppliers(), 'states' => self::STATES,
+            'notifications' => SupplierRegistry::enabled(SupplierRegistry::OMNISAKU) ? app(PartnerNotifications::class)->summary() : null,
             'tabs' => $groups->groupBy(fn ($row) => $row->category ?? 'none')->map(fn (Collection $rows) => (int) $rows->sum('total'))->all(),
             'totals' => ['total' => (int) $rows->sum('total'), 'ready' => (int) $rows->sum('ready'), 'blocked' => (int) $rows->sum('blocked')],
             'brands' => new LengthAwarePaginator($rows->forPage($page, self::PER_PAGE)->values(), $rows->count(), self::PER_PAGE, $page,

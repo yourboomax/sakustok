@@ -89,14 +89,16 @@ class MemberController
 
     public function export(HistoryRequest $request): StreamedResponse
     {
-        $orders = $this->panel->filteredOrders($request->user(), $request->validated())->with('product:id,name')->latest('id');
+        [$orders, $includeQuantity] = $this->panel->orderExport($request->user(), $request->validated());
 
-        return response()->streamDownload(function () use ($orders) {
+        return response()->streamDownload(function () use ($orders, $includeQuantity) {
             $stream = fopen('php://output', 'w');
-            fputcsv($stream, ['tanggal', 'trx_id', 'ref_id', 'sku', 'produk', 'tujuan', 'zona', 'harga', 'status', 'sn'], ',', '"', '');
-            foreach ($orders->lazyById(500) as $order) {
+            fputcsv($stream, ['tanggal', 'trx_id', 'ref_id', 'sku', 'produk', 'tujuan', 'zona', 'harga', 'status', 'sn',
+                ...($includeQuantity ? ['jumlah', 'terkirim', 'dana_kembali'] : [])], ',', '"', '');
+            foreach ($orders as $order) {
                 $row = [$order->created_at->timezone('Asia/Jakarta')->format('Y-m-d H:i:s'), $order->trx_id, $order->ref_id, $order->sku,
-                    $order->product?->name, $order->destination, $order->zone, $order->price, MemberPanel::STATUSES[$order->status], $order->memberSn()];
+                    $order->product?->name, $order->destination, $order->zone, $order->price, MemberPanel::STATUSES[$order->status], $order->memberSn(),
+                    ...($includeQuantity ? [$order->quantity, $order->delivered_quantity, $order->returnedPrice()] : [])];
                 // Cegah spreadsheet menjalankan isi kolom sebagai formula.
                 fputcsv($stream, array_map(fn ($field) => is_string($field) && preg_match('/^\s*[=+@-]/u', $field) ? "'".$field : $field, $row), ',', '"', '');
             }

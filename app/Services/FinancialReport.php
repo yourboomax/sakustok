@@ -85,15 +85,17 @@ final class FinancialReport
                 if ($order->status === 'pending') {
                     continue;
                 }
-                $revenue = self::add($revenue, $order->price);
+                // Bagian yang dikembalikan bukan pendapatan, dan modalnya juga sudah kembali.
+                [$sale, $cost] = [$order->price - $order->refunded_amount, $order->cost - $order->refunded_cost];
+                $revenue = self::add($revenue, $sale);
                 if ($state === 'verified') {
-                    $verifiedRevenue = self::add($verifiedRevenue, $order->price);
-                    $verifiedCost = self::add($verifiedCost, $order->cost);
+                    $verifiedRevenue = self::add($verifiedRevenue, $sale);
+                    $verifiedCost = self::add($verifiedCost, $cost);
                 } else {
-                    $exposure = self::add($exposure, $order->cost);
+                    $exposure = self::add($exposure, $cost);
                     if (in_array($state, ['estimated', 'transcription'], true)) {
-                        $estimatedRevenue = self::add($estimatedRevenue, $order->price);
-                        $estimatedCost = self::add($estimatedCost, $order->cost);
+                        $estimatedRevenue = self::add($estimatedRevenue, $sale);
+                        $estimatedCost = self::add($estimatedCost, $cost);
                     }
                 }
             }
@@ -197,7 +199,7 @@ final class FinancialReport
             return $query->where('status', $status)->where($field, '>=', $this->start->utc())
                 ->where($field, '<', $this->until->addDay()->utc());
         };
-        $orders->select(['id', 'price', 'cost', 'status', 'created_at', 'finalized_at', 'max_cost', 'conflict_at', 'evidence_count']);
+        $orders->select(['id', 'price', 'cost', 'refunded_amount', 'refunded_cost', 'status', 'created_at', 'finalized_at', 'max_cost', 'conflict_at', 'evidence_count']);
         // Pesanan berbukti selalu diperiksa. Penanda audit dan bukti yatim hanya dicari untuk yang tanpa bukti.
         // CASE mencegah pencarian indeks sama sekali; syarat di dalam subkueri tidak mencegahnya.
         foreach ([
@@ -269,7 +271,7 @@ final class FinancialReport
     {
         $states = [];
         $transactions = DB::table('transactions')->whereIntegerInRaw('id', $batch)->get(['id', 'trx_id', 'user_id', 'product_id', 'environment',
-            'status', 'cost', 'price', 'max_cost', 'destination', 'zone', 'supplier_product_id', 'send_token', 'buyer_hash', 'evidence_count',
+            'status', 'cost', 'price', 'refunded_amount', 'refunded_cost', 'max_cost', 'destination', 'zone', 'quantity', 'extra_data', 'service_snapshot', 'supplier_product_id', 'send_token', 'buyer_hash', 'evidence_count',
             'conflict_at', 'finalized_at', 'created_at'])->keyBy('id');
         $logs = $this->batchAuditLogs($batch)->get(['subject_id', 'action', 'after'])->groupBy('subject_id');
         $success = $transactions->filter(fn ($o) => $o->status === 'success');
@@ -318,17 +320,25 @@ final class FinancialReport
                 && (json_decode($log->after ?? '', true)['approval_id'] ?? null) === $grant['approval_id']))) {
             return 'disputed';
         }
-        // Setiap penjualan sukses production mendebit dompet sekali dalam transaksi pembuatannya, dan
-        // pengembalian dana hanya untuk pesanan gagal. Data yang bertentangan berbeda dari data yang hilang.
+        // Debit awal selalu bruto. Sukses parsial hanya boleh mempunyai kredit yang sebanding dengan bukti pemasok.
         $purchase = $ledger->firstWhere('type', 'purchase');
         if ($ledger->contains('type', 'refund')
             || ($purchase && ((int) $purchase->user_id !== (int) $order->user_id || (int) $purchase->amount !== -$order->price))) {
+            return 'disputed';
+        }
+        $partial = $ledger->firstWhere('type', 'partial_refund');
+        if ($order->refunded_amount !== (int) $partial?->amount || ($partial && (int) $partial->user_id !== (int) $order->user_id)
+            || ($order->refunded_cost === 0) !== ($order->refunded_amount === 0)
+            || ($order->refunded_cost !== 0 && ($order->quantity === null || $order->refunded_cost < 0 || $order->refunded_cost >= $order->cost
+                || $order->cost > $order->price || $order->price > H2hPricing::MAX_PRICE
+                || $order->refunded_amount !== H2hPricing::share($order->price, $order->refunded_cost, $order->cost)))) {
             return 'disputed';
         }
         if (! $purchase || $order->price <= 0) {
             return 'unknown';
         }
         $estimated = false;
+        $returned = 0;
         foreach ($logs->where('action', 'transaction.success_review') as $log) {
             $issues = json_decode($log->after ?? '', true)['issues'] ?? null;
             if (! is_array($issues)) {
@@ -381,6 +391,7 @@ final class FinancialReport
                 if ($price !== null && $price !== $order->cost) {
                     return 'disputed';
                 }
+                $returned = max($returned, (int) ($row->data['refunded_amount'] ?? 0));
                 if ($price !== null) {
                     $signed ??= $row;
                 } elseif ($raw !== null && ! $estimated) {
@@ -392,6 +403,9 @@ final class FinancialReport
             } else {
                 $approved = $approved || $this->approvedStatement($order, $attempt, $row, $operator);
             }
+        }
+        if ($returned !== $order->refunded_cost) {
+            return 'disputed';
         }
         if ($unusable) {
             return 'unknown';

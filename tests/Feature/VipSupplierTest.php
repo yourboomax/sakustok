@@ -446,7 +446,7 @@ class VipSupplierTest extends TestCase
 
         // Hanya admin yang membuka kembali, dan modal tetap berasal dari katalog pemasok.
         $admin = User::factory()->create(['role' => 'admin']);
-        $this->actingAs($admin)->get('/admin/produk/'.$product->id)->assertOk()->assertSee('cocokkan nama paket');
+        $this->actingAs($admin)->get('/admin/produk/'.$product->id.'/seller')->assertOk()->assertSee('cocokkan nama paket');
         $this->post('/admin/produk/'.$product->id.'/seller/'.$seller()->id, ['priority' => 5, 'is_blocked' => 0, 'cost' => 1, 'is_active' => 0, 'password' => 'password'])
             ->assertSessionHasNoErrors();
         $this->assertSame([false, true, 14000, 5], array_values($seller()->only(['is_blocked', 'is_active', 'cost', 'priority'])));

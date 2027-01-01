@@ -18,13 +18,18 @@ final class DepositQuote
     public static function issue(User $member, string $environment, string $method, DepositAmounts $amounts): array
     {
         $timestamp = now()->timestamp;
+        $phone = TripayChannels::phone($member, $method);
+        $cashier = TripayChannels::cashier($method);
         $details = [
+            'phone' => $phone, 'cashier' => $cashier,
             'purpose' => self::PURPOSE, 'id' => (string) Str::uuid(), 'user' => $member->id,
             'environment' => $environment, 'merchant' => config('h2h.tripay.merchant'),
             'method' => $method, 'time' => $timestamp, 'amounts' => (array) $amounts,
         ];
 
         return [
+            ...($phone !== null ? ['phone_hint' => '08•• •••• '.substr($phone, -4)] : []),
+            ...($cashier ? ['cashier' => $cashier, 'cash_total' => $amounts->total() + $cashier] : []),
             ...$amounts->memberSummary(), 'method' => $method, 'label' => DepositMethods::configured()[$method],
             'quote' => Crypt::encryptString(json_encode($details, JSON_THROW_ON_ERROR)),
             'valid_for' => self::TTL, 'until' => now()->setTimestamp($timestamp + self::TTL)->timezone('Asia/Jakarta')->format('H:i:s').' WIB',
@@ -44,6 +49,8 @@ final class DepositQuote
         if (($data['purpose'] ?? null) !== self::PURPOSE || ! Str::isUuid($data['id'] ?? '')
             || ($data['user'] ?? null) !== $user->id || ($data['environment'] ?? null) !== $environment
             || ($data['merchant'] ?? null) !== config('h2h.tripay.merchant') || ($data['method'] ?? null) !== $method
+            || ($data['phone'] ?? null) !== TripayChannels::phone($user, $method)
+            || ($data['cashier'] ?? 0) !== TripayChannels::cashier($method)
             || ! is_int($data['time'] ?? null) || $data['time'] > $now || $data['time'] <= $now - self::TTL
             || ! is_int($amounts['customer'] ?? null) || ! is_int($amounts['merchant'] ?? null)
             || ! is_int($amounts['unique'] ?? null)) {

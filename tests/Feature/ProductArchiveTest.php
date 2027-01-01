@@ -41,21 +41,22 @@ class ProductArchiveTest extends TestCase
     {
         $reason = ['reason' => 'Tidak dijual lagi'];
         $this->actingAs($this->member)->post($this->url.'/arsip', $reason)->assertForbidden();
-        $this->actingAs($this->admin)->get($this->url)->assertOk()->assertSee('Alasan pengarsipan');
+        $this->actingAs($this->admin)->get($this->url.'/arsip')->assertOk()->assertSee('Alasan pengarsipan');
         $this->post($this->url.'/arsip', ['reason' => '   '])->assertSessionHasErrors('reason');
         $this->post($this->url.'/arsip', ['reason' => str_repeat('a', 501)])->assertSessionHasErrors('reason');
         $sandbox = Product::where('environment', 'sandbox')->firstOrFail();
         $this->post('/admin/produk/'.$sandbox->id.'/arsip', $reason)->assertNotFound();
         $this->assertDatabaseMissing('audit_logs', ['action' => 'product.archived']);
         $this->assertNotSoftDeleted($this->product);
-        $this->post($this->url.'/arsip', $reason)->assertRedirect('/admin/produk?status=archived');
+        $this->post($this->url.'/arsip', $reason)->assertRedirect('/admin/produk/arsip');
         $this->post($this->url.'/arsip', $reason)->assertNotFound();
         $this->assertSoftDeleted($this->product);
         $audit = DB::table('audit_logs')->where('action', 'product.archived')->sole();
         $this->assertEquals($this->admin->id, $audit->actor_id);
         $this->assertEquals($this->product->id, $audit->subject_id);
         $this->assertSame($reason['reason'], json_decode($audit->after, true)['reason']);
-        $this->get('/admin/produk?status=archived')->assertOk()->assertSee('ML86')->assertSee('Pulihkan produk');
+        $this->get('/admin/produk?status=archived')->assertRedirect('/admin/produk/arsip');
+        $this->get('/admin/produk/arsip')->assertOk()->assertSee('ML86')->assertSee('Pulihkan produk');
         $this->get($this->url)->assertNotFound();
         $this->actingAs($this->member)->post($this->url.'/pulihkan')->assertForbidden();
     }

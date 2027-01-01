@@ -1,7 +1,10 @@
 <?php
 
+use App\Services\Deposits\TripayChannels;
 use App\Support\DepositExpiry;
 use App\Support\DepositQuota;
+
+$merchantChannels = env('TRIPAY_LIVE', false) === true;
 
 return [
     'mlbb' => [
@@ -10,8 +13,9 @@ return [
         'secret' => env('MLBB_REGION_SECRET'),
     ],
     'member_transfers' => env('MEMBER_TRANSFERS_ENABLED', false),
-    // false hanya berlaku selama pesanan dan deposit masih tertutup. Lihat docs/akses-admin.md.
+    // false hanya untuk persiapan tertutup. before_deposits menunda pendaftaran sampai deposit produksi.
     'admin_2fa_required' => env('ADMIN_2FA_REQUIRED', true),
+    'admin_notifications' => env('ADMIN_NOTIFICATIONS_ENABLED', env('APP_ENV') === 'production'),
     // Sumber produk dan pesanan: omnisaku, digiflazz atau mock. Nama lama tetap dibaca agar instalasi lama tidak berganti jalur.
     'driver' => env('H2H_DRIVER', env('DIGIFLAZZ_DRIVER', 'mock')),
     'catalog_driver' => env('DIGIFLAZZ_CATALOG_DRIVER', 'digiflazz'),
@@ -24,6 +28,13 @@ return [
     'callback_secret' => env('DIGIFLAZZ_WEBHOOK_SECRET'),
     'shared_account' => env('DIGIFLAZZ_SHARED_ACCOUNT', false),
     'shared_catalog' => env('DIGIFLAZZ_SHARED_CATALOG'),
+    // Terpisah dari kredensial, tagihan, callback dan saldo produksi.
+    'tripay_sandbox' => [
+        'enabled' => env('TRIPAY_SANDBOX_ENABLED', false),
+        'merchant' => env('TRIPAY_SANDBOX_MERCHANT_CODE'),
+        'key' => env('TRIPAY_SANDBOX_API_KEY'),
+        'private_key' => env('TRIPAY_SANDBOX_PRIVATE_KEY'),
+    ],
     'tripay' => [
         'reconcile' => env('TRIPAY_RECONCILE', false),
         'merchant' => env('TRIPAY_MERCHANT_CODE'),
@@ -35,7 +46,8 @@ return [
         // Kuota tagihan deposit aktif (belum dibayar/belum kedaluwarsa) per member.
         // 0 berarti tanpa batas. Nilai negatif atau bukan angka memakai bawaan 3.
         'max_active_invoices' => DepositQuota::limit(env('DEPOSIT_MAX_ACTIVE_INVOICES')),
-        'methods' => ['QRIS' => 'QRIS', 'BRIVA' => 'BRI Virtual Account', 'BNIVA' => 'BNI Virtual Account'],
+        'merchant_channels' => $merchantChannels,
+        'methods' => $merchantChannels ? TripayChannels::METHODS : ['QRIS' => 'QRIS', 'BRIVA' => 'BRI Virtual Account', 'BNIVA' => 'BNI Virtual Account'],
     ],
     // Aturan input produk saat impor massal & validasi pesanan (khusus kategori game).
     // Pencocokan memakai exact match setelah normalisasi + daftar alias eksplisit (tanpa substring longgar).

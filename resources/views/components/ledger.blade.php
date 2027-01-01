@@ -4,7 +4,7 @@
     @forelse ($entries as $entry)
         <div class="flex flex-wrap justify-between gap-2 border-t py-3 text-sm">
             <div>
-                <strong>{{ ['deposit' => 'Deposit', 'purchase' => 'Pembelian', 'refund' => 'Pengembalian', 'adjustment' => 'Koreksi'][$entry->type] ?? $entry->method }}</strong>
+                <strong>{{ \App\Models\BalanceMutation::LABELS[$entry->type] ?? $entry->method }}</strong>
                 <p class="text-xs text-slate-600">{{ $entry->created_at->timezone('Asia/Jakarta')->format('d/m/Y H:i') }} WIB</p>
             </div>
             <div class="text-right tabular-nums">

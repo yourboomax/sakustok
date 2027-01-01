@@ -1,14 +1,12 @@
 <x-admin.layout title="Aksi massal produk">
     <x-admin.card>
-        <x-admin.filter label="SKU, merek, atau nama" :statuses="['active' => 'Aktif', 'inactive' => 'Nonaktif', 'disturbed' => 'Gangguan']" :categories="$categories">
-            <p class="max-w-sm self-center text-xs text-slate-600">Centang produk, isi markup atau status, lalu pratinjau sebelum menyimpan.</p>
-        </x-admin.filter>
+        <x-admin.product-filter :$picker :$categories status bulk />
     </x-admin.card>
 
     <form method="POST" action="{{ route('admin.products.bulk.preview') }}" class="space-y-5">
         @csrf
-        @foreach (['q', 'status', 'category'] as $filter)
-            @if (request($filter))<input type="hidden" name="{{ $filter }}" value="{{ request($filter) }}">@endif
+        @foreach (['q', 'status', 'category', 'brand', 'product', 'batch'] as $filter)
+            @if (isset($picker['filters'][$filter]))<input type="hidden" name="{{ $filter === 'status' ? 'filter_status' : $filter }}" value="{{ $picker['filters'][$filter] }}">@endif
         @endforeach
         <x-admin.card title="Pilih produk pada hasil filter ini">
             @if ($products->count() > \App\Services\AdminBulkCatalog::MAX_SELECTION)
@@ -22,7 +20,7 @@
                     <label class="grid cursor-pointer items-center gap-2 rounded-xl p-3 text-sm hover:bg-indigo-50 sm:grid-cols-[auto_1.5fr_1fr_auto]">
                         <input type="checkbox" name="product_ids[]" value="{{ $product->id }}" data-product @checked(in_array($product->id, array_map('intval', old('product_ids', $input['product_ids'] ?? [])), true))>
                         <div class="min-w-0"><strong class="break-words text-indigo-800">{{ $product->sku }} · {{ $product->name }}</strong><p>{{ $product->brand }} · {{ $product->category?->name }}</p></div>
-                        <div>Rp{{ number_format($product->price?->price ?? 0, 0, ',', '.') }}<p class="text-slate-600">{{ $product->sellers->count() }} seller</p></div>
+                        <div>Rp{{ number_format($product->price?->price ?? 0, 0, ',', '.') }}{{ $product->perThousand() ? ' / 1.000' : '' }}<p class="text-slate-600">{{ $product->sellers->count() }} seller</p></div>
                         <x-admin.status :value="$product->status" />
                     </label>
                 @empty
@@ -37,9 +35,8 @@
                 <x-admin.field name="markup_type" label="Jenis markup" :options="['' => 'Tanpa markup', 'nominal' => 'Nominal (Rp)', 'percent' => 'Persen (%)']" :value="old('markup_type', $input['markup_type'] ?? '')" :required="false" />
                 <x-admin.field name="markup_value" type="number" label="Nilai markup" :value="old('markup_value', $input['markup_value'] ?? '')" :required="false" />
                 <x-admin.field name="status" label="Status baru" :options="['' => 'Biarkan status', 'active' => 'Aktif', 'inactive' => 'Nonaktif', 'disturbed' => 'Gangguan']" :value="old('status', $input['status'] ?? '')" :required="false" />
-                <x-admin.field name="password" type="password" label="Kata sandi admin (untuk menyimpan)" :required="false" autocomplete="current-password" />
             </div>
-            <p class="text-xs text-slate-600">Nilai negatif menurunkan harga. Produk yang akan aktif tidak boleh dijual di bawah modal seller termurah ditambah margin minimum.</p>
+            <p class="text-xs text-slate-600">Nilai negatif menurunkan harga. Produk yang akan aktif tidak boleh dijual di bawah modal seller termurah ditambah marginnya. SKU yang harganya otomatis kembali mengikuti menu Atur margin saat katalog diperbarui.</p>
             <div class="mt-3 flex flex-wrap gap-3">
                 <x-admin.button>Pratinjau</x-admin.button>
             </div>
@@ -85,18 +82,10 @@
                 @foreach (['markup_type', 'markup_value', 'status'] as $key)
                     @if ($input[$key] ?? null !== null)<input type="hidden" name="{{ $key }}" value="{{ $input[$key] }}">@endif
                 @endforeach
-                <x-admin.field name="password" type="password" label="Ulangi kata sandi admin untuk menyimpan" autocomplete="current-password" />
+                <x-admin.catalog-confirmation />
                 <x-admin.button :disabled="$preview['violations'] > 0 || $preview['changes'] === 0">Simpan perubahan</x-admin.button>
                 @if ($preview['violations'] > 0)<p class="mt-2 text-sm font-semibold text-rose-900">Perbaiki atau nonaktifkan produk yang melanggar sebelum menyimpan.</p>@endif
             </form>
         </x-admin.card>
     @endif
-    <script>
-        document.addEventListener('change', (event) => {
-            if (event.target.matches('[data-select-all]')) {
-                const checked = event.target.checked;
-                document.querySelectorAll('[data-product]').forEach((box) => { box.checked = checked; });
-            }
-        });
-    </script>
 </x-admin.layout>

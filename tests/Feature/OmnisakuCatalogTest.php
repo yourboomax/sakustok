@@ -12,15 +12,20 @@ use App\Services\CredentialService;
 use App\Services\FinancialReport;
 use App\Services\H2hException;
 use App\Services\ServiceReadiness;
+use App\Services\Suppliers\PartnerNotifications;
 use App\Services\Suppliers\SupplierRegistry;
 use App\Services\TradingMode;
 use App\Services\TransactionProcessor;
 use App\Services\TransactionService;
 use App\Services\WalletService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Sleep;
+use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Concerns\FakesOmnisaku;
 use Tests\TestCase;
@@ -123,6 +128,128 @@ class OmnisakuCatalogTest extends TestCase
         return $order->refresh();
     }
 
+    private function notify(string $event, array $data, array $overrides = [], ?string $signature = null): TestResponse
+    {
+        $body = json_encode(['id' => (string) Str::uuid(), 'event' => $event, 'environment' => 'live',
+            'channel' => 'h2h', 'sent_at' => now()->timestamp, 'data' => $data, ...$overrides], JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT);
+
+        return $this->call('POST', '/api/webhooks/omnisaku', [], [], [], [
+            'CONTENT_TYPE' => 'application/json', 'HTTP_X_OMNISAKU_SIGNATURE' => $signature ?? 'sha256='.hash_hmac('sha256', $body, $this->secret),
+        ], $body);
+    }
+
+    public function test_notifications_require_the_signed_live_envelope_and_persist_only_once_before_acknowledging(): void
+    {
+        config(['partners.omnisaku.orders' => false]);
+        Http::fake();
+        $id = (string) Str::uuid();
+        $this->notify('webhook.test', ['test' => true], ['id' => $id], 'sha256='.hash_hmac('sha256', '{}', $this->secret))->assertUnauthorized();
+        $this->notify('webhook.test', ['test' => true], ['sent_at' => now()->timestamp - 301])->assertUnauthorized();
+        $this->notify('webhook.test', ['test' => true], ['sent_at' => now()->timestamp + 301])->assertUnauthorized();
+        foreach ([['id' => 'x'], ['environment' => 'sandbox'], ['event' => 'payment.received'], ['data' => ['test' => 'true']], ['data' => ['test' => false]]] as $change) {
+            $this->notify('webhook.test', ['test' => true], $change)->assertUnprocessable();
+        }
+        $this->notify('order.updated', ['reference' => 'SKS-1'])->assertUnprocessable();
+        $this->notify('catalog.updated', ['version' => 'first', 'total' => '12'])->assertUnprocessable();
+        $this->notify('catalog.updated', ['version' => 'first', 'total' => 12], ['channel' => 'digital'])->assertOk();
+        $this->assertDatabaseCount('partner_notifications', 0);
+        $this->notify('webhook.test', ['test' => true], ['id' => $id])->assertOk()->assertExactJson(['success' => true]);
+        $this->travel(10)->minutes();
+        $this->notify('webhook.test', ['test' => true], ['id' => $id])->assertOk();
+        $this->assertDatabaseCount('partner_notifications', 1);
+        $this->assertNotNull(DB::table('partner_notifications')->value('processed_at'));
+        config(['partners.omnisaku.mode' => 'sandbox']);
+        $this->notify('webhook.test', ['test' => true])->assertStatus(503);
+        Http::assertNothingSent();
+        $this->assertDatabaseCount('transactions', 0);
+    }
+
+    public function test_catalog_notifications_share_one_sync_and_a_failed_sync_leaves_work_pending(): void
+    {
+        $items = [];
+        $this->serve($items);
+        $inbox = app(PartnerNotifications::class);
+        foreach (['one', 'two'] as $version) {
+            $this->notify('catalog.updated', ['version' => $version, 'total' => 123])->assertOk();
+        }
+        $this->assertTrue($inbox->catalogDue());
+        $this->assertSame(2, (int) $inbox->summary()->pending);
+        $this->assertSame([], $this->calls);
+        $this->artisan('h2h:sync --source=omnisaku')->assertFailed();
+        $this->assertSame(2, (int) $inbox->summary()->pending);
+        $this->travel(2)->minutes();
+        $items = $this->items();
+        $this->sync();
+        $this->assertFalse($inbox->catalogDue());
+        $this->assertSame(0, (int) $inbox->summary()->pending);
+        $this->assertDatabaseCount('catalog_syncs', 2);
+        $this->assertDatabaseCount('transactions', 0);
+    }
+
+    public function test_order_notification_only_reads_status_and_never_resends_or_credits_a_claimed_refund(): void
+    {
+        $items = $this->items();
+        $known = false;
+        $this->serve($items, function ($endpoint, $body) use (&$known) {
+            if ($endpoint === 'status' && ! $known) {
+                return [404, ['code' => 'not_found']];
+            }
+
+            return [200, $this->answer($body, $endpoint === 'orders' ? 'processing' : 'success', 20100,
+                ['variant_id' => 22, 'sku' => 'PPOB-22', 'region' => 'id', 'target' => '12345678901', 'sn' => $known ? '240087518834' : null])];
+        });
+        $this->sync();
+        $order = $this->process($this->order('PPOB-22', '12345678901'));
+        $this->assertSame('pending', $order->status);
+        $inbox = app(PartnerNotifications::class);
+        $message = ['reference' => $order->attempts()->sole()->supplier_ref_id, 'ref_id' => 'OS-1', 'status' => 'failed', 'refunded' => true, 'refunded_amount_idr' => 20100];
+        $this->notify('order.updated', $message)->assertOk();
+        $this->notify('order.updated', $message)->assertOk();
+        $this->notify('order.updated', ['reference' => 'unknown'] + $message)->assertOk();
+        $this->assertSame(0, $this->endpoints()['status'] ?? 0);
+        $inbox->process(app(TransactionProcessor::class));
+        $this->assertSame(1, $this->endpoints()['status']);
+        $this->assertSame(2, (int) $inbox->summary()->pending);
+        $this->assertSame('pending', $order->refresh()->status);
+        $known = true;
+        $this->travel(2)->minutes();
+        $inbox->process(app(TransactionProcessor::class));
+        $this->assertSame('success', $order->refresh()->status);
+        $this->assertSame('240087518834', $order->memberSn());
+        $this->assertSame(0, (int) $inbox->summary()->pending);
+        $this->assertSame(1, $this->endpoints()['orders']);
+        $this->assertSame(2, $this->endpoints()['status']);
+        $this->assertSame(0, BalanceMutation::where('type', 'refund')->count());
+        $this->assertSame(1, BalanceMutation::where('type', 'purchase')->count());
+    }
+
+    public function test_sync_separates_transfers_even_if_a_legacy_product_still_points_to_regular_airtime(): void
+    {
+        $phone = [$this->field('target', 'Nomor HP', '^08[1-9][0-9]{7,10}$')];
+        $items = $this->items();
+        $items[] = $this->item(41, 'ppob', 'pulsa-transfer', 'Pulsa Transfer Telkomsel', 'Telkomsel 10.000', 'id', 8500, $phone);
+        $this->serve($items);
+        $this->sync();
+        $transfer = Product::where('sku', 'PPOB-41')->sole();
+        $regular = Product::where('sku', 'PPOB-20')->sole();
+        $this->assertSame('pulsa-transfer', $transfer->category->slug);
+        $transfer->update(['category_id' => $regular->category_id]);
+        $items[array_key_last($items)]['unit_cost_idr'] = 8600;
+        $this->sync();
+        $this->assertSame('pulsa-transfer', $transfer->refresh()->category->slug);
+        $this->assertSame('pulsa', $regular->refresh()->category->slug);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'product.transfer_classified', 'subject_id' => $transfer->id]);
+        $this->actingAs($this->member);
+        foreach (['pulsa' => 'PPOB-20', 'transfer' => 'PPOB-41'] as $section => $sku) {
+            $page = $this->get('/beli?layanan=pulsa&brand=Telkomsel&jenis='.$section)->assertOk();
+            $this->assertSame([$sku], array_column($page->viewData('products'), 'sku'));
+        }
+        $transfer->update(['category_id' => $regular->category_id, 'locked' => true]);
+        $items[array_key_last($items)]['unit_cost_idr'] = 8700;
+        $this->sync();
+        $this->assertSame($regular->category_id, $transfer->refresh()->category_id);
+    }
+
     public function test_every_package_gets_one_sku_at_the_exact_omnisaku_cost(): void
     {
         $items = $this->items();
@@ -152,8 +279,139 @@ class OmnisakuCatalogTest extends TestCase
         foreach ($items as $item) {
             $this->assertSame($item['unit_cost_idr'], $products->get($item['sku'])?->sellers->sole()->cost ?? $item['unit_cost_idr']);
         }
-        $this->assertSame([20600, 20500, 9500], [$products['GAME-1']->price->price, $products['GAME-1']->price->special_price, $products['GAME-3']->price->price]);
-        $this->assertSame(['game', 'ppob', 'digital'], array_column(array_column($this->calls, 'body'), 'type'));
+        $this->assertSame([20600, 20400, 9500], [$products['GAME-1']->price->price, $products['GAME-1']->price->special_price, $products['GAME-3']->price->price]);
+        $this->assertSame(['game', 'ppob', 'digital', 'sosmed'], array_column(array_column($this->calls, 'body'), 'type'));
+    }
+
+    public function test_version_tracks_the_pages_actually_downloaded_if_the_price_changes_after_the_probe(): void
+    {
+        $current = $this->items()[0];
+        $this->partner(function ($endpoint, $body) use ($current) {
+            $item = $body['per_page'] === 1 ? $current : ['unit_cost_idr' => 22000] + $current;
+
+            return $this->catalog($body['type'] === 'game' ? [$item] : []);
+        });
+        $this->sync();
+        $this->assertSame(22000, Product::firstWhere('sku', 'GAME-1')->sellers()->sole()->cost);
+        // Sidik awal sama dengan pemeriksaan sebelumnya tetapi berbeda dengan halaman yang disimpan.
+        $this->sync();
+        $this->assertCount(8, $this->calls);
+    }
+
+    public function test_only_the_interrupted_page_is_retried_and_a_changed_version_restarts_its_type(): void
+    {
+        Sleep::fake();
+        $second = 0;
+        $this->partner(function ($endpoint, $body) use (&$second) {
+            if ($body['type'] !== 'game') {
+                return $this->catalog([]);
+            }
+            $page = $body['page'];
+            if ($page === 2 && ++$second <= 2) {
+                return $second === 1 ? null : [502, '<html>Bad Gateway</html>'];
+            }
+            $version = $second === 0 ? 'awal' : 'baru';
+            $item = $this->items()[$page - 1];
+            if ($version === 'baru') {
+                $item['unit_cost_idr'] += 1000;
+            }
+
+            return [200, ['data' => [$item], 'meta' => compact('page', 'version') + ['last_page' => 2, 'total' => 2]]];
+        });
+        $this->sync();
+        Sleep::assertSequence([Sleep::for(1)->seconds(), Sleep::for(2)->seconds()]);
+        $pages = array_column(array_column($this->calls, 'body'), 'page');
+        $this->assertSame([1, 2, 2, 2, 1, 2, 1, 1, 1], $pages);
+        $this->assertSame([21000, 22000], DB::table('catalog_offers')->orderBy('buyer_sku_code')->pluck('cost')->all());
+        $this->assertDatabaseCount('products', 2);
+        $this->assertDatabaseCount('transactions', 0);
+    }
+
+    public function test_an_exhausted_social_page_keeps_every_previous_price_and_the_pending_notification(): void
+    {
+        Sleep::fake();
+        $cost = 20000;
+        $this->partner(function ($endpoint, $body) use (&$cost) {
+            if ($body['type'] === 'sosmed' && $body['per_page'] === 500 && $cost === 30000) {
+                return null;
+            }
+
+            return $this->catalog($body['type'] === 'game' ? [['unit_cost_idr' => $cost] + $this->items()[0]] : []);
+        });
+        $this->sync();
+        $before = Product::sole()->price->price;
+        $this->notify('catalog.updated', ['version' => 'baru', 'total' => 1])->assertOk();
+        $cost = 30000;
+        $this->artisan('h2h:sync')->expectsOutputToContain('Katalog sosmed halaman 1 gagal dibaca (koneksi terputus)')->assertFailed();
+        Sleep::assertSleptTimes(2);
+        $this->assertSame(['game', 'ppob', 'digital', 'sosmed', 'sosmed', 'sosmed'], array_column(array_column(array_slice($this->calls, 4), 'body'), 'type'));
+        $this->assertSame(20000, DB::table('catalog_offers')->sole()->cost);
+        $this->assertSame(20000, Product::sole()->sellers()->sole()->cost);
+        $this->assertSame($before, Product::sole()->price->price);
+        $this->assertSame(1, (int) app(PartnerNotifications::class)->summary()->pending);
+        $this->assertSame(['success', 'failed'], DB::table('catalog_syncs')->orderBy('id')->pluck('status')->all());
+        $this->assertDatabaseCount('transactions', 0);
+    }
+
+    public static function terminalCatalogReplies(): array
+    {
+        return [
+            'saklar tutup' => [[503, ['code' => 'h2h_disabled']], true],
+            'otorisasi' => [[403, ['code' => 'ip_not_allowed']], true],
+            'batas laju' => [[429, ['code' => 'rate_limited']], false],
+            'permintaan salah' => [[422, ['code' => 'invalid_request']], false],
+            'balasan HTML' => [[200, '<html>Terputus</html>'], false],
+            'metadata salah' => [[200, ['data' => [], 'meta' => ['page' => 7]]], false],
+            'paket salah' => [[200, ['data' => [['type' => 'game']], 'meta' => ['page' => 1, 'last_page' => 1, 'total' => 1, 'version' => 'v1']]], false],
+        ];
+    }
+
+    #[DataProvider('terminalCatalogReplies')]
+    public function test_a_terminal_catalog_reply_is_not_retried_or_published(array $reply, bool $closed): void
+    {
+        Sleep::fake();
+        $this->partner(fn ($endpoint, $body) => $body['per_page'] === 1 ? $this->catalog([]) : $reply);
+        $this->artisan('h2h:sync')->assertFailed();
+        Sleep::assertNeverSlept();
+        $this->assertSame(['catalog' => 1], $this->endpoints());
+        $this->assertSame(! $closed, (bool) DB::table('catalog_syncs')->sole()->accepting);
+        $this->assertDatabaseCount('catalog_offers', 0);
+    }
+
+    public function test_rate_limit_on_version_check_does_not_trigger_a_full_download(): void
+    {
+        Sleep::fake();
+        $this->partner(fn () => [429, ['code' => 'rate_limited', 'message' => 'rahasia']]);
+        $this->artisan('h2h:sync')->expectsOutputToContain('HTTP 429')->assertFailed();
+        Sleep::assertNeverSlept();
+        Http::assertSentCount(2); // Pemeriksaan saklar dan satu versi.
+        $this->assertSame([], $this->calls);
+        $this->assertStringNotContainsString('rahasia', DB::table('catalog_syncs')->sole()->message);
+    }
+
+    public function test_a_slow_catalog_cannot_overwrite_prices_after_another_process_takes_the_lock(): void
+    {
+        $next = Cache::lock('catalog:sync', 600);
+        $cost = 20000;
+        $this->partner(function ($endpoint, $body) use ($next, &$cost) {
+            if ($body['type'] === 'sosmed' && $body['per_page'] === 500) {
+                if ($cost === 20000) {
+                    $this->travel(6)->minutes();
+                } else {
+                    $this->travel(11)->minutes();
+                    $this->assertTrue($next->get());
+                }
+            }
+
+            return $this->catalog($body['type'] === 'game' ? [['unit_cost_idr' => $cost] + $this->items()[0]] : []);
+        });
+        $this->sync();
+        $cost = 32000;
+        $this->artisan('h2h:sync')->expectsOutputToContain('Kunci sinkronisasi berakhir')->assertFailed();
+        $this->assertTrue($next->isOwnedByCurrentProcess());
+        $next->release();
+        $this->assertSame(20000, DB::table('catalog_offers')->sole()->cost);
+        $this->assertSame(20000, Product::sole()->sellers()->sole()->cost);
     }
 
     public function test_an_unchanged_catalog_is_not_processed_again_and_changes_are_applied(): void
@@ -162,7 +420,7 @@ class OmnisakuCatalogTest extends TestCase
         $this->serve($items);
         $this->sync();
         $this->sync();
-        $this->assertCount(3, $this->calls);
+        $this->assertCount(4, $this->calls);
         $this->assertSame('Katalog tidak berubah.', DB::table('catalog_syncs')->latest('id')->value('message'));
         $this->assertTrue(TradingMode::ordersEnabled());
 
@@ -207,6 +465,63 @@ class OmnisakuCatalogTest extends TestCase
         $this->assertSame(['name' => 'PSN 100.000', 'brand' => 'Steam Wallet'], $name('GAME-6'));
         // Wilayah tetap mengikuti katalog, bukan ditebak ulang dari nama baru.
         $this->assertSame('id', Product::firstWhere('sku', 'GAME-1')->region);
+    }
+
+    public function test_bonus_details_follow_the_catalog_without_changing_price_or_identity(): void
+    {
+        $player = [$this->field('target', 'User ID', self::PLAYER)];
+        $zone = [...$player, $this->field('target_zone', 'Zone ID', self::ZONE)];
+        $nominal = fn (int $base, int $bonus, string $unit, string $source = 'equivalent') => ['nominal' => ['total' => $base + $bonus, 'base' => $base, 'bonus' => $bonus, 'unit' => $unit, 'source' => $source]];
+        $items = [
+            $this->item(1, 'game', 'topup-game', 'PUBG Mobile (Global)', '8.100 UC', 'global', 1500000, $player, $nominal(6000, 2100, 'UC')),
+            $this->item(2, 'game', 'topup-game', 'Genshin Impact', '300 + 30 Genesis Crystals', null, 70000, $player, ['nominal' => null]),
+            $this->item(3, 'game', 'topup-game', 'Zenless Zone Zero (ZZZ)', '300 Monochrome', null, 65000, $player, ['nominal' => null]),
+            $this->item(4, 'game', 'topup-game', 'Mobile Legends (Indonesia)', '14 Diamonds', 'id', 3800, $zone, $nominal(14, 0, 'Diamonds')),
+            $this->item(5, 'game', 'topup-game', 'Mobile Legends (Malaysia)', '14 Diamonds (13 + 1)', 'my', 3900, $zone, $nominal(14, 0, 'Diamonds')),
+        ];
+        // Rincian hanya untuk tampilan. Bentuk yang keliru tidak boleh menahan harga paket itu atau katalognya.
+        $wrong = [['total' => 70, 'base' => 60, 'bonus' => 20, 'unit' => 'Diamonds', 'source' => 'name'], ['total' => '70', 'base' => '60', 'bonus' => '10', 'unit' => 'Diamonds', 'source' => 'name'],
+            ['total' => 70, 'base' => 60, 'bonus' => 10, 'unit' => 'Crystals', 'source' => 'equivalent'], ['total' => 70, 'base' => 60, 'bonus' => 10, 'unit' => 'Diamonds'],
+            ['total' => 70, 'base' => 80, 'bonus' => -10, 'unit' => 'Diamonds', 'source' => 'name'], 'salah', []];
+        foreach ($wrong as $index => $shape) {
+            $items[] = $this->item(10 + $index, 'game', 'topup-game', 'Free Fire', '70 Diamonds', null, 9000 + $index, $player, ['nominal' => $shape]);
+        }
+        $this->serve($items);
+        $this->sync();
+        $product = fn (int $id) => Product::with(['price', 'sellers'])->firstWhere('sku', 'GAME-'.$id);
+        $this->assertEquals(['total' => 8100, 'base' => 6000, 'bonus' => 2100, 'unit' => 'UC', 'source' => 'equivalent'], $product(1)->nominal);
+        $this->assertEquals(['total' => 330, 'base' => 300, 'bonus' => 30, 'unit' => 'Genesis Crystals', 'source' => 'name'], $product(2)->nominal);
+        $this->assertNull($product(3)->nominal);
+        $this->assertSame([0, 1], [$product(4)->nominal['bonus'], $product(5)->nominal['bonus']]);
+        foreach (array_keys($wrong) as $index) {
+            $this->assertSame([null, 9000 + $index, 'active'], [$product(10 + $index)->nominal, $product(10 + $index)->sellers->sole()->cost, $product(10 + $index)->status]);
+        }
+
+        $this->get('/harga?kategori=game&brand=PUBG%20Mobile')->assertOk()->assertSee(['6.000 + 2.100 bonus', 'Paket setara pada game dan wilayah yang sama.'])->assertDontSee('Omnisaku');
+        $this->get('/harga?kategori=game&brand=Zenless%20Zone%20Zero')->assertOk()->assertSee('300 Monochrome')->assertDontSee('330');
+        $this->get('/harga?kategori=game&brand=Mobile%20Legends&region=id')->assertOk()->assertSee('Tanpa bonus');
+        $this->assertSame(['GAME-1'], $this->get('/harga?q=pubg%208100')->viewData('products')->pluck('sku')->all());
+        $rows = array_column(app(CatalogService::class)->products('production'), null, 'sku');
+        $this->assertSame(['total' => 8100, 'base' => 6000, 'bonus' => 2100, 'unit' => 'UC', 'source' => 'equivalent'], $rows['GAME-1']['nominal']);
+        $this->assertNull($rows['GAME-3']['nominal']);
+
+        // Nama yang dilengkapi pemasok tetap paket yang sama: SKU, harga, dan status jualnya tidak berubah.
+        $before = $product(1);
+        $items[0]['name'] = '8.100 UC (6.000 + 2.100 Bonus)';
+        $this->sync();
+        $after = $product(1);
+        $this->assertSame([$before->id, $before->price->price, 'active', false, 12], [$after->id, $after->price->price, $after->status, $after->sellers->sole()->is_blocked, Product::count()]);
+        $this->assertSame(['8.100 UC (6.000 + 2.100 Bonus)', 'equivalent'], [$after->name, $after->nominal['source']]);
+        $this->assertSame(0, DB::table('audit_logs')->where('action', 'seller.package_changed')->count());
+
+        // Rincian yang dicabut pemasok ikut hilang, bukan dipertahankan sebagai tebakan.
+        [$items[0]['name'], $items[0]['nominal']] = ['8.100 UC', null];
+        $this->sync();
+        $this->assertNull($product(1)->nominal);
+        $changed = $product(2)->updated_at;
+        $this->travel(7)->hours();
+        $this->sync();
+        $this->assertTrue($changed->equalTo($product(2)->updated_at));
     }
 
     public function test_development_orders_still_finish_without_reaching_omnisaku(): void

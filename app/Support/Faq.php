@@ -21,13 +21,14 @@ class Faq
         $deposits = $states['Deposit'] ?? 'Belum tersedia';
 
         return [
-            'Apa itu SakuStok?' => 'SakuStok adalah server H2H pulsa, paket data, PPOB, voucher, dan top up game. Reseller dapat bertransaksi lewat web atau menyambungkan server dan aplikasinya ke API. Keduanya memakai satu saldo deposit.',
-            'Bagaimana cara menghubungkan toko atau server pulsa?' => 'Masuk, buka Pengaturan API, lalu buat kunci Development untuk membangun integrasi. Setelah alur pesanan selesai, buat kunci Production dan daftarkan IP server Anda. Format request, response, dan callback ada di dokumentasi API.',
+            'Bisa beli untuk diri sendiri tanpa punya toko?' => 'Bisa. Daftar gratis, verifikasi email, lalu gunakan saldo untuk membeli pulsa, paket data, token listrik, voucher, atau top up game. Anda tidak perlu menjadi reseller atau menghubungkan aplikasi.',
+            'Bisa memakai akun yang sama untuk jualan?' => 'Bisa. Gunakan kalkulator harga jual, isi nama toko di profil, dan cetak struk dari pesanan yang berhasil. Jika Anda mengelola toko online atau server pulsa, sambungkan aplikasi melalui API H2H.',
             'Apa beda harga Basic dan Spesial?' => 'Akun baru mulai di level Basic. Satu pesanan API Production yang sukses membuka harga Spesial untuk pesanan API berikutnya. Pesanan dengan kunci Development tidak dihitung. Harga kedua level dapat dibandingkan di Daftar Harga setelah masuk.',
             'Apakah pembelian sudah dapat dilakukan?' => ServiceReadiness::describe('Pembelian', $orders)
                 .($orders === 'Belum tersedia' ? ' Dokumentasi dan kunci Development sudah dapat dipakai untuk menyiapkan integrasi.' : ' Ketersediaan setiap SKU ada di Daftar Harga.'),
             'Bagaimana cara isi saldo deposit?' => ServiceReadiness::describe('Deposit', $deposits)
                 .($deposits === 'Siap' ? ' Buka menu Deposit, pilih metode pembayaran, lalu isi nominal. Periksa total bayar dan saldo yang akan masuk sebelum membuat tagihan. Saldo masuk setelah pembayaran terverifikasi.' : ' Jangan mengirim pembayaran tanpa tagihan dari akun SakuStok Anda.'),
+            'Bagaimana cara menghubungkan toko atau server pulsa?' => 'Masuk, buka Pengaturan API, lalu buat kunci Development untuk membangun integrasi. Setelah alur pesanan selesai, buat kunci Production dan daftarkan IP server Anda. Format request, response, dan callback ada di dokumentasi API.',
             'Di mana saya mendapat API key?' => 'Verifikasi email, klik foto profil, lalu buka Pengaturan API. Pilih Development atau Production. API key dan secret hanya tampil sekali, jadi simpan keduanya di server Anda.',
             'Bagaimana cara menyamakan produk dan harga di toko saya?' => 'Ambil daftar harga lewat GET /products atau unduh CSV dari akun Anda. Skrip sinkron katalog untuk PHP tersedia di dokumentasi API. Gunakan SKU sebagai kunci produk dan tampilkan hanya SKU berstatus aktif.',
             'Apa yang terjadi jika level Spesial memesan lewat web?' => 'Pesanan lewat web memakai harga Basic. Level Spesial dicabut saat saldo terpotong, termasuk bila pesanan kemudian gagal. Hanya admin yang dapat memulihkannya. Membuka dashboard, mengisi saldo, dan melihat riwayat tidak mengubah level.',

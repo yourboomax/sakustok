@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Jobs\ProcessTransaction;
 use App\Models\Transaction;
 use App\Models\User;
+use App\Support\SocialInput;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -32,10 +33,15 @@ class TransactionService
         if ($user->isFrozen() || ! $user->hasVerifiedEmail()) {
             throw new H2hException('13', 'Akun tidak dapat melakukan transaksi.', 403);
         }
+        $quantity = $input['quantity'] ?? null;
+        if ($quantity !== null && ((! is_int($quantity) && ! is_string($quantity)) || ! preg_match('/\A[1-9][0-9]{0,9}\z/', (string) $quantity) || $quantity > SocialInput::MAX_QUANTITY)) {
+            throw new H2hException('23', 'Isi jumlah dengan angka bulat.');
+        }
         $identity = ['user_id' => $user->id, 'ref_id' => $input['ref_id']];
         $order = [
             ...$identity, 'mode' => $mode, 'sku' => $input['sku'],
             'destination' => $input['destination'], 'zone' => $input['zone'] ?? null,
+            'quantity' => $quantity === null ? null : (int) $quantity, 'extra_data' => SocialInput::normalize($input['extra_data'] ?? null),
         ];
         $existing = Transaction::where($identity)->first();
         if ($existing) {
@@ -64,16 +70,29 @@ class TransactionService
                 if ($product->needs_zone !== ($order['zone'] !== null)) {
                     throw new H2hException('23', $product->needs_zone ? 'Zone ID wajib diisi.' : 'Produk ini tidak menggunakan Zone ID.');
                 }
+                if (($problem = SocialInput::problem($product, $order['quantity'], $order['extra_data'])) !== null) {
+                    throw new H2hException('23', $problem);
+                }
                 $special = $channel === 'api' && $order['mode'] === 'production' && $account->isSpecial();
                 $tierPrice = $special && $product->price->special_price !== null
                     && $product->price->special_price <= $product->price->price;
-                $price = $tierPrice ? $product->price->special_price : $product->price->price;
+                // Layanan per 1.000 menyimpan harga satuannya. Nilai pesanan selalu dihitung di sini, bukan dari masukan pembeli.
+                $unit = $tierPrice ? $product->price->special_price : $product->price->price;
+                if ($unit <= 0 || $unit > H2hPricing::MAX_PRICE) {
+                    throw new H2hException('22', 'Produk sedang tidak tersedia.');
+                }
+                $price = H2hPricing::line($unit, $order['quantity']);
+                if ($price > H2hPricing::MAX_PRICE) {
+                    throw new H2hException('23', 'Nilai pesanan terlalu besar. Kurangi jumlahnya.');
+                }
                 $points = $tierPrice ? $product->price->special_bps : $product->price->markup_bps;
                 if (isset($input['max_price']) && ($price > (int) $input['max_price'] || ($channel === 'panel' && $price !== (int) $input['max_price']))) {
                     throw new H2hException('22', 'Harga berubah. Periksa kembali sebelum memesan.');
                 }
-                $maxCost = H2hPricing::ceiling($price, $product->price->min_margin, $points);
-                $seller = $product->sellers->first(fn ($seller) => $seller->cost <= $maxCost);
+                $ceiling = H2hPricing::ceiling($unit, $product->price->min_margin, $points);
+                $seller = $product->sellers->first(fn ($seller) => $seller->cost <= $ceiling
+                    && SocialInput::compatible($product, $seller->terms)
+                    && (! $product->perThousand() || $seller->supplier === Suppliers\SupplierRegistry::OMNISAKU));
                 if (! $seller) {
                     throw new H2hException('22', 'Produk sedang tidak tersedia.');
                 }
@@ -81,7 +100,8 @@ class TransactionService
                     ...$order, 'trx_id' => 'SKS'.Str::ulid(), 'product_id' => $product->id,
                     'environment' => $product->environment, 'channel' => $channel, 'price' => $price,
                     'pricing_level' => $special ? 'special' : 'basic',
-                    'cost' => $seller->cost, 'max_cost' => $maxCost, 'status' => 'pending',
+                    ...($order['quantity'] === null ? [] : ['service_snapshot' => SocialInput::snapshot($seller, $ceiling)]),
+                    'cost' => H2hPricing::line($seller->cost, $order['quantity']), 'max_cost' => H2hPricing::line($ceiling, $order['quantity']), 'status' => 'pending',
                     'sn' => null, 'message' => 'Transaksi sedang diproses.',
                 ]);
                 if ($order['mode'] === 'production') {

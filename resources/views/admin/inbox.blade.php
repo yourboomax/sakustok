@@ -6,6 +6,7 @@
             <x-admin.field label="Alamat" name="address" :value="$company['address'] ?? ''" :required="false" />
             <x-admin.field label="Telepon bantuan" name="hotline" type="tel" :value="$company['hotline'] ?? ''" :required="false" />
             <x-admin.field label="Email bantuan" name="support_email" type="email" :value="$company['support_email'] ?? ''" :required="false" />
+            <x-admin.field label="WhatsApp Support" name="support_whatsapp" type="tel" placeholder="081234567890" :value="$company['support_whatsapp'] ?? ''" :required="false" />
             <x-admin.button>Simpan kontak publik</x-admin.button>
         </form>
     </x-admin.card>

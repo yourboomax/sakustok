@@ -35,7 +35,7 @@ class AdminReconciliationService
             // Satu pernyataan memberi snapshot yang sama juga pada READ COMMITTED.
             $snapshot = DB::query()
                 ->selectSub((clone $orders)->where('status', 'success')->where('finalized_at', '>=', $start)
-                    ->where('finalized_at', '<', $end)->selectRaw('COALESCE(SUM(cost), 0)'), 'expected')
+                    ->where('finalized_at', '<', $end)->selectRaw('COALESCE(SUM(cost - refunded_cost), 0)'), 'expected')
                 ->selectSub((clone $orders)->where('status', 'pending')->where('created_at', '>=', $start)
                     ->where('created_at', '<', $end)->selectRaw('COUNT(*)'), 'unresolved')
                 ->selectSub($this->discrepancies()->select(DB::raw('COUNT(*)')), 'wallet_mismatches')

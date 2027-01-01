@@ -24,12 +24,17 @@ final readonly class DepositTariff
         }
     }
 
+    public static function withoutFees(): self
+    {
+        return new self(0, 0);
+    }
+
     /** Satu tarif layanan untuk semua metode TriPay, terpisah dari biaya pemrosesan merchant. */
     public static function current(bool $lock = false): self
     {
         $raw = DB::table('settings')->where('key', self::KEY)->when($lock, fn ($q) => $q->sharedLock())->value('value');
         if ($raw === null) {
-            return new self(0, 0);
+            return self::withoutFees();
         }
         $data = json_decode($raw, true);
         if (! is_int($data['admin'] ?? null) || ! is_int($data['bps'] ?? null)

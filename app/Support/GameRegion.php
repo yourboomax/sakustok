@@ -4,6 +4,7 @@ namespace App\Support;
 
 use App\Services\H2hPricing;
 use Illuminate\Database\Query\Builder;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -87,6 +88,40 @@ final class GameRegion
 
         // Paket reguler paling umum dibeli, jadi menjadi pilihan pertama.
         return count($regions) < 2 ? [] : array_replace(array_intersect_key($regions, [self::UNKNOWN => 0]), $regions);
+    }
+
+    /** Satu kueri untuk semua kartu. Produk reguler tidak boleh terhitung sebagai paket Indonesia. */
+    public static function cards(Builder $query, array $columns, bool $split = true): Collection
+    {
+        $region = $split ? "CASE WHEN c.type = 'game' THEN p.region ELSE NULL END" : 'NULL';
+        $rows = $query->groupBy(...$columns)
+            ->when($split, fn ($query) => $query->groupByRaw($region))
+            ->select($columns)->selectRaw($region.' as region, COUNT(*) AS total')->get();
+        if (! $split) {
+            return $rows;
+        }
+
+        $groups = $rows->groupBy(fn ($row) => ($row->slug ?? $row->type).':'.$row->brand);
+        $cards = [];
+        foreach ($groups as $group) {
+            $first = $group->first();
+            if ($group->count() === 1) {
+                $first->region = null;
+                $cards[] = $first;
+
+                continue;
+            }
+            $byCode = $group->keyBy(fn ($row) => $row->region ?? self::UNKNOWN);
+            $order = self::applies($first->brand) ? self::LABELS : [self::UNKNOWN => 'Reguler', ...self::LABELS];
+            foreach (array_keys($order + $byCode->all()) as $code) {
+                if ($row = $byCode->get($code)) {
+                    $row->region = $code;
+                    $cards[] = $row;
+                }
+            }
+        }
+
+        return collect($cards);
     }
 
     /** Buang label wilayah yang sudah tampil sebagai pilihan atau lencana tersendiri. */

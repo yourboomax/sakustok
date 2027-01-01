@@ -96,6 +96,7 @@ class ApprovalService
                     'payload' => json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE), 'status' => 'pending', 'updated_at' => $row['created_at'],
                     'request_mac' => IntegrityKey::mac('approval.request', ApprovalGrant::requestFields((object) $row)),
                 ]);
+                AdminNotifications::publish('approval.new', $id);
                 AdminAudit::record($maker, 'approval.proposed', 'approval', $id, [], [
                     'type' => $type, 'target' => [$targetType, $targetId], 'payload_hash' => $row['payload_hash'],
                     'evidence_hash' => $row['evidence_hash'], 'reason' => $reason,

@@ -2,7 +2,7 @@
     <x-member-page heading="Pusat Informasi" description="Pengumuman, perubahan operasional, dan jadwal pemeliharaan SakuStok.">
         <x-slot:actions>
             @can('reseller')<a class="sks-secondary" href="{{ route('tools.guide') }}">Panduan reseller</a>@endcan
-            <a class="sks-secondary" href="{{ route('status') }}">Status layanan</a>
+            <a class="sks-secondary" href="{{ route('member.status') }}">Status layanan</a>
         </x-slot:actions>
         @forelse ($items as $item)
             <article class="member-card scroll-mt-20" id="info-{{ $item->id }}">

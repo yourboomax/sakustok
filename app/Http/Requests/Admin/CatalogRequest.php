@@ -21,7 +21,7 @@ class CatalogRequest extends FormRequest
         return [
             'sku' => [$this->route('product') ? 'prohibited' : 'required', 'regex:/\A[A-Za-z0-9_-]{1,64}\z/', 'unique:products,sku'],
             'category_id' => ['required', 'integer', Rule::exists('categories', 'id')->whereNot('type', 'sandbox')],
-            'brand' => ['required', 'string', 'max:100'], 'name' => ['required', 'string', 'max:120'],
+            'brand' => ['required', 'string', 'max:100'], 'name' => ['required', 'string', $this->route('product')?->perThousand() ? 'max:190' : 'max:120'],
             'status' => ['required', 'in:active,inactive,disturbed'], 'locked' => ['required', 'boolean'],
             'description' => ['nullable', 'string', 'max:1000', 'not_regex:/<[!\/?a-z]/i'],
             'process_estimate' => ['nullable', 'integer', 'between:1,65535'],
@@ -31,7 +31,7 @@ class CatalogRequest extends FormRequest
             'zone_profile' => ['nullable', Rule::in(array_keys(ProductInputProfile::ZONE_PROFILES))],
             'zone_label' => ['nullable', 'string', 'max:40'],
             'price' => ['required', 'integer', 'between:1,10000000000'],
-            'min_margin' => ['required', 'integer', 'between:0,1000000000', 'lt:price'],
+            'min_margin' => ['sometimes', 'required', 'integer', 'between:0,1000000000', 'lt:price'],
         ];
     }
 }

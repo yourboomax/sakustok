@@ -2,11 +2,13 @@
 
 namespace App\Services\Suppliers;
 
+use App\Services\CatalogSnapshot;
 use App\Services\H2hException;
 use App\Services\TradingMode;
 use Closure;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Sleep;
 
 /**
  * Semua produk Omnisaku pada harga modal, lewat kontrak privat H2H v1.
@@ -31,10 +33,11 @@ final class OmnisakuDriver implements GuardedDriver, TracksOrders
 
     private const PATH = '/api/partner/v1/h2h/';
 
-    /** Sosial media dijual per seribu dan belum memiliki alur pesanan di SakuStok. */
-    private const TYPES = ['game', 'ppob', 'digital'];
+    private const TYPES = ['game', 'ppob', 'digital', 'sosmed'];
 
     private const PER_PAGE = 500;
+
+    private const CATALOG_RETRY_SECONDS = [1, 2];
 
     /**
      * Kiriman ini pasti tidak membuat pesanan. Hanya bukti gagal pada kiriman pertama: sesudah kiriman
@@ -60,6 +63,16 @@ final class OmnisakuDriver implements GuardedDriver, TracksOrders
     public static function configured(): bool
     {
         return self::secret() !== null;
+    }
+
+    /** Terpisah dari izin membuat pesanan: notifikasi tetap diterima saat penjualan dihentikan. */
+    public static function verifyNotification(string $body, string $signature): bool
+    {
+        if (config('partners.omnisaku.mode') !== 'live' || TradingMode::current() !== 'live' || ($secret = self::secret()) === null) {
+            throw new H2hException('99', 'Penerima belum tersedia.', 503);
+        }
+
+        return hash_equals('sha256='.hash_hmac('sha256', $body, $secret), $signature);
     }
 
     private static function secret(): ?string
@@ -169,7 +182,8 @@ final class OmnisakuDriver implements GuardedDriver, TracksOrders
         }
 
         return $this->call('orders', ['reference' => $request['ref_id'], 'max_price' => $request['max_price'],
-            ...self::package($request['buyer_sku_code'], $request['terms'] ?? [], $request['destination'], $request['zone'] ?? null)], $configure);
+            ...self::package($request['buyer_sku_code'], $request['terms'] ?? [], $request['destination'], $request['zone'] ?? null),
+            ...array_filter(array_intersect_key($request, ['quantity' => true, 'extra_data' => true]), fn ($value) => $value !== null)], $configure);
     }
 
     public function status(array $request, array $accepted): array
@@ -179,7 +193,12 @@ final class OmnisakuDriver implements GuardedDriver, TracksOrders
             return ['error' => 'not_found'];
         }
 
-        return $this->answer($request, $reply);
+        $raw = $this->answer($request, $reply);
+        if (isset($accepted['provider_ref'], $raw['provider_ref']) && $accepted['provider_ref'] !== $raw['provider_ref']) {
+            return ['error' => 'invalid_response'];
+        }
+
+        return $raw;
     }
 
     /**
@@ -235,66 +254,83 @@ final class OmnisakuDriver implements GuardedDriver, TracksOrders
         return hash('sha256', implode('|', $versions));
     }
 
-    public function pricelist(): array
+    /** Validasi versi per jenis sebelum melepas halaman pertama ke pemanggil. */
+    public function pricelist(): \Generator
     {
-        $rows = [];
+        $versions = [];
         foreach (self::types() as $type) {
-            // Omnisaku memperbarui katalog tiap lima menit. Halaman dari dua versi berbeda dapat kehilangan paket.
             for ($try = 1; ($found = $this->listing($type)) === null; $try++) {
                 if ($try === 3) {
-                    return ['error' => 'invalid_response'];
+                    throw new H2hException('99', 'Versi atau jumlah katalog berubah. Harga terakhir dipertahankan.');
                 }
             }
-            if (isset($found['error'])) {
-                return $found;
+            [$rows, $version] = $found;
+            $versions[] = $version;
+            foreach ($rows->batches(self::PER_PAGE) as $batch) {
+                foreach ($batch as $row) {
+                    yield $row;
+                }
             }
-            array_push($rows, ...$found);
+            unset($found, $rows);
         }
 
-        return $rows;
+        // Versi saat pemeriksaan awal bisa sudah berubah sewaktu unduhan dimulai.
+        return hash('sha256', implode('|', $versions));
     }
 
-    /** Null bila katalog berubah di tengah pengambilan. */
+    /** @return array{CatalogSnapshot, string}|null */
     private function listing(string $type): ?array
     {
-        $rows = [];
-        $version = null;
-        for ($page = 1; $page <= 100; $page++) {
+        $rows = new CatalogSnapshot;
+        $first = null;
+        for ($page = 1; $page <= 200; $page++) {
             $reply = $this->page($type, $page, self::PER_PAGE);
-            if (! isset($reply['data'])) {
-                return ['error' => $reply['error'] ?? 'invalid_response'];
+            $meta = $reply['meta'] ?? [];
+            if (! isset($reply['data']) || ! array_is_list($reply['data']) || count($reply['data']) > self::PER_PAGE
+                || ($meta['page'] ?? null) !== $page || ! is_int($meta['last_page'] ?? null) || $meta['last_page'] < $page
+                || ! is_int($meta['total'] ?? null) || $meta['total'] < 0) {
+                throw new H2hException('99', "Katalog {$type} halaman {$page} tidak valid. Harga terakhir dipertahankan.");
             }
-            $meta = $reply['meta'];
-            if (! array_is_list($reply['data']) || ($meta['page'] ?? null) !== $page || ! is_int($meta['last_page'] ?? null)) {
-                return ['error' => 'invalid_response'];
-            }
-            if ($page > 1 && $version !== ($meta['version'] ?? null)) {
+            $identity = [$meta['version'] ?? null, $meta['total'], $meta['last_page']];
+            $first ??= $identity;
+            if ($identity !== $first) {
                 return null;
             }
-            $version = $meta['version'] ?? null;
             foreach ($reply['data'] as $item) {
                 $row = is_array($item) && ($item['type'] ?? null) === $type ? OmnisakuOffer::from($item) : null;
-                if ($row === null) {
-                    return ['error' => 'invalid_response'];
+                if ($row === null || ! $rows->append($row)) {
+                    throw new H2hException('99', 'Paket katalog tidak valid atau ganda. Harga terakhir dipertahankan.');
                 }
-                $rows[] = $row;
             }
-            if ($page >= $meta['last_page']) {
-                return count($rows) === ($meta['total'] ?? null) ? $rows : null;
+            if ($page === $meta['last_page']) {
+                return is_string($first[0]) && $first[0] !== '' && count($rows) === $meta['total'] ? [$rows, $first[0]] : null;
             }
         }
 
-        return ['error' => 'invalid_response'];
+        throw new H2hException('99', 'Katalog belum lengkap. Harga terakhir dipertahankan.');
     }
 
     private function page(string $type, int $page, int $size): array
     {
-        $reply = $this->call('catalog', ['type' => $type, 'page' => $page, 'per_page' => $size]);
-        if (isset(self::CLOSED[$reply['code'] ?? ''])) {
-            throw new SupplierClosed('99', self::CLOSED[$reply['code']]);
+        // Hanya pembacaan katalog yang boleh diulang di sini. Setiap panggilan membuat nonce dan tanda tangan baru.
+        $payload = ['type' => $type, 'page' => $page, 'per_page' => $size];
+        for ($attempt = 0; ; $attempt++) {
+            $reply = $this->call('catalog', $payload);
+            if (isset(self::CLOSED[$reply['code'] ?? ''])) {
+                throw new SupplierClosed('99', self::CLOSED[$reply['code']]);
+            }
+            if (isset($reply['data'])) {
+                return $reply;
+            }
+            $http = $reply['http'] ?? 0;
+            $network = ($reply['error'] ?? null) === 'network';
+            $delay = self::CATALOG_RETRY_SECONDS[$attempt] ?? null;
+            if ($delay === null || (! $network && ! in_array($http, [408, 500, 502, 503, 504], true))) {
+                $reason = $network ? 'koneksi terputus' : ($http ? "HTTP {$http}" : 'jawaban tidak valid');
+                throw new H2hException('99', "Katalog {$type} halaman {$page} gagal dibaca ({$reason}). Harga terakhir dipertahankan.");
+            }
+            Sleep::for($delay)->seconds();
         }
-
-        return $reply;
     }
 
     /**
@@ -356,7 +392,7 @@ final class OmnisakuDriver implements GuardedDriver, TracksOrders
         $cost = $data['total_cost_idr'] ?? null;
         $sn = $data['sn'] ?? null;
         $expected = ['reference' => $request['ref_id'], 'variant_id' => $variant, 'sku' => $sku, 'type' => $request['terms']['type'] ?? null,
-            'region' => $request['terms']['region'] ?? null, 'target' => $request['destination'], 'target_zone' => $request['zone'] ?? null, 'quantity' => 1];
+            'region' => $request['terms']['region'] ?? null, 'target' => $request['destination'], 'target_zone' => $request['zone'] ?? null, 'quantity' => $request['quantity'] ?? 1];
         foreach ($expected as $key => $value) {
             if (! array_key_exists($key, $data) || $data[$key] !== $value) {
                 return ['error' => 'invalid_response'];
@@ -365,12 +401,29 @@ final class OmnisakuDriver implements GuardedDriver, TracksOrders
         if (($sn !== null && ! is_string($sn)) || ! is_int($cost) || $cost < 1 || ! is_string($data['ref_id'] ?? null)) {
             return ['error' => 'invalid_response'];
         }
+        $back = $data['refunded_amount_idr'] ?? null;
+        $delivered = $data['delivered_quantity'] ?? null;
+        $gradual = $expected['type'] === 'sosmed';
+        if ($gradual && (! is_int($back) || $back < 0 || $back > $cost || ! is_bool($data['refunded'] ?? null)
+            || $cost > $request['max_price'] || ! isset($request['quantity']) || trim($data['ref_id']) === '' || strlen($data['ref_id']) > 64
+            || ! in_array($data['status'] ?? null, ['pending', 'processing', 'failed', 'partial', 'success'], true)
+            || ($data['status'] === 'partial' && ($data['refunded'] || $back >= $cost))
+            || ($data['status'] === 'success' && ($back !== 0 || $data['refunded'] || ($delivered !== null && $delivered !== $expected['quantity'])))
+            || ($delivered !== null && (! is_int($delivered) || $delivered < 0 || $delivered > $expected['quantity'])))) {
+            return ['error' => 'invalid_response'];
+        }
         // Gagal hanya final setelah modalnya kembali penuh. Sebelum itu pesanan masih dapat berhasil.
-        $returned = [$data['refunded'] ?? null, $data['refunded_amount_idr'] ?? null] === [true, $cost];
+        $returned = [$data['refunded'] ?? null, $back] === [true, $cost];
         [$status, $rc] = match ($data['status'] ?? null) {
             'pending', 'processing' => ['Pending', '03'],
             'success' => ['Sukses', '00'],
             'failed' => $returned ? ['Gagal', '02'] : ['Pending', '99'],
+            // Terkirim sebagian baru final setelah Omnisaku menetapkan modal yang kembali. Nominalnya tidak pernah ditebak dari jumlah.
+            'partial' => match (true) {
+                ! $gradual => ['Pending', '99'],
+                $back > 0 && $back < $cost => ['Sukses', '00'],
+                default => ['Pending', '03'],
+            },
             default => ['Pending', '99'],
         };
 
@@ -378,14 +431,15 @@ final class OmnisakuDriver implements GuardedDriver, TracksOrders
             ...self::identity($request), 'status' => $status, 'rc' => $rc, 'price' => $cost,
             'provider_ref' => mb_substr($data['ref_id'], 0, 64), 'provider_status' => mb_substr((string) ($data['status'] ?? ''), 0, 40),
             'refunded' => ($data['refunded'] ?? null) === true,
+            ...($gradual ? ['quantity' => $expected['quantity'], 'refunded_amount' => $back, 'delivered_quantity' => $delivered] : []),
             // Nomor seri dapat menyusul sesudah sukses. Kolomnya hanya ada bila nilainya ada.
-            ...(filled($sn) ? ['sn' => $sn] : []),
+            ...(! $gradual && filled($sn) ? ['sn' => $sn] : []),
         ];
     }
 
     private static function identity(array $request): array
     {
-        return array_intersect_key($request, array_flip(['ref_id', 'customer_no', 'buyer_sku_code']));
+        return array_intersect_key($request, array_flip(['ref_id', 'customer_no', 'buyer_sku_code', 'quantity', 'extra_hash']));
     }
 
     /** @return array{0: int, 1: string} */
@@ -427,6 +481,10 @@ final class OmnisakuDriver implements GuardedDriver, TracksOrders
             return ['error' => 'network'];
         }
         $reply = $response->json();
+        // Gateway dapat mengembalikan HTML. Gunakan status HTTP hanya untuk klasifikasi gangguan katalog.
+        if ($endpoint === 'catalog' && $response->failed()) {
+            return ['http' => $response->status(), 'code' => is_string($reply['code'] ?? null) ? $reply['code'] : null];
+        }
         if (! is_array($reply)) {
             return ['error' => 'invalid_response'];
         }

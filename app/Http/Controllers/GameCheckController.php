@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\Member\MlbbRegionRequest;
 use App\Services\Games\MlbbRegion;
 use App\Support\GameRegion;
 use Illuminate\Http\RedirectResponse;
@@ -26,14 +27,9 @@ final class GameCheckController extends Controller
         ]);
     }
 
-    public function check(Request $request): RedirectResponse
+    public function check(MlbbRegionRequest $request): RedirectResponse
     {
-        $request->session()->forget('mlbb.result');
-        $input = $request->validate([
-            'action' => ['required', 'in:sample,check'],
-            'player' => ['exclude_unless:action,check', 'required', 'string', 'regex:/\A[0-9]{5,12}\z/'],
-            'zone' => ['exclude_unless:action,check', 'required', 'string', 'regex:/\A[0-9]{3,5}\z/'],
-        ], ['player.*' => 'User ID harus berisi 5 sampai 12 angka.', 'zone.*' => 'Server ID harus berisi 3 sampai 5 angka.']);
+        $input = $request->validated();
         $data = $input['action'] === 'sample' ? $this->region->example()
             : $this->region->check($request->user(), $input['player'], $input['zone']);
         $request->session()->put('mlbb.result', [

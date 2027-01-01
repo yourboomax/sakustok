@@ -36,7 +36,14 @@
                         <div x-show="elapsed < {{ $remaining }}" class="fund-pay">
                             @if ($binance)
                                 <x-binance-proof :payment="$binance" :bill="$bill" />
-                            @elseif ($paymentCode && $bill->method === 'QRIS')
+                            @elseif ($paymentCode && $kind === 'wallet')
+                                @if ($bill->method === 'OVO')
+                                    <p class="fund-caption">Periksa notifikasi di aplikasi OVO. Jika sudah membayar, tunggu konfirmasi.</p>
+                                @elseif ($bill->method === 'SHOPEEPAY')
+                                    <p class="fund-caption">Lanjutkan dari ponsel dengan aplikasi Shopee.</p>
+                                @endif
+                                <a class="sks-primary" target="_blank" rel="noopener noreferrer" href="{{ $paymentCode }}">Lanjut ke TriPay</a>
+                            @elseif ($paymentCode && $kind === 'qr')
                                 <div x-data="paymentCode" x-init="draw()" class="fund-qr">
                                     <canvas x-cloak x-ref="canvas" data-payload="{{ $paymentCode }}" x-show="ready"
                                             role="img" aria-label="QRIS untuk tagihan ini."></canvas>
@@ -46,7 +53,7 @@
                                 </div>
                             @elseif ($paymentCode)
                                 <div x-data="paymentCode" class="fund-va">
-                                    <label for="fund-account">{{ $method }}</label>
+                                    <label for="fund-account">{{ $kind === 'store' ? 'Kode bayar '.$method : $method }}</label>
                                     <div class="flex min-w-0 gap-2">
                                         <input x-ref="account" readonly id="fund-account" value="{{ $paymentCode }}" class="min-w-0 flex-1 rounded-xl border-slate-300 font-mono text-base">
                                         <button x-cloak class="sks-secondary" type="button" @click="copy()" x-text="copied ? 'Disalin' : 'Salin'">Salin</button>
@@ -57,8 +64,12 @@
                                 <p class="reseller-note">Kode pembayaran belum tersedia. Jangan membayar ulang. Hubungi admin dengan referensi tagihan ini.</p>
                             @endif
                             @unless ($binance)
-                                <p class="fund-caption">Total bayar</p>
-                            <strong class="fund-figure">Rp{{ number_format($summary['total'], 0, ',', '.') }}</strong>
+                                @if (isset($summary['cashier']))
+                                    <p class="fund-caption">Tunjukkan kode bayar di kasir. Total tunai sudah termasuk biaya kasir Rp{{ number_format($summary['cashier'], 0, ',', '.') }}.</p>
+                                @else
+                                    <p class="fund-caption">Total bayar</p>
+                                @endif
+                            <strong class="fund-figure">Rp{{ number_format($summary['cash_total'] ?? $summary['total'], 0, ',', '.') }}</strong>
                             <p class="fund-caption">Cocokkan nama penerima dan nominal sebelum membayar. @if ($summary['unique']) Sertakan kode unik Rp{{ $summary['unique'] }}. @endif</p>
                             @endunless
                             @if ($paymentCode)

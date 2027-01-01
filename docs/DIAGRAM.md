@@ -70,8 +70,9 @@ erDiagram
     }
     webhook_deliveries {
         bigint transaction_id FK
+        string event_id
         int attempt
     }
 ```
 
-Pasangan `user_id` dan `ref_id` unik untuk setiap transaksi. Saldo dan mutasi terhubung ke pengguna, bukan melalui `balance_id`. Pada webhook, pasangan `transaction_id` dan `attempt` unik. Sumber: migrasi [transaksi dan saldo](../database/migrations/2026_12_18_000003_create_h2h_tables.php) serta [operasional](../database/migrations/2026_12_18_000004_create_h2h_operations.php).
+Pasangan `user_id` dan `ref_id` unik untuk setiap transaksi. Saldo dan mutasi terhubung ke pengguna, bukan melalui `balance_id`. Pada webhook, kombinasi `transaction_id`, `event_id` dan `attempt` unik, karena satu transaksi dapat mengirim lebih dari satu event. Sumber: migrasi [transaksi dan saldo](../database/migrations/2026_12_18_000003_create_h2h_tables.php), [operasional](../database/migrations/2026_12_18_000004_create_h2h_operations.php), dan [event webhook](../database/migrations/2026_12_25_000001_create_supplier_evidence_and_approvals.php).

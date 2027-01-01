@@ -1,7 +1,8 @@
-<x-public-layout title="Status Layanan – SakuStok H2H" description="Status pembelian dan deposit SakuStok H2H, diperbarui otomatis dari pemeriksaan sistem."
+@php($panel = request()->routeIs('member.status'))
+<x-guide-layout :$panel title="Status Layanan – SakuStok H2H" description="Status pembelian dan deposit SakuStok H2H, diperbarui otomatis dari pemeriksaan sistem."
     heading="Status layanan" :lead="'Diperbarui '.$asOf.' WIB'">
-    <x-slot:actions><a class="sks-secondary" href="{{ route('status') }}">Perbarui status</a></x-slot:actions>
-    <main class="site-width page-body">
+    <x-slot:actions><a class="sks-secondary" href="{{ route($panel ? 'member.status' : 'status') }}">Perbarui status</a></x-slot:actions>
+    <div @class(['site-width page-body' => !$panel, 'space-y-4' => $panel])>
         <dl class="status-list">
             @foreach ($services as $name => $state)
                 <div>
@@ -14,6 +15,6 @@
                 </div>
             @endforeach
         </dl>
-        <p class="status-note">Status dapat tertunda hingga 30 detik. Jika Anda sudah mengirim pesanan atau membayar tagihan, periksa riwayat akun sebelum mencoba lagi. Untuk bantuan, <a href="{{ route('company.page', 'kontak') }}">hubungi kami</a> dengan menyertakan nomor referensi.</p>
-    </main>
-</x-public-layout>
+        <p class="status-note">Status dapat tertunda hingga 30 detik. Jika Anda sudah mengirim pesanan atau membayar tagihan, periksa riwayat akun sebelum mencoba lagi. Untuk bantuan, <a href="{{ route($panel ? 'member.guide' : 'company.page', 'kontak') }}">hubungi kami</a> dengan menyertakan nomor referensi.</p>
+    </div>
+</x-guide-layout>

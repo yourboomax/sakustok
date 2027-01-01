@@ -28,6 +28,16 @@
                         Belum pernah disinkronkan.
                     @endif
                 </p>
+                @if ($supplier['source'] === 'omnisaku' && $notifications)
+                    <p class="rounded-xl bg-slate-50 p-3 text-sm leading-6 text-slate-700">
+                        <strong>Webhook masuk</strong><br>
+                        @if ($notifications->latest)
+                            Terakhir diterima {{ \Illuminate\Support\Carbon::parse($notifications->latest)->timezone('Asia/Jakarta')->format('d/m/Y H:i') }} WIB · {{ $number($notifications->pending) }} menunggu pemrosesan.
+                        @else
+                            Belum ada notifikasi yang diterima.
+                        @endif
+                    </p>
+                @endif
                 @if ($supplier['refused'])
                     <p class="rounded-xl bg-amber-50 p-3 text-sm text-amber-950">Pesanan semua produk belum dibuka di menu API Privat SakuStok pada panel Omnisaku.</p>
                 @endif
@@ -67,7 +77,7 @@
                     <span class="tabular-nums">{{ $number($row->ready) }} dari {{ $number($row->total) }} siap
                         @if ($row->blocked > 0)<span class="block font-semibold text-rose-800">{{ $number($row->blocked) }} aktif tanpa pemasok</span>@endif
                     </span>
-                    <span class="tabular-nums">{{ $row->lowest === null ? 'Belum ada harga jual' : 'Mulai Rp'.$number($row->lowest) }}
+                    <span class="tabular-nums">{{ $row->lowest === null ? 'Belum ada harga jual' : 'Mulai Rp'.$number($row->lowest).($row->category === 'social' ? ' / 1.000' : '') }}
                         @if ($row->vip > 0)<span class="block text-slate-600">{{ $number($row->vip) }} dilayani VIP Payment</span>@endif
                     </span>
                 </a>

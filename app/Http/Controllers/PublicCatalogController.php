@@ -4,8 +4,11 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\PublicCatalogRequest;
 use App\Services\CompanyService;
+use App\Services\MemberServices;
+use App\Support\GameRegion;
 use App\Support\Seo;
 use App\Support\ServiceBrand;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\View\View;
 
 /**
@@ -14,6 +17,15 @@ use Illuminate\View\View;
  */
 class PublicCatalogController extends Controller
 {
+    public function prices(PublicCatalogRequest $request, CompanyService $company): View|RedirectResponse
+    {
+        if ($request->user()) {
+            return redirect()->route('prices.index', $request->safe()->except('page'));
+        }
+
+        return view('prices', [...$company->publicData(), ...$company->priceDirectory($request->validated())]);
+    }
+
     public function index(CompanyService $company): View
     {
         $categories = $company->categoryIndex();
@@ -21,7 +33,7 @@ class PublicCatalogController extends Controller
         return view('catalog', [
             'heading' => 'Katalog produk',
             'lead' => $categories
-                ? number_format(array_sum(array_column($categories, 'total')), 0, ',', '.').' produk aktif untuk dijual lewat web atau API H2H.'
+                ? number_format(array_sum(array_column($categories, 'total')), 0, ',', '.').' produk aktif untuk kebutuhan pribadi atau dijual kembali.'
                 : null,
             'seo' => Seo::catalogIndex(),
             'canonical' => Seo::url('katalog'),
@@ -32,12 +44,12 @@ class PublicCatalogController extends Controller
 
     public function category(string $category, CompanyService $company): View
     {
-        $found = $company->category($category);
+        $found = $company->category($category, byRegion: true);
         abort_if($found === null, 404);
 
         return view('catalog', [
             'heading' => $found['name'],
-            'lead' => number_format($found['brands']->sum('total'), 0, ',', '.').' produk aktif. Pilih layanan untuk melihat nominalnya.',
+            'lead' => number_format($found['brands']->sum('total'), 0, ',', '.').($found['type'] === 'social' ? ' layanan. Pilih platform untuk melihat jenis layanan dan batas jumlah pesanan.' : ' produk aktif. Pilih layanan untuk melihat nominalnya.'),
             'seo' => Seo::catalogCategory($found['name']),
             'canonical' => Seo::url('katalog/'.$found['slug']),
             'trail' => [
@@ -45,9 +57,10 @@ class PublicCatalogController extends Controller
                 ['name' => 'Katalog', 'url' => Seo::url('katalog')],
                 ['name' => $found['name'], 'url' => Seo::url('katalog/'.$found['slug'])],
             ],
-            'brands' => $found['brands']->sortBy(fn ($row) => ServiceBrand::order($row->brand))->map(fn ($row) => [
-                'name' => ServiceBrand::label($row->brand), 'brand' => $row->brand, 'slug' => Seo::slug($row->brand), 'total' => (int) $row->total,
-                'url' => Seo::url('katalog/'.$found['slug'].'/'.Seo::slug($row->brand)),
+            'brands' => $found['brands']->sortBy(fn ($row) => ServiceBrand::order($row->brand, $found['type']))->map(fn ($row) => [
+                'name' => ServiceBrand::label($row->brand).($row->region ? ' · '.GameRegion::label($row->region, $row->brand) : ''),
+                'brand' => $row->brand, 'region' => $row->region, 'total' => (int) $row->total,
+                'url' => Seo::url('katalog/'.$found['slug'].'/'.Seo::slug($row->brand)).($row->region ? '?region='.rawurlencode($row->region) : ''),
             ])->values(),
             'category' => $found,
         ]);
@@ -60,6 +73,11 @@ class PublicCatalogController extends Controller
         $regions = $company->brandRegions($found['slug'], $found['brand']);
         $region = isset($regions[$request->validated('region') ?? '']) ? $request->validated('region') : array_key_first($regions);
         $label = ServiceBrand::label($found['brand']);
+        $kinds = $company->brandKinds($found['slug'], $found['brand'], $region);
+        $kind = in_array($request->validated('jenis_paket'), $kinds, true) ? $request->validated('jenis_paket') : null;
+        $services = $company->brandServices($found['slug'], $found['brand']);
+        $service = isset($services[$request->validated('tipe') ?? '']) ? $request->validated('tipe') : null;
+        $search = $request->validated('q', '');
 
         $categoryUrl = Seo::url('katalog/'.$found['slug']);
         $brandUrl = $categoryUrl.'/'.Seo::slug($found['brand']);
@@ -75,9 +93,11 @@ class PublicCatalogController extends Controller
                 ['name' => $found['name'], 'url' => $categoryUrl],
                 ['name' => $label, 'url' => $brandUrl],
             ],
-            'products' => $company->brandProducts($found['slug'], $found['brand'], $region),
+            'products' => $company->brandProducts($found['slug'], $found['brand'], $region, $kind, $search, $service),
+            'services' => $services, 'service' => $service,
+            'kinds' => $kinds, 'kind' => $kind, 'search' => $search,
             'regions' => $regions, 'region' => $region,
-            'brand' => ['key' => $found['brand'], 'type' => $found['type'], 'url' => $brandUrl],
+            'brand' => ['key' => $found['brand'], 'type' => $found['type'], 'filter' => MemberServices::priceFilter($found['type'], $found['slug']), 'url' => $brandUrl],
         ]);
     }
 }

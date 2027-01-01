@@ -78,7 +78,9 @@ Daftar dan verifikasi akun uji. Bila email diarahkan ke log lokal, gunakan tauta
 
 ### Catatan pengelolaan
 
-- Penawaran baru perlu dikurasi sebelum dijual. Periksa kategori, nominal dan format tujuan, lalu aktifkan produk yang sudah siap.
+- Penawaran baru dari jalur Digiflazz perlu dikurasi sebelum dijual. Periksa kategori, nominal dan format tujuan, lalu aktifkan produk yang sudah siap. Paket baru Omnisaku mengikuti [aturan katalog di PRD](docs/PRD.md#produk-harga-engine).
+- Daftar produk, Atur margin, Kategori, Seller, Arsip produk dan Katalog pemasok adalah halaman admin terpisah. Pilih **Otomatis dari margin** agar harga SKU mengikuti modal dan persentase di **Atur margin**. SKU yang belum punya persentase memakai tambahan rupiah lamanya, sedangkan SKU terkunci mempertahankan harga dan status manual.
+- Akun admin dan kebijakan 2FA dijelaskan di [akses admin](docs/akses-admin.md).
 - Saat menangani selisih, cocokkan riwayat mutasi dan transaksi melalui panduan rekonsiliasi. Pengiriman webhook dapat diperiksa dan diulang terpisah dari pemesanan.
 - Periksa dampak kebijakan retensi tanpa menghapus catatan dengan `php artisan h2h:prune-logs --dry-run`. Lihat juga [notifikasi operasional](docs/TELEGRAM_OPS.md).
 

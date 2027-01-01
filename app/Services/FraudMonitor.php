@@ -85,14 +85,15 @@ class FraudMonitor
                 ];
             }
             $found += $this->signalMany($actor, 'destination', $signals);
-            $missingRefunds = (clone $orders)->where('status', 'failed')
+            $missingRefunds = (clone $orders)->where(fn ($q) => $q->where('status', 'failed')->orWhere('refunded_amount', '>', 0))
                 ->whereExists(fn ($q) => $q->from('balance_mutations as debit')->where('debit.reference_type', 'transaction')
                     ->where('debit.type', 'purchase')->whereColumn('debit.reference_id', 'transactions.id')
                     ->whereColumn('debit.user_id', 'transactions.user_id')->where('debit.amount', '<', 0))
                 ->whereNotExists(fn ($q) => $q->from('balance_mutations as credit')->where('credit.reference_type', 'transaction')
-                    ->where('credit.type', 'refund')->whereColumn('credit.reference_id', 'transactions.id')
-                    ->whereColumn('credit.user_id', 'transactions.user_id')->whereColumn('credit.amount', 'transactions.price'));
-            foreach ($this->batched($missingRefunds->select('id', 'price', 'user_id')) as $rows) {
+                    ->whereColumn('credit.reference_id', 'transactions.id')->whereColumn('credit.user_id', 'transactions.user_id')
+                    ->whereRaw("credit.type = CASE WHEN transactions.status = 'failed' THEN 'refund' ELSE 'partial_refund' END")
+                    ->whereRaw("credit.amount = CASE WHEN transactions.status = 'failed' THEN transactions.price ELSE transactions.refunded_amount END"));
+            foreach ($this->batched($missingRefunds->selectRaw("id, CASE WHEN status = 'failed' THEN price ELSE refunded_amount END AS price, user_id")) as $rows) {
                 $found += $this->signalMany($actor, 'refund', $rows->mapWithKeys(fn ($row) => [(string) $row->id => [
                     'subject_id' => (int) $row->id, 'summary' => 'Periksa refund transaksi #'.$row->id,
                     'evidence' => ['rupiah' => (int) $row->price], 'subject_type' => 'transaction',

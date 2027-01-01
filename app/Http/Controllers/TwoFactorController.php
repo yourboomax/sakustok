@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Middleware\RequireAdminTwoFactor;
 use App\Models\User;
+use App\Services\AdminPasswordLogin;
 use App\Services\CredentialService;
 use App\Services\H2hException;
 use App\Services\TwoFactorFailed;
@@ -23,10 +24,16 @@ class TwoFactorController extends Controller
     {
         $user = $request->user();
         // Secret sementara hanya ada di sesi sampai kode pertama dikonfirmasi.
+        if ($user->role === 'admin' && $request->session()->get('2fa.setup_admin') !== $user->id) {
+            $request->session()->forget('2fa.setup');
+        }
         $pending = $request->session()->get('2fa.setup');
         if (! $user->hasTwoFactor() && $pending === null) {
             $pending = $twoFactor->generateSecret();
             $request->session()->put('2fa.setup', $pending);
+            if ($user->role === 'admin') {
+                $request->session()->put('2fa.setup_admin', $user->id);
+            }
         }
 
         return view('profile.two-factor', [
@@ -45,6 +52,9 @@ class TwoFactorController extends Controller
             'password' => [$user->role === 'admin' ? 'required' : 'nullable', 'current_password'],
         ]);
         $secret = $request->session()->get('2fa.setup');
+        if ($user->role === 'admin' && $request->session()->get('2fa.setup_admin') !== $user->id) {
+            $secret = null;
+        }
         $codes = $twoFactor->recoveryCodes();
         try {
             $user = $gate->transaction($user->id, 'setup', function () use ($user, $twoFactor, $secret, $request, $codes) {
@@ -63,6 +73,7 @@ class TwoFactorController extends Controller
                     'two_factor_confirmed_at' => now(),
                 ])->save();
                 if ($locked->role === 'admin') {
+                    AdminPasswordLogin::end($locked);
                     $locked->revokeAdminSessions();
                 }
                 $this->log($request, $locked, 'enabled');
@@ -72,7 +83,7 @@ class TwoFactorController extends Controller
         } catch (H2hException $error) {
             throw ValidationException::withMessages(['code' => $error->getMessage()]);
         }
-        $request->session()->forget('2fa.setup');
+        $request->session()->forget(['2fa.setup', '2fa.setup_admin', AdminPasswordLogin::SESSION_KEY]);
         $request->session()->regenerate();
         $request->session()->put(RequireAdminTwoFactor::SESSION_KEY, RequireAdminTwoFactor::proof($user));
         auth()->setUser($user);

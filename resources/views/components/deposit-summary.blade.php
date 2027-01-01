@@ -1,7 +1,7 @@
 @props(['summary' => null])
 @php
     $rupiah = static fn ($key) => ! $summary ? '—' :
-        (($summary[$key] === 0 ? '' : ($key === 'deduction' ? '−' : (in_array($key, ['admin', 'channel', 'unique']) ? '+' : '')))
+        (($summary[$key] === 0 ? '' : ($key === 'deduction' ? '−' : (in_array($key, ['admin', 'channel', 'unique', 'cashier']) ? '+' : '')))
         .'Rp'.number_format($summary[$key], 0, ',', '.'));
 @endphp
 <div class="fund-summary" aria-live="polite" aria-atomic="true" @if (! $summary) :aria-busy="loading" @endif>
@@ -24,8 +24,18 @@
                 <dd @if (! $summary) x-text="money('unique')" @endif>{{ $rupiah('unique') }}</dd>
             </div>
         @endif
-        <div class="fund-total"><dt>Total bayar</dt><dd @if (! $summary) x-text="money('total')" @endif>{{ isset($summary['conversion']) ? $summary['conversion']['usdt'].' USDT' : $rupiah('total') }}</dd></div>
+        @if (! $summary || isset($summary['cashier']))
+            <div @if (! $summary) x-cloak x-show="summary?.cashier" @endif><dt>Tagihan TriPay</dt><dd @if (! $summary) x-text="money('total')" @endif>{{ $rupiah('total') }}</dd></div>
+            <div @if (! $summary) x-cloak x-show="summary?.cashier" @endif><dt>Biaya kasir</dt><dd @if (! $summary) x-text="money('cashier')" @endif>{{ $rupiah('cashier') }}</dd></div>
+        @endif
+        <div class="fund-total">
+            <dt @if (! $summary) x-text="summary?.cashier ? 'Total tunai di kasir' : 'Total bayar'" @endif>{{ isset($summary['cashier']) ? 'Total tunai di kasir' : 'Total bayar' }}</dt>
+            <dd @if (! $summary) x-text="money(summary?.cashier ? 'cash_total' : 'total')" @endif>{{ isset($summary['conversion']) ? $summary['conversion']['usdt'].' USDT' : $rupiah(isset($summary['cashier']) ? 'cash_total' : 'total') }}</dd>
+        </div>
     </dl>
+    @if (! $summary || isset($summary['phone_hint']))
+        <p class="fund-caption" @if (! $summary) x-cloak x-show="summary?.phone_hint" @endif>Nomor profil <strong @if (! $summary) x-text="summary?.phone_hint" @endif>{{ $summary['phone_hint'] ?? '' }}</strong> digunakan untuk pembayaran ini. <a class="reseller-link" href="{{ route('profile.edit') }}#identitas">Periksa nomor</a></p>
+    @endif
     <dl class="fund-lines fund-credit">
         <div>
             <dt>Potongan layanan <span @if (! $summary) x-text="summary ? '(' + summary.percent + '%)' : ''" @endif>{{ $summary ? '('.$summary['percent'].'%)' : '' }}</span></dt>

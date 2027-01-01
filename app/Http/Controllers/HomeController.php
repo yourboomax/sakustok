@@ -24,18 +24,31 @@ class HomeController
         return view('company', ['page' => $page, ...$this->data($page)]);
     }
 
+    public function guide(string $page): View
+    {
+        return view('member.help', ['page' => $page, ...$this->data($page)]);
+    }
+
+    public function products(string $type): View
+    {
+        $data = $this->data('produk');
+
+        return view('company', ['page' => 'produk', 'typeFilter' => $type, ...$data]);
+    }
+
     public function contact(CompanyRequest $request): RedirectResponse
     {
         $this->company->contact($request->validated());
 
-        return redirect()->route('company.page', 'kontak')->with('contact_sent', 'Pesan Anda sudah diterima tim SakuStok.');
+        return redirect()->route($request->routeIs('member.contact') ? 'member.guide' : 'company.page', 'kontak')
+            ->with('contact_sent', 'Pesan Anda sudah diterima tim SakuStok.');
     }
 
     public function subscribe(CompanyRequest $request): RedirectResponse
     {
         $this->company->subscribe($request->validated('newsletter_email'));
 
-        return redirect()->to(route('home').'#newsletter')->with('subscribed', 'Email Anda sudah terdaftar.');
+        return redirect()->route('home')->with('subscribed', 'Email Anda sudah terdaftar.');
     }
 
     public function testimonial(CompanyRequest $request): RedirectResponse

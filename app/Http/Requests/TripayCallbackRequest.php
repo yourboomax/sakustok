@@ -10,6 +10,13 @@ class TripayCallbackRequest extends FormRequest
     {
         $secret = config('h2h.tripay.private_key');
 
+        return $secret !== config('h2h.tripay_sandbox.private_key')
+            && ! str_starts_with(strtoupper((string) config('h2h.tripay.key')), 'DEV-')
+            && $this->validSignature($secret);
+    }
+
+    protected function validSignature(mixed $secret): bool
+    {
         return is_string($secret) && filled($secret) && $this->isJson() && ! $this->query->count()
             && $this->header('X-Callback-Event') === 'payment_status'
             && hash_equals(hash_hmac('sha256', $this->getContent(), $secret), (string) $this->header('X-Callback-Signature'));

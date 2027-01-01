@@ -1,8 +1,9 @@
-@props(['company'])
+@props(['company', 'panel' => false])
 <section id="kontak" class="contact">
     <div class="contact-info">
         <h2>Bantuan transaksi dan integrasi</h2>
         <p>Untuk kendala transaksi, sertakan referensi pesanan atau tagihan deposit. Untuk integrasi API, sertakan endpoint, kode respons, dan waktu permintaan.</p>
+        <x-support-whatsapp :$company class="mt-4" />
         <dl>
             <div>
                 <dt>Formulir kontak</dt>
@@ -23,7 +24,7 @@
             @endif
         </dl>
     </div>
-    <form method="POST" action="{{ route('company.contact') }}">
+    <form method="POST" action="{{ route($panel ? 'member.contact' : 'company.contact') }}">
         @csrf
         <x-bot-guard form="contact" />
         @if (session('contact_sent'))<p class="contact-sent" role="status">{{ session('contact_sent') }}</p>@endif

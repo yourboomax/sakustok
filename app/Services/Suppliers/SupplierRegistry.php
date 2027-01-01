@@ -126,7 +126,7 @@ final class SupplierRegistry
         return $orders->where('transactions.status', 'pending')->where('transactions.created_at', '<', now()->subMinutes(15));
     }
 
-    /** Bagian dari overdue() berupa produk digital yang sudah diterima Omnisaku dan tinggal menunggu kiriman manualnya. */
+    /** Bagian dari overdue() berupa kiriman manual atau bertahap yang sudah diakui pemasok. */
     public static function awaiting(Builder $orders): Builder
     {
         return self::overdue($orders)->whereNull('transactions.conflict_at')->whereExists(self::accepted(...));
@@ -145,7 +145,7 @@ final class SupplierRegistry
     {
         $attempt->from('transaction_attempts as waiting')->join('supplier_products as source', 'source.id', '=', 'waiting.supplier_product_id')
             ->whereColumn('waiting.transaction_id', 'transactions.id')->where('source.supplier', self::OMNISAKU)
-            ->where('waiting.request->terms->type', 'digital')
+            ->whereIn('waiting.request->terms->type', ['digital', 'sosmed'])
             ->where('waiting.result', 'pending')->where('waiting.trust', SupplierEvidence::VERIFIED)->where('waiting.raw_response->rc', '03');
     }
 

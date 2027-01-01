@@ -4,7 +4,6 @@ namespace App\Http\Controllers;
 
 use App\Actions\AdminPanel;
 use App\Http\Requests\Admin\AnnouncementRequest;
-use App\Http\Requests\Admin\BrandMarkupRequest;
 use App\Http\Requests\Admin\BulkProductRequest;
 use App\Http\Requests\Admin\CatalogRequest;
 use App\Http\Requests\Admin\CompanySettingsRequest;
@@ -39,7 +38,6 @@ use App\Services\ApprovalService;
 use App\Services\Deposits\DepositActivationService;
 use App\Services\Deposits\DepositMethods;
 use App\Services\Deposits\DepositTariff;
-use App\Services\H2hPricing;
 use App\Services\LogRetention;
 use App\Services\MemberLevel;
 use App\Services\Suppliers\SupplierDriver;
@@ -138,15 +136,11 @@ class AdminController
 
     public function exportTransactions(MemberIndexRequest $request): StreamedResponse
     {
-        $ids = $this->panel->orders($request->validated())['orders']->getCollection()->pluck('id');
-        $rows = Transaction::whereKey($ids)->with('user:id,name')->lazyById(500)->map(fn (Transaction $order) => [
-            $order->created_at->timezone('Asia/Jakarta')->format('Y-m-d H:i:s'), $order->trx_id, $order->ref_id, $order->user?->name,
-            $order->sku, $order->destination, $order->zone, $order->price, $order->cost, $order->status, $order->sn,
-        ]);
+        $this->operations->exported($request->user(), 'transaction', $request->validated());
 
         return $this->downloadCsv('transaksi-admin', [
             'tanggal', 'trx_id', 'ref_id', 'member', 'sku', 'tujuan', 'zona', 'harga', 'modal', 'status', 'sn',
-        ], $rows);
+        ], $this->panel->orderRows($request->validated()));
     }
 
     private function downloadCsv(string $prefix, array $header, iterable $rows): StreamedResponse
@@ -183,6 +177,8 @@ class AdminController
 
     public function exportDeposits(MemberIndexRequest $request): StreamedResponse
     {
+        $this->operations->exported($request->user(), 'deposit', $request->validated());
+
         return $this->downloadCsv('deposit-admin', [
             'tanggal', 'merchant_ref', 'gateway_ref', 'member', 'email', 'metode', 'nominal', 'biaya',
             'status', 'perlu_tinjauan', 'batas_waktu', 'dibayar',
@@ -231,9 +227,39 @@ class AdminController
         return back()->with('notice', 'Retensi log disimpan dan tercatat di log audit.');
     }
 
-    public function products(MemberIndexRequest $request): View
+    public function products(MemberIndexRequest $request): View|RedirectResponse
     {
+        // Alamat lama daftar arsip.
+        if ($request->validated('status') === 'archived') {
+            return redirect()->route('admin.products.archived', $request->only('q', 'category'));
+        }
+
         return view('admin.products', $this->panel->products($request->validated()));
+    }
+
+    public function archivedProducts(MemberIndexRequest $request): View
+    {
+        return view('admin.products-archived', $this->panel->products(['status' => 'archived'] + $request->validated()));
+    }
+
+    public function sellerProducts(MemberIndexRequest $request): View
+    {
+        return view('admin.products-sellers', $this->panel->products($request->validated()));
+    }
+
+    public function sellerMapping(Product $product): View
+    {
+        return view('admin.product-sellers', $this->panel->product($product));
+    }
+
+    public function archiveForm(Product $product): View
+    {
+        return view('admin.product-archive', $this->panel->product($product));
+    }
+
+    public function categories(): View
+    {
+        return view('admin.categories', $this->panel->categoryList());
     }
 
     public function product(?Product $product = null): View
@@ -253,7 +279,7 @@ class AdminController
         $input = $request->validate(['reason' => ['required', 'string', 'max:500']]);
         $catalog->archiveProduct($request->user(), $id, $input['reason']);
 
-        return redirect()->route('admin.products.index', ['status' => 'archived'])->with('notice', 'Produk diarsipkan.');
+        return redirect()->route('admin.products.archived')->with('notice', 'Produk diarsipkan.');
     }
 
     public function restoreProduct(Request $request, AdminCatalog $catalog, int $id): RedirectResponse
@@ -270,9 +296,11 @@ class AdminController
 
     public function previewBulkProducts(BulkProductRequest $request, AdminBulkCatalog $bulk): View
     {
-        $input = $request->safe()->except('password');
+        $input = $request->safe()->only(['product_ids', 'status', 'markup_type', 'markup_value']);
+        $filters = $request->safe()->only(['q', 'category', 'brand', 'batch', 'product']);
+        $filters['status'] = $request->validated('filter_status');
 
-        return view('admin.products-bulk', $this->panel->bulkProducts($request->only('q', 'status', 'category')) + [
+        return view('admin.products-bulk', $this->panel->bulkProducts($filters) + [
             'preview' => $bulk->preview($request->user(), $input), 'input' => $input,
         ]);
     }
@@ -324,17 +352,9 @@ class AdminController
         return back()->with('notice', 'Level Spesial dipulihkan. Aksi ini tercatat di log audit.');
     }
 
-    public function configureBrand(BrandMarkupRequest $request, H2hPricing $pricing): RedirectResponse
-    {
-        $pricing->configure($request->user(), $request->validated('brand'), $request->validated('basic'), $request->validated('special'));
-
-        return back()->with('notice', 'Tarif tersimpan. Harga SKU yang tidak dikunci diperbarui saat sinkronisasi berhasil.');
-    }
-
-    public function settings(H2hPricing $pricing): View
+    public function settings(): View
     {
         return view('admin.settings', [
-            ...$pricing->options(),
             ...$this->operations->settings(),
             'depositTariff' => DepositTariff::current(),
             'depositMethods' => DepositMethods::configured(),

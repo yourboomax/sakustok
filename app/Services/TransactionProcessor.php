@@ -18,6 +18,7 @@ use App\Services\Suppliers\SupplierDriver;
 use App\Services\Suppliers\SupplierEvidence;
 use App\Services\Suppliers\SupplierRegistry;
 use App\Services\Suppliers\TracksOrders;
+use App\Support\SocialInput;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -81,7 +82,7 @@ class TransactionProcessor
                 // Keputusan akhir tetap di canSend(), di bawah kunci sesi, sesudah menunggu kunci.
                 if ($this->withinWindow($order, $checkAttemptId) && $driver instanceof GuardedDriver) {
                     $lock = new DigiflazzSendLock;
-                    $raw = $driver->sendGuarded($attempt->request, $id, $lock,
+                    $raw = $driver->sendGuarded(self::payload($order, $attempt), $id, $lock,
                         function () use ($order, $attempt, $token, $checkAttemptId, &$send) {
                             $send = $this->canSend($order, $attempt, $token, $checkAttemptId);
 
@@ -113,7 +114,12 @@ class TransactionProcessor
         }
         $order = Transaction::query()->useWritePdo()->findOrFail($id);
         $driver = SupplierRegistry::driver($attempt->request['supplier']);
-        $open = $attempt->result === 'pending' ? $order->status === 'pending' : self::awaitsSerial($order, $attempt);
+        $open = $attempt->result === 'pending' ? $order->status === 'pending' : self::awaitsSerial($order, $attempt) || self::awaitsReturn($order, $attempt);
+        if (AttemptEvidence::gradual($attempt) && (! $this->sameBuyer($order) || ! AttemptEvidence::validRequest($order, $attempt))) {
+            $order->update(['needs_review' => true]);
+
+            return true;
+        }
         if (! $open || $order->send_token !== null || $order->environment !== TradingMode::guard()
             || $order->created_at->lte(now()->subDays(89)) || ! $driver instanceof TracksOrders) {
             return true;
@@ -124,9 +130,41 @@ class TransactionProcessor
 
             return true;
         }
-        $rows = SupplierEvidence::rows($id);
-        if (isset($raw['error']) || $rows === null) {
+        $this->acceptStatus($attempt, $raw);
+
+        return true;
+    }
+
+    /** Notifikasi hanya membangunkan pembacaan status. Bahkan not_found tidak boleh memicu POST pesanan. */
+    public function refreshPartnerOrder(string $reference): bool
+    {
+        $attempt = TransactionAttempt::query()->useWritePdo()->where('supplier_ref_id', $reference)->first();
+        if (! $attempt || $attempt->supplier_ref_id !== $reference || ($attempt->request['supplier'] ?? null) !== SupplierRegistry::OMNISAKU
+            || $attempt->send_state === AttemptEvidence::UNSENT) {
             return true;
+        }
+        $order = Transaction::query()->useWritePdo()->findOrFail($attempt->transaction_id);
+        if ($order->mode !== 'production' || $order->environment !== 'live' || $order->created_at->lte(now()->subDays(89))) {
+            return true;
+        }
+        if (TradingMode::guard() !== 'live' || ! $this->sameBuyer($order) || $order->send_token !== null
+            || $attempt->send_state !== AttemptEvidence::STARTED || ! AttemptEvidence::validRequest($order, $attempt)) {
+            return false;
+        }
+        $driver = SupplierRegistry::driver(SupplierRegistry::OMNISAKU);
+        $raw = $driver->status($attempt->request, $attempt->raw_response ?? []);
+        $known = $attempt->raw_response['provider_ref'] ?? null;
+        if ($known !== null && $known !== ($raw['provider_ref'] ?? null)) {
+            return false;
+        }
+
+        return $this->acceptStatus($attempt, $raw);
+    }
+
+    private function acceptStatus(TransactionAttempt $attempt, array $raw): bool
+    {
+        if (isset($raw['error']) || ($rows = SupplierEvidence::rows($attempt->transaction_id)) === null) {
+            return false;
         }
         $last = null;
         foreach ($rows as $row) {
@@ -162,7 +200,7 @@ class TransactionProcessor
         $raw = null;
         $lock = new DigiflazzSendLock;
         try {
-            $raw = $driver->resendGuarded($attempt->request, $id, $lock, function () use ($id, $attempt, $token) {
+            $raw = $driver->resendGuarded(self::payload(Transaction::findOrFail($id), $attempt), $id, $lock, function () use ($id, $attempt, $token) {
                 $order = Transaction::query()->useWritePdo()->findOrFail($id);
 
                 return $order->send_token === $token && $this->resendable($order, $attempt->refresh());
@@ -170,6 +208,15 @@ class TransactionProcessor
         } finally {
             $this->receive($attempt, $raw, $token, 'check', $lock);
         }
+    }
+
+    private static function payload(Transaction $order, TransactionAttempt $attempt): array
+    {
+        if (! AttemptEvidence::gradual($attempt) || $order->extra_data === null) {
+            return $attempt->request;
+        }
+
+        return [...$attempt->request, 'extra_data' => $order->extra_data];
     }
 
     /** Omnisaku belum pernah menjawab dengan referensi ini, dan seluruh bukti lokal masih mengizinkan kiriman. */
@@ -244,7 +291,7 @@ class TransactionProcessor
 
             return AttemptEvidence::verified($order, $attempt, 'acknowledged') ? 'check' : null;
         }
-        if (! AttemptEvidence::pristineReservation($order, $attempt)) {
+        if (! AttemptEvidence::validRequest($order, $attempt) || ! AttemptEvidence::pristineReservation($order, $attempt)) {
             $order->update(['needs_review' => true]);
 
             return null;
@@ -308,25 +355,30 @@ class TransactionProcessor
         }
         $seller = SupplierProduct::available()->where('product_id', $order->product_id)
             ->where('supplier', $order->mode === 'sandbox' ? '=' : '!=', 'sandbox')
-            ->where('cost', '<=', $order->max_cost)
             // FK menjadi NULL bila seller dihapus. NULL dalam NOT IN menolak semua cadangan.
-            ->whereNotIn('id', $attempts->pluck('supplier_product_id')->filter())->first();
+            ->whereNotIn('id', $attempts->pluck('supplier_product_id')->filter())
+            ->where('cost', '<=', $order->service_snapshot['ceiling'] ?? $order->max_cost)->get()
+            // Modal layanan per 1.000 adalah harga satuan, sedangkan batas pesanan adalah nilai totalnya.
+            ->first(fn (SupplierProduct $seller) => H2hPricing::line($seller->cost, $order->quantity) <= $order->max_cost
+                && SocialInput::eligible($order, $seller));
         if (! $seller) {
             $this->finish($order, 'failed');
 
             return null;
         }
-        $order->update(['supplier_product_id' => $seller->id, 'cost' => $seller->cost]);
+        $order->update(['supplier_product_id' => $seller->id, 'cost' => H2hPricing::line($seller->cost, $order->quantity)]);
         $tracked = in_array($seller->supplier, SupplierRegistry::TRACKED, true);
         $ref = ($tracked || SharedCatalog::enabled() ? 'SKS-' : 'S').Str::ulid();
 
         return $order->attempts()->create([
             'supplier_product_id' => $seller->id, 'supplier_ref_id' => $ref, 'result' => 'pending', 'send_state' => AttemptEvidence::RESERVED,
             'request' => ['ref_id' => $ref, 'customer_no' => $order->destination.$order->zone,
-                'buyer_sku_code' => $seller->buyer_sku_code, 'max_price' => $seller->cost,
+                'buyer_sku_code' => $seller->buyer_sku_code, 'max_price' => $order->cost,
                 // Digiflazz menerima payload ini apa adanya, jadi kolom tambahan hanya untuk pemasok lain.
                 ...($tracked ? ['supplier' => $seller->supplier, 'destination' => $order->destination, 'zone' => $order->zone,
                     'account' => SupplierRegistry::account($seller->supplier),
+                    ...($order->quantity === null ? [] : ['quantity' => $order->quantity]),
+                    ...($order->extra_data === null ? [] : ['extra_hash' => AttemptEvidence::extraHash($order)]),
                     ...($seller->terms === null ? [] : ['terms' => array_intersect_key($seller->terms, array_flip(['type', 'region', 'input_version']))])] : [])],
         ]);
     }
@@ -423,6 +475,9 @@ class TransactionProcessor
                     $rejectedCheck = $send === 'check'
                         && ($raw['status'] ?? null) === 'Gagal' && in_array($raw['rc'] ?? null, AttemptEvidence::REJECTED, true)
                         && AttemptEvidence::matches($order, $attempt, $raw);
+                    $returnConflict = AttemptEvidence::gradual($attempt) && $status === 'success' && $order->status === 'success'
+                        && (($order->refunded_cost > 0 && $order->refunded_cost !== ($raw['refunded_amount'] ?? 0))
+                            || $order->cost !== ($raw['price'] ?? null));
                     $serialConflict = false;
                     if ($attempt->result === 'success' && $status === 'success') {
                         foreach (SupplierEvidence::rows($order->id) ?? [] as $prior) {
@@ -436,7 +491,7 @@ class TransactionProcessor
                             $this->holdExcessPrice($order, $attempt, $raw);
                         }
                     }
-                    if ($serialConflict || ($attempt->result !== $status && ! $ack && ! $timeout && ! $rejectedCheck)) {
+                    if ($returnConflict || $serialConflict || ($attempt->result !== $status && ! $ack && ! $timeout && ! $rejectedCheck)) {
                         $class = 'conflict';
                         $order->update(['needs_review' => true, 'conflict_at' => $order->conflict_at ?? now()]);
                         DB::table('audit_logs')->insert([
@@ -447,6 +502,7 @@ class TransactionProcessor
                     $record($class);
                     if ($class === 'success') {
                         $this->adoptSerial($order, $attempt, $raw);
+                        $this->adoptReturn($order, $attempt, $raw);
                     }
                     if ($attempt->trust === SupplierEvidence::TRANSCRIPTION && $status === $attempt->result) {
                         // Konfirmasi susulan disimpan di jurnal. Keputusan dua operator tetap berstatus transkripsi.
@@ -474,6 +530,9 @@ class TransactionProcessor
                     } finally {
                         // Laravel memakai ulang instance ini saat retry. Cast tanggal bergantung pada flag ini.
                         $attempt->timestamps = $timestamps;
+                    }
+                    if ($status === 'pending' && AttemptEvidence::gradual($attempt) && ($raw['provider_status'] ?? null) === 'partial') {
+                        $order->update(['delivered_quantity' => $raw['delivered_quantity'], 'message' => 'Terkirim sebagian. Pengembalian dana untuk sisanya sedang ditetapkan.']);
                     }
                 }
             }
@@ -616,6 +675,51 @@ class TransactionProcessor
             'after' => json_encode(['attempt' => $attempt->id], JSON_THROW_ON_ERROR), 'created_at' => now(),
         ]);
         $this->webhooks->scheduleUpdate($order, (string) Str::uuid());
+    }
+
+    /** Sesudah sukses, Omnisaku masih dapat mengembalikan sebagian modal. Dibaca sekali sehari selama tujuh hari sebagai cadangan webhook. */
+    private static function awaitsReturn(Transaction $order, TransactionAttempt $attempt): bool
+    {
+        return $order->status === 'success' && $order->quantity !== null && $order->refunded_cost === 0 && $order->finalized_at !== null
+            && $attempt->result === 'success' && $attempt->trust === SupplierEvidence::VERIFIED && $attempt->approval_id === null && AttemptEvidence::gradual($attempt);
+    }
+
+    /**
+     * Modal yang kembali sesudah pesanan sukses. Status pesanan tidak berubah dan dana member kembali paling banyak sekali.
+     * Nominal yang berganti sesudah itu bukan pengembalian kedua, jadi ditinjau manusia.
+     */
+    private function adoptReturn(Transaction $order, TransactionAttempt $attempt, array $raw): void
+    {
+        $returned = $raw['refunded_amount'] ?? 0;
+        if (! AttemptEvidence::gradual($attempt) || $order->status !== 'success' || $returned === $order->refunded_cost) {
+            return;
+        }
+        if (! self::awaitsReturn($order, $attempt) || $order->cost !== self::providerPrice($raw['price'] ?? null) || ! $this->wallet->returnPartial($order, $returned)) {
+            $this->flagReturn($order, $attempt, $returned);
+
+            return;
+        }
+        $order->refresh()->update(['delivered_quantity' => $raw['delivered_quantity'] ?? null, 'message' => self::partialMessage($order)]);
+        DB::table('audit_logs')->insert([
+            'action' => 'transaction.partial_refunded', 'subject_type' => 'transaction', 'subject_id' => $order->id,
+            'after' => json_encode(['attempt' => $attempt->id, 'cost' => $returned, 'amount' => $order->refunded_amount], JSON_THROW_ON_ERROR), 'created_at' => now(),
+        ]);
+        $this->webhooks->scheduleUpdate($order, (string) Str::uuid());
+    }
+
+    private function flagReturn(Transaction $order, TransactionAttempt $attempt, int $returned): void
+    {
+        $order->update(['needs_review' => true]);
+        $audit = ['action' => 'transaction.partial_refund_held', 'subject_type' => 'transaction', 'subject_id' => $order->id];
+        if (! DB::table('audit_logs')->useWritePdo()->where($audit)->where('after->cost', $returned)->exists()) {
+            DB::table('audit_logs')->insert($audit + ['after' => json_encode(['attempt' => $attempt->id, 'cost' => $returned,
+                'recorded' => $order->refunded_cost], JSON_THROW_ON_ERROR), 'created_at' => now()]);
+        }
+    }
+
+    private static function partialMessage(Transaction $order): string
+    {
+        return $order->refunded_amount > 0 ? 'Terkirim sebagian. Dana untuk sisanya sudah kembali ke saldo.' : 'Transaksi berhasil.';
     }
 
     private function holdExcessPrice(Transaction $order, TransactionAttempt $attempt, array $raw): bool
@@ -761,10 +865,35 @@ class TransactionProcessor
         }
         if ($status === 'success') {
             MemberLevel::transition($order, manual: false);
+            if ($order->quantity !== null) {
+                $this->settleQuantity($order->refresh());
+            }
+        }
+        // Update bersyarat di atas tidak memicu event Eloquent.
+        AdminNotifications::order($order, $status);
+        if ($values['needs_review']) {
+            AdminNotifications::order($order, 'review');
         }
         $this->webhooks->schedule($order);
 
         return true;
+    }
+
+    /** Jumlah terkirim dan pengembalian sebagian dicatat bersama perubahan status, sebelum webhook member dijadwalkan. */
+    private function settleQuantity(Transaction $order): void
+    {
+        $attempt = $order->quantity === null ? null : $order->attempts()->latest('id')->first();
+        $raw = $attempt?->raw_response;
+        if (! AttemptEvidence::gradual($attempt) || $attempt->trust !== SupplierEvidence::VERIFIED || ($raw['status'] ?? null) !== 'Sukses') {
+            return;
+        }
+        $returned = $raw['refunded_amount'] ?? 0;
+        if ($returned > 0 && ! $this->wallet->returnPartial($order, $returned)) {
+            // Tanpa kredit yang sah, status sukses dan bukti dalam transaksi yang sama juga wajib dibatalkan.
+            throw new H2hException('24', 'Pengembalian sebagian belum dapat diverifikasi.', 409);
+        }
+        $order->refresh()->update(['message' => self::partialMessage($order),
+            'delivered_quantity' => $raw['delivered_quantity'] ?? ($returned === 0 ? $order->quantity : null)]);
     }
 
     // Pesanan tetap pending dan ditinjau. Audit ditulis sekali per alasan agar poller tidak membanjiri log.
@@ -1108,6 +1237,7 @@ class TransactionProcessor
     public function poll(): void
     {
         $this->pollSerials();
+        $this->pollReturns();
         // Pesanan sandbox memakai skenario tetap (misalnya DEV-PENDING) dan tidak dipulihkan poller.
         Transaction::where('status', 'pending')->where('mode', 'production')->where('created_at', '<', now()->subMinutes(15))
             ->eachById(function ($candidate) {
@@ -1127,6 +1257,17 @@ class TransactionProcessor
         Transaction::where('status', 'pending')->where('mode', 'production')->where('created_at', '>=', now()->subMinutes(15))
             ->where('created_at', '<=', now()->subMinute())->eachById(function ($order) {
                 ProcessTransaction::dispatch($order->id)->onQueue('poller');
+            });
+    }
+
+    private function pollReturns(): void
+    {
+        Transaction::where('status', 'success')->whereNotNull('quantity')->where('refunded_cost', 0)->where('mode', 'production')
+            ->where('environment', TradingMode::guard())->where('finalized_at', '>', now()->subDays(7))->where('finalized_at', '<', now()->subHours(6))
+            ->eachById(function (Transaction $order) {
+                if (Cache::add('supplier-return:'.$order->id, true, now()->addDay())) {
+                    ProcessTransaction::dispatch($order->id)->onQueue('poller');
+                }
             });
     }
 

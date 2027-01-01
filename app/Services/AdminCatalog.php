@@ -16,6 +16,9 @@ class AdminCatalog
         DB::transaction(function () use ($admin, $input, $category) {
             AdminAudit::authorize($admin);
             $category = $category ? Category::where('type', '!=', 'sandbox')->lockForUpdate()->findOrFail($category->id) : new Category;
+            if ($category->exists && $input['type'] !== 'social' && Product::withTrashed()->where('category_id', $category->id)->whereNotNull('min_qty')->exists()) {
+                throw new H2hException('23', 'Kategori berisi layanan per 1.000. Jenisnya harus tetap Sosial Media.');
+            }
             $before = $category->getAttributes();
             $category->fill($input)->save();
             AdminAudit::record($admin, 'category.saved', 'category', $category->id, $before, $input);
@@ -30,9 +33,14 @@ class AdminCatalog
             $product = $product ? Product::where('environment', $mode)->lockForUpdate()->findOrFail($product->id) : new Product(['environment' => $mode, 'sku' => $input['sku']]);
             $product->load(['price', 'sellers']);
             $before = $product->toArray();
-            $price = (int) $input['price'];
-            $margin = (int) $input['min_margin'];
-            $ceiling = H2hPricing::ceiling($price, $margin, $product->price?->markup_bps ?? 0);
+            if ($product->perThousand() && ((int) $input['category_id'] !== $product->category_id || $input['needs_zone']
+                || (array_key_exists('input_profile', $input) && $input['input_profile'] !== 'social') || isset($input['zone_profile']) || isset($input['zone_label']))) {
+                throw new H2hException('23', 'Kategori dan format tujuan layanan per 1.000 harus mengikuti katalog.');
+            }
+            $auto = $input['locked'] ? null : $this->automatic($product, $input['brand']);
+            $price = $auto['price'] ?? (int) $input['price'];
+            [$margin, $markup] = $auto ? [0, $auto['markup_bps']] : $this->margin($product, $input, $price);
+            $ceiling = H2hPricing::ceiling($price, $margin, $markup);
             if ($input['status'] === 'active' && ! $product->sellers->contains(
                 fn ($seller) => $seller->supplier !== 'sandbox' && $seller->is_active && ! $seller->is_blocked
                     && $seller->cost > 0 && $seller->cost <= $ceiling
@@ -49,14 +57,48 @@ class AdminCatalog
                 'zone_label' => array_key_exists('zone_label', $input) ? $input['zone_label'] : $product->zone_label,
                 'status' => $input['status'], 'locked' => $input['locked'], 'resume_on_sync' => false,
             ])->save();
-            $manual = $product->wasChanged('brand') || $price !== $product->price?->price || $margin !== $product->price?->min_margin;
+            $manual = $product->wasChanged('brand') || $price !== $product->price?->price
+                || (isset($input['min_margin']) && $margin !== $product->price?->min_margin);
             $product->price()->updateOrCreate(['tier' => 'public'], [
-                'price' => $price, 'min_margin' => $margin, ...($manual ? ['special_price' => null, 'special_bps' => 0] : []),
+                'price' => $price, 'min_margin' => $margin, 'markup_bps' => $markup, ...($auto ?? ($manual ? ['special_price' => null, 'special_bps' => 0] : [])),
             ]);
-            AdminAudit::record($admin, 'product.saved', 'product', $product->id, $before, [...$input, 'resume_on_sync' => false]);
+            AdminAudit::record($admin, 'product.saved', 'product', $product->id, $before, [...$input, 'price' => $price, 'resume_on_sync' => false]);
 
             return $product;
         }, 3);
+    }
+
+    /** Harga otomatis langsung mengikuti persentase saat disimpan. Null bila tarif atau pemasoknya belum ada. */
+    private function automatic(Product $product, string $brand): ?array
+    {
+        $rules = H2hPricing::rules($product->environment);
+        $seller = CatalogRepricer::seller($product, SupplierRegistry::closed());
+
+        return H2hPricing::rule($rules, $brand) && $seller ? H2hPricing::quote($brand, $seller->cost, 0, $rules) : null;
+    }
+
+    /**
+     * Harga yang dikunci adalah keputusan admin, jadi batasnya hanya modal. SKU otomatis tetap memakai
+     * tambahan rupiahnya sampai persentase diisi, supaya harganya tidak jatuh ke modal.
+     *
+     * @return array{int, int} margin rupiah dan tarif persen yang disimpan
+     */
+    private function margin(Product $product, array $input, int $price): array
+    {
+        $current = $product->price;
+        $markup = $current?->markup_bps ?? 0;
+        if ($current && $current->special_price !== null && $price === $current->price && $product->brand === $input['brand']) {
+            return [$current->min_margin, $markup];
+        }
+        if (isset($input['min_margin'])) {
+            return [(int) $input['min_margin'], $markup];
+        }
+        if ($input['locked']) {
+            return $current && $price === $current->price ? [$current->min_margin, $markup] : [0, 0];
+        }
+
+        return [$current && ! $product->locked ? $current->min_margin
+            : (app(AdminOperations::class)->settings()['default_margin'] ?? 0), $markup];
     }
 
     public function archiveProduct(User $actor, int $id, string $reason): void

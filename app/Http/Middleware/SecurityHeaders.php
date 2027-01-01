@@ -18,9 +18,9 @@ class SecurityHeaders
         // Respons bersesi (login, panel, mutasi) tidak boleh disimpan proxy bersama. LiteSpeed
         // mengabaikan Cache-Control aplikasi dan menimpanya dengan s-maxage=10, jadi lapisan
         // proxy harus diberi perintah sendiri.
-        $sensitive = $request->routeIs('private.*', 'admin.*', 'login', 'register', 'password.*', 'two-factor.*', 'verification.*')
+        $sensitive = $request->routeIs('private.*', 'admin-password.*', 'tripay.sandbox.*', 'admin.*', 'login', 'register', 'password.*', 'two-factor.*', 'verification.*')
             || $request->user() !== null;
-        if ($request->routeIs('private.*')) {
+        if ($request->routeIs('private.*', 'admin-password.*', 'tripay.sandbox.*', 'deposits.wallet')) {
             $headers->set('Referrer-Policy', 'no-referrer');
             $headers->set('X-Robots-Tag', 'noindex, nofollow');
         }

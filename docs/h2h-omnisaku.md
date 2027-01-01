@@ -35,20 +35,27 @@ Status internal `revoked` membedakan member yang sudah dicabut dari member Basic
 
 ## Pengaturan harga
 
-Buka **Admin → Pengaturan → Harga H2H per merek**. Pilih merek, isi kedua tarif, lalu konfirmasi dengan kata sandi admin. Tarif dihitung dari modal pemasok dalam satuan 0,01 persen. Aturan SakuStok disimpan terpisah dari harga jual Omnisaku. Tarif awal produksi untuk Mobile Legends adalah Basic 3% dan Spesial 2%. Tarif berubah saat sinkronisasi berikutnya untuk produk yang tidak dikunci. Mengisi kedua tarif dengan nol mengembalikan penghitungan berbasis margin rupiah.
+Buka **Admin → Atur margin**. Pilih **Semua produk** atau satu merek, isi persentase Basic dan Spesial, lalu tekan **Lihat harga baru**. Halaman menampilkan jumlah SKU yang terdampak dan contoh dari SKU termurah serta termahal. Harga baru berlaku setelah Anda menekan **Simpan margin** dengan kata sandi admin.
 
-```text
-tambahan = maksimum(margin minimum SKU, pembulatan ke atas(modal × poin tarif / 10.000))
-harga    = modal + tambahan
+```
+harga = modal + pembulatan ke atas(modal × poin tarif / 10.000)
 ```
 
-|     Modal | Margin minimum |  Basic 3% | Spesial 2% |
-| --------: | -------------: | --------: | ---------: |
-| Rp100.000 |          Rp500 | Rp103.000 |  Rp102.000 |
-|  Rp19.000 |            Rp0 |  Rp19.570 |   Rp19.380 |
-|  Rp19.000 |          Rp500 |  Rp19.570 |   Rp19.500 |
+Satu poin sama dengan 0,01 persen. Tidak ada tambahan minimum dalam rupiah.
 
-Perubahan harga manual pada SKU menghapus nominal Spesial lama agar harga yang kedaluwarsa tidak terjual. SKU tanpa nominal Spesial memakai harga Basic. Sinkronkan kembali untuk menghitung keduanya. SKU terkunci mempertahankan pengaturan manual. Periksa harga, batas modal, serta ketersediaan kedua level sebelum membuka transaksi. API dan CSV memakai harga level yang berlaku untuk pesanan API akun tersebut. Simpan cache per akun dan lingkungan. Arti setiap kolom dijelaskan di [OpenAPI](openapi.yaml).
+|     Modal | Basic 3% | Spesial 2% |
+| --------: | -------: | ---------: |
+|   Rp2.500 |  Rp2.575 |    Rp2.550 |
+|  Rp14.000 | Rp14.420 |   Rp14.280 |
+| Rp100.000 | Rp103.000 |  Rp102.000 |
+
+- Tarif merek didahulukan. Merek tanpa tarif sendiri mengikuti tarif semua produk.
+- SKU yang belum punya persentase tetap memakai harga lamanya, yaitu modal ditambah tambahan rupiah yang tersimpan. Setelah tarif disimpan, tambahan itu dinolkan.
+- Margin khusus merek hanya bisa dihapus bila tarif semua produk sudah diisi.
+- Bila pemasok mengganti nama merek, persentase terakhir tetap dipakai sampai merek barunya diatur.
+- Margin 0% berarti dijual sama dengan modal.
+- Harga diperbarui lewat antrean `sync` dalam potongan sekitar lima detik. Bila worker berhenti, sinkronisasi katalog berikutnya menerapkan tarif yang sama.
+- SKU dengan **Harga manual (dikunci)** tidak ikut berubah. Harganya tidak boleh di bawah modal, dan harga Spesialnya sama dengan Basic sampai SKU kembali otomatis.
 
 ## Pemetaan menu
 
@@ -57,7 +64,7 @@ Perubahan harga manual pada SKU menghapus nominal Spesial lama agar harga yang k
 - **Premium** diberikan admin terpisah dari level harga. Transfer dan voucher hanya ditujukan kepada downline langsung yang sudah menyetujui hubungan. Akses pengiriman global nonaktif secara bawaan.
 - **Deposit** menawarkan rincian biaya dan persetujuan saldo yang tidak dapat ditarik. QRIS dan VA dibuka dalam pop-up SakuStok. [Panduan deposit](deposit.md) menjelaskan perhitungan dan pemantauan callback.
 - **Binance Pay** merupakan metode manual terbatas. [Panduan operasional](binance-pay.md) menjelaskan prasyarat, pembaruan kurs, konfirmasi bukti oleh dua admin dan penanganan tagihan yang sudah terbit. Bawaan nonaktif.
-- **Sosial Media** mendukung SKU tetap dari katalog yang dipetakan admin. Peringkat dan monitoring memakai data toko sendiri. Cek region MLBB memerlukan layanan yang diaktifkan secara terpisah. Pengajuan website masuk ke tiket bantuan.
+- **Sosial Media** menyediakan pilihan platform, jenis layanan, batas jumlah dan tarif per 1.000. Satu SKU mengikat satu layanan, bukan satu jumlah tetap. Peringkat dan monitoring memakai data toko sendiri. Cek region MLBB memerlukan layanan yang diaktifkan secara terpisah. Pengajuan website masuk ke tiket bantuan.
 
 ## Satu akun Digiflazz
 
@@ -106,7 +113,7 @@ Untuk menyalakannya, isi `VIPRESELLER_API_ID` dan `VIPRESELLER_API_KEY` di `.env
 
 ## Semua produk dari Omnisaku
 
-Gim, voucher, pulsa, paket data, PLN, TV dan produk digital diambil dari Omnisaku. Digiflazz hanya mengirim webhook ke satu alamat dan alamat itu dipakai Omnisaku, jadi SakuStok tidak memesan langsung ke sana. Modalnya sama persis dengan modal Omnisaku, tanpa margin antaraplikasi. Harga jual masing-masing toko diatur di panelnya sendiri.
+Gim, voucher, pulsa, paket data, PLN, TV, produk digital dan layanan sosial media diambil dari Omnisaku. Digiflazz hanya mengirim webhook ke satu alamat dan alamat itu dipakai Omnisaku, jadi SakuStok tidak memesan langsung ke sana. Modalnya sama persis dengan modal Omnisaku, tanpa margin antaraplikasi. Harga jual masing-masing toko diatur di panelnya sendiri.
 
 Kuncinya terpisah dari kunci Digiflazz, VIP Payment dan kunci API member. Berkas kunci dibuat panel owner Omnisaku di folder privat server. SakuStok hanya menyimpan lokasinya dan membaca ulang berkas itu pada setiap permintaan. Jangan menyalin isinya ke `.env`, obrolan atau repositori.
 
@@ -119,16 +126,44 @@ Kuncinya terpisah dari kunci Digiflazz, VIP Payment dan kunci API member. Berkas
 
 1. Owner Omnisaku membuka **API Privat SakuStok** dan memilih **Generate API** satu kali. Kunci uji dan kunci nyata dibuat sekaligus. Tidak ada saldo atau batas belanja yang perlu disiapkan.
 2. Isi empat pengaturan di atas dengan `OMNISAKU_ORDERS_ENABLED=false`, lalu jalankan `php artisan config:cache` dan `php artisan h2h:omnisaku-check`. Perintah ini memakai paket dan target uji resmi Omnisaku. Tidak ada transaksi, saldo atau katalog SakuStok yang berubah. Semua baris harus **Lolos**.
-3. Jalankan `php artisan h2h:sync`. Paket yang dikenal langsung mendapat SKU aktif dengan margin bawaan dari **Admin → Pengaturan**. Jadwal berikutnya memeriksa katalog setiap 10 menit dan hanya mengolahnya bila isinya, tarif atau margin berubah.
+3. Jalankan `php artisan h2h:sync`. Paket yang dikenal langsung mendapat SKU aktif dengan persentase dari **Admin → Atur margin**. Jadwal berikutnya memeriksa katalog setiap 10 menit dan hanya mengolahnya bila isinya, tarif atau margin berubah.
 4. Jalankan `php artisan h2h:archive-supplier digiflazz` untuk menghitung SKU yang hanya dilayani pemasok lama, lalu ulangi dengan `--force`. SKU diarsipkan, bukan dihapus, dan riwayat pesanannya tetap ada. `--restore --force` mengembalikan arsip terakhir.
 5. Untuk menerima pesanan nyata, owner Omnisaku menekan **Aktifkan semua produk**, lalu atur `OMNISAKU_ORDERS_ENABLED=true`. Worker antrean harus berjalan. Bila salah satu saklar mati, pesanan baru ditolak sebelum saldo member dipotong.
 
+### Webhook privat
+
+`POST /api/webhooks/omnisaku` hanya menerima notifikasi bertanda tangan dari jalur live. Owner mengaktifkan pengirim dari menu **API Privat SakuStok** setelah penerima tersedia. Tidak perlu menyalin kunci. Aktivasi webhook tidak mengubah izin pembelian atau deposit.
+
+- `webhook.test` mencatat konektivitas. Respons 200 baru diberikan setelah notifikasi tersimpan atau ID yang sama sudah diterima. Waktu atau tanda tangan yang salah menghasilkan 401, format salah 422, dan penerima yang belum siap 503.
+- `order.updated` memicu pembacaan ulang status berdasarkan referensi upaya asli. Notifikasi tidak menjadi bukti pembayaran, pengiriman, atau refund. Jalur ini tidak mengirim ulang pesanan meskipun referensinya belum ditemukan.
+- `catalog.updated` memicu pemeriksaan versi untuk jenis produk yang didukung. Perubahan yang berdekatan memakai satu sinkronisasi. Pemeriksaan terjadwal tetap berjalan jika tidak ada notifikasi.
+- Jalankan scheduler Laravel agar kotak masuk diproses. Lihat notifikasi terakhir dan jumlah yang belum selesai di **Monitoring produk**. Catatan selesai dihapus setelah 30 hari, tanpa menyimpan isi pesan atau data akun.
+
 ### Penerjemahan katalog
 
+- Jika koneksi terputus atau server menjawab HTTP 408, 500, 502, 503, atau 504, SakuStok mencoba membaca halaman yang sama hingga dua kali lagi setelah jeda 1 dan 2 detik. Setiap percobaan memakai nonce dan tanda tangan baru. Penutupan akses, batas laju 429, dan data yang melanggar kontrak langsung menghentikan sinkronisasi. Harga lama dipertahankan. Jika versi berubah di tengah unduhan, pembacaan jenis produk itu dimulai kembali dari halaman pertama. Aturan percobaan ulang ini hanya berlaku untuk katalog.
 - Label wilayah dan awalan seperti **Paket Data** dibuang dari nama merek, jadi satu gim hanya punya satu halaman dengan pilihan wilayah. Wilayah yang hanya ditulis di nama paket, misalnya Latin America, juga dipisahkan.
 - Paket Mobile Legends dan Magic Chess tanpa wilayah, saldo e-money, serta kategori atau isian yang tidak dikenal tidak dijual. Paketnya terlihat di **Admin → Katalog pemasok** sebagai tidak tersedia.
+- Paket gim menyimpan nominal utama, bonus, total, dan satuannya. Rincian pada nama SKU itu didahulukan, lalu `nominal` dari katalog Omnisaku. Nilai `equivalent` berarti rinciannya berasal dari paket setara pada gim, wilayah, satuan, dan total yang sama. Nilai `null` berarti bonus belum diketahui atau bersyarat, jadi SakuStok menampilkan nama apa adanya.
+- Rincian nominal hanya untuk tampilan dan pencarian. Bentuk yang keliru diabaikan tanpa menahan harga paketnya. Nama yang kemudian dilengkapi tetap paket yang sama selama `variant_id` dan `sku` tidak berubah.
 - Wilayah dan versi isian dikirim kembali persis seperti katalog. Omnisaku menolak pesanan yang isiannya sudah berubah, dan dana member kembali.
-- Sosial media dijual per seribu dan belum memiliki alur pesanan di SakuStok.
+- Katalog dibaca bertahap per jenis. Pada `sosmed`, hanya layanan dengan tarif `per_1000`, batas jumlah valid, dan petunjuk isian yang dikenali yang dapat dijual. Jangan menerbitkan layanan yang meminta kata sandi, OTP, kontak pribadi, atau pembuatan ulasan dan penilaian palsu.
+
+### Layanan sosial media
+
+`GET /api/v1/products` tetap berisi paket per pesanan agar aplikasi lama tidak salah membaca harga. `GET /api/v1/services` memuat seluruh layanan per 1.000, dengan ETag sendiri dan batas 10 permintaan per menit per kunci. `GET /api/v1/products/{sku}` dapat membaca keduanya. CSV membedakan `per_order` dan `per_1000` lewat `price_unit`. Katalog dan CSV hanya memuat petunjuk atau jenis isian, bukan isi pesanan.
+
+Di panel dan API, pilih SKU, periksa tujuan, lalu tentukan `quantity` dari `min_qty` sampai `max_qty`. Bila katalog memberi petunjuk `extra_data`, kirim teks sesuai petunjuk, maksimal 5.000 karakter. Untuk komentar atau daftar username, jumlah baris tidak kosong harus sama dengan jumlah pesanan. Normalisasi spasi tepi dan baris kosong sebelum membandingkan pengulangan `ref_id`. Simpan teks terenkripsi dan hanya kirim ke tujuan pemrosesan pesanan; catatan percobaan menggunakan bukti autentikasi isinya, bukan teks tersebut.
+
+Tarif Basic dan Spesial berlaku per 1.000. Modal per 1.000 tetap sama dengan sumber. Hitung total modal dan harga member secara terpisah dengan aritmetika rupiah bulat. `max_price` selalu membatasi total, bukan tarif. Contoh untuk 333 unit:
+
+- Tarif modal Rp5.001 menghasilkan total modal Rp1.666 setelah dibulatkan ke atas.
+- Tarif member Rp5.501 menghasilkan debit Rp1.832 setelah dibulatkan ke atas.
+- Jika Omnisaku mengembalikan Rp400 dari modal bruto Rp1.666, member menerima Rp439, yaitu Rp1.832 × 400 / 1.666 dibulatkan ke bawah. Biaya bersih member Rp1.393. Jumlah unit tersisa bukan dasar pengembalian.
+
+Status `partial` tanpa nilai modal kembali yang terverifikasi tidak memberi kredit. Pesanan yang belum final tetap `pending`. Bila bukti pengembalian sebagian sudah cocok dengan pesanan dan debit asal, status member `success`, dengan satu mutasi `partial_refund` dan `refunded_amount` kumulatif. Bila bukti menyusul sesudah sukses, status tidak berubah dan webhook lanjutan dikirim. Penerima harus membedakan ID event dan ID transaksi agar saldo tidak dikreditkan dua kali. `delivered_quantity` yang belum diketahui tetap `null`.
+
+### Penyelesaian pesanan
 
 Untuk menghentikan pesanan baru, atur `OMNISAKU_ORDERS_ENABLED=false`. Status pesanan yang sudah dikirim tetap dibaca. Jangan mengubah `OMNISAKU_MODE` ke `off` atau memilih **Matikan** di panel Omnisaku sebelum pesanan yang diproses selesai, karena keduanya juga menutup pembacaan status.
 

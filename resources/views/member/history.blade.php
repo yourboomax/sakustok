@@ -47,9 +47,17 @@
                         <div class="order-service"><x-brand-logo :brand="$order->product?->brand" size="40" /><div class="min-w-0 break-words"><a class="font-semibold hover:underline" href="{{ route('orders.show', $order) }}">{{ $order->product ? \App\Support\ServiceBrand::product($order->product->name, $order->product->brand) : $order->sku }}</a><p class="break-all font-mono text-xs text-slate-600">{{ $order->ref_id }}</p></div></div>
                         <div class="min-w-0 break-all">
                             {{ $order->destination }}{{ $order->zone ? ' ('.$order->zone.')' : '' }}
+                            @if ($order->quantity !== null)
+                                <p class="text-xs text-slate-600">Jumlah {{ number_format($order->quantity, 0, ',', '.') }} · Terkirim <span data-delivered>{{ $order->delivered_quantity === null ? 'Belum dilaporkan' : number_format($order->delivered_quantity, 0, ',', '.') }}</span></p>
+                            @endif
                             <p data-serial @if (!filled($order->memberSn()))hidden @endif class="text-xs text-slate-600">@if (filled($order->memberSn()))SN: {{ $order->memberSn() }}@endif</p>
                         </div>
-                        <strong class="tabular-nums md:text-right">Rp{{ number_format($order->price, 0, ',', '.') }}</strong>
+                        <div class="tabular-nums md:text-right">
+                            <strong data-net>Rp{{ number_format($order->price - ($order->quantity === null ? 0 : $order->returnedPrice()), 0, ',', '.') }}</strong>
+                            @if ($order->quantity !== null)
+                                <p class="text-xs text-slate-600">Dana kembali <span data-refund>Rp{{ number_format($order->returnedPrice(), 0, ',', '.') }}</span></p>
+                            @endif
+                        </div>
                         <div>
                             <span data-status><x-member-status :value="$order->status" /></span>
                             @if (auth()->user()->can('active-account') && $order->product && !$order->product->trashed() && in_array($order->status, ['pending', 'success'], true))

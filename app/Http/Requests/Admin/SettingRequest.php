@@ -12,7 +12,7 @@ class SettingRequest extends FormRequest
     {
         return [
             'min_deposit' => ['required', 'integer', 'between:10000,10000000'],
-            'default_margin' => ['required', function (string $attribute, mixed $value, Closure $fail) use ($importer) {
+            'default_margin' => ['sometimes', 'required', function (string $attribute, mixed $value, Closure $fail) use ($importer) {
                 if ($importer->parseDefaultMargin($value) === null) {
                     $fail('Margin awal harus berupa digit rupiah dari 0 sampai 10000000 tanpa pemisah.');
                 }

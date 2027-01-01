@@ -1,18 +1,18 @@
 @props(['company' => null, 'plain' => false])
 @php
-    $products = route('company.page', 'produk');
     $columns = [
         'Produk' => [
-            'Top up game' => $products.'#game', 'Pulsa' => $products.'#pulsa', 'Paket data' => $products.'#data',
-            'Token PLN dan PPOB' => $products.'#ppob', 'Voucher' => $products.'#voucher',
+            'Top up game' => route('products.type', 'game'), 'Pulsa' => route('products.type', 'pulsa'), 'Paket data' => route('products.type', 'data'),
+            'Token PLN dan PPOB' => route('products.type', 'ppob'), 'Voucher' => route('products.type', 'voucher'),
         ],
         'Developer' => [
-            'Dokumentasi API' => route('docs'), 'Autentikasi API' => route('docs').'#autentikasi',
+            'Dokumentasi API' => route('docs'), 'Autentikasi API' => route('docs.topic', 'autentikasi'),
             'Spesifikasi OpenAPI' => route('docs.openapi'), 'Status layanan' => route('status'),
         ],
         'SakuStok' => [
-            'Tentang kami' => route('company.page', 'tentang'), 'Harga reseller' => route('home').'#harga',
-            'Ulasan reseller' => route('company.page', 'testimoni'), 'Pertanyaan umum' => route('company.page', 'faq'),
+            'Tentang kami' => route('company.page', 'tentang'), 'Keunggulan' => route('company.page', 'keunggulan'),
+            'Daftar harga' => route('prices.public'), 'Cara bertransaksi' => route('company.page', 'cara-kerja'),
+            'Ulasan pengguna' => route('company.page', 'testimoni'), 'Pertanyaan umum' => route('company.page', 'faq'),
             'Hubungi kami' => route('company.page', 'kontak'),
         ],
         'Legal' => [
@@ -34,14 +34,14 @@
                     <label><span class="sr-only">Alamat email</span><input name="newsletter_email" type="email" required autocomplete="email" maxlength="254" placeholder="Alamat email"></label>
                     <button type="submit">Berlangganan</button>
                     @error('newsletter_email')<p role="alert">{{ $message }}</p>@enderror
-                    @if (session('subscribed'))<p role="status">{{ session('subscribed') }}</p>@endif
                 </form>
             </section>
         @endunless
         <div class="foot-columns">
             <div class="foot-brand">
                 <a href="{{ route('home') }}"><img src="{{ asset('images/sakustok/sakustok-h2h-dark.svg') }}" width="200" height="36" alt="SakuStok H2H"></a>
-                <p>Server H2H pulsa, paket data, PPOB, voucher, dan top up game untuk konter, server pulsa, dan toko online.</p>
+                <p>Pulsa, paket data, token PLN, voucher, dan top up game untuk Anda, pelanggan toko Anda, atau aplikasi yang terhubung lewat API H2H.</p>
+                <x-support-whatsapp :company="$company ?? []" footer />
                 @foreach (['support_email' => 'mailto:', 'hotline' => 'tel:'] as $key => $scheme)
                     @continue(blank($company[$key] ?? null))
                     <a class="foot-contact" href="{{ $scheme.preg_replace('/[^\w.@+-]/', '', $company[$key]) }}">{{ $company[$key] }}</a>

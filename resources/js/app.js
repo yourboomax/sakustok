@@ -1,11 +1,22 @@
 import './bootstrap';
 import './live';
+import orderForm from './order';
+import adminNotifications from './admin-notifications';
 import depositForm, { depositTracker, depositPopup, paymentCode } from './deposit';
 
 import Alpine from 'alpinejs';
 import focus from '@alpinejs/focus';
 
+document.addEventListener('change', (event) => {
+    if (!event.target.matches('[data-select-all]')) return;
+    event.target.form.querySelectorAll('[data-product]').forEach((item) => {
+        item.checked = event.target.checked;
+    });
+});
+
 Alpine.plugin(focus);
+Alpine.data('adminNotifications', adminNotifications);
+Alpine.data('orderForm', orderForm);
 Alpine.data('depositForm', depositForm);
 Alpine.data('depositTracker', depositTracker);
 Alpine.data('depositPopup', depositPopup);
@@ -31,38 +42,83 @@ Alpine.data('depositTariff', (admin, percent, unique) => ({
     },
 }));
 
-Alpine.data('memberNotifications', (endpoint) => ({
-    visible: false,
-    busy: false,
-    error: false,
-    items: [],
-    async toggle() {
-        this.visible = !this.visible;
-        if (!this.visible || this.busy) return;
-        this.busy = true;
-        this.error = false;
-        this.items = [];
-        const request = new AbortController();
-        const timeout = setTimeout(() => request.abort(), 7000);
-        try {
-            const response = await fetch(endpoint, {
-                headers: { Accept: 'application/json' },
-                signal: request.signal,
-                credentials: 'same-origin',
-                cache: 'no-store',
-                redirect: 'error',
-            });
-            if (!response.ok) throw new Error('Notifikasi belum tersedia');
-            const { items } = await response.json();
-            this.items = items.filter((item) => new URL(item.url, location.origin).origin === location.origin);
-        } catch {
-            this.error = true;
-        } finally {
-            clearTimeout(timeout);
-            this.busy = false;
-        }
-    },
-}));
+Alpine.data('memberNotifications', (endpoint, dashboard) => {
+    let timer;
+    let lastActive = Date.now();
+    let refresh;
+    const active = () => {
+        const paused = Date.now() - lastActive >= 15 * 60 * 1000;
+        lastActive = Date.now();
+        if (paused) refresh();
+    };
+    let known;
+    return {
+        visible: false,
+        busy: false,
+        error: false,
+        unread: false,
+        items: [],
+        init() {
+            if (!dashboard) return;
+            refresh = () => {
+                if (!document.hidden && Date.now() - lastActive < 15 * 60 * 1000) this.fetchItems();
+            };
+            document.addEventListener('visibilitychange', refresh);
+            window.addEventListener('online', refresh);
+            window.addEventListener('pointerdown', active);
+            window.addEventListener('keydown', active);
+            timer = setInterval(refresh, 5000);
+            refresh();
+        },
+        destroy() {
+            if (!dashboard) return;
+            clearInterval(timer);
+            document.removeEventListener('visibilitychange', refresh);
+            window.removeEventListener('online', refresh);
+            window.removeEventListener('pointerdown', active);
+            window.removeEventListener('keydown', active);
+        },
+        toggle() {
+            this.visible = !this.visible;
+            if (!this.visible) return;
+            this.unread = false;
+            this.fetchItems();
+        },
+        async fetchItems() {
+            if (this.busy) return;
+            this.busy = true;
+            this.error = false;
+            const request = new AbortController();
+            const timeout = setTimeout(() => request.abort(), 7000);
+            try {
+                const response = await fetch(endpoint, {
+                    headers: { Accept: 'application/json' },
+                    signal: request.signal,
+                    credentials: 'same-origin',
+                    cache: 'no-store',
+                    redirect: 'error',
+                });
+                if ([401, 403, 404, 419].includes(response.status)) {
+                    clearInterval(timer);
+                    this.items = [];
+                    this.unread = false;
+                }
+                if (!response.ok) throw new Error('Notifikasi belum tersedia');
+                const { items } = await response.json();
+                const current = items.filter((item) => new URL(item.url, location.origin).origin === location.origin);
+                const keys = new Set(current.map((item) => JSON.stringify([item.url, item.title, item.stamp])));
+                if (!this.visible && known && [...keys].some((key) => !known.has(key))) this.unread = true;
+                known = keys;
+                this.items = current;
+            } catch {
+                this.error = true;
+            } finally {
+                clearTimeout(timeout);
+                this.busy = false;
+            }
+        },
+    };
+});
 
 // Indeks hanya tautan yang sudah diizinkan oleh Blade untuk sesi ini.
 Alpine.data('menuFinder', () => ({
@@ -75,8 +131,9 @@ Alpine.data('menuFinder', () => ({
                 const href = link.href;
                 if (seen.has(href)) return;
                 seen.add(href);
-                const label = link.textContent.trim();
+                const label = (link.querySelector('[data-label]') ?? link).textContent.trim();
                 const parent =
+                    link.dataset.group ||
                     group || link.closest('details')?.querySelector('summary span')?.textContent?.trim() || '';
                 const words = [label, parent, link.dataset.match || ''].join(' ').toLowerCase();
                 const aliases = [
@@ -90,6 +147,10 @@ Alpine.data('menuFinder', () => ({
                     ['cara jadi reseller', 'panduan mulai tutorial jualan'],
                     ['tiket bantuan', 'kendala keluhan support'],
                     ['downline', 'kode undangan jaringan'],
+                    ['atur margin', 'harga laba untung persen basic spesial tarif'],
+                    ['semua log', 'riwayat catatan aktivitas monitor'],
+                    ['log audit', 'riwayat perubahan admin'],
+                    ['seller', 'pemasok supplier modal prioritas'],
                 ]
                     .filter(([key]) => words.includes(key))
                     .map(([, value]) => value);
@@ -261,6 +322,17 @@ Alpine.data('orderStatus', () => ({
         }
     },
     updateRow(row, order) {
+        if (order.quantity != null) {
+            const amounts = {
+                delivered: order.delivered_quantity?.toLocaleString('id-ID') ?? 'Belum dilaporkan',
+                refund: 'Rp' + order.refunded_amount.toLocaleString('id-ID'),
+                net: 'Rp' + (order.price - order.refunded_amount).toLocaleString('id-ID'),
+            };
+            for (const [name, value] of Object.entries(amounts)) {
+                const field = row.querySelector(`[data-${name}]`);
+                if (field) field.textContent = value;
+            }
+        }
         const message = row.querySelector('[data-message]');
         if (message) {
             message.textContent = order.message ?? '';
@@ -304,8 +376,27 @@ Alpine.data('apiEnvironments', (initial) => ({
     },
 }));
 
+// Gunakan nama asli untuk logo dan URL. Singkatan hanya dipakai untuk pencarian.
+function matchesService(label, market, code, keyword, category = '') {
+    const alias =
+        { 'mobile legends': 'mlbb ml', 'free fire': 'ff', 'magic chess go go': 'mcgg' }[label.toLowerCase()] || '';
+    const words = [label, alias, market, category].join(' ').toLowerCase();
+    return keyword
+        .toLowerCase()
+        .trim()
+        .split(/\s+/)
+        .every((term) => {
+            if (code && term.length === 2 && ['id', 'sg', 'my', 'ph', 'th', 'br', 'ru', 'tr'].includes(term))
+                return term === code;
+            if (term === 'ml' || term === 'mlbb') return alias === 'mlbb ml';
+            return words.includes(term) || term === code;
+        });
+}
+Alpine.magic('matchesService', () => matchesService);
+
 Alpine.data('catalogSearch', (brands, icons) => ({
     icons,
+    flag: (code) => '#market-' + code,
     category: '',
     keyword: '',
     limit: 12,
@@ -317,14 +408,31 @@ Alpine.data('catalogSearch', (brands, icons) => ({
     get matches() {
         const keyword = this.keyword.toLowerCase().trim();
         const seen = new Set();
-        return brands.filter(
-            (item) =>
-                (this.category || keyword || (!seen.has(item.label) && seen.add(item.label))) &&
-                (!this.category || this.category === item.type) &&
-                [item.name, item.label, item.category].some((text) => text.toLowerCase().includes(keyword))
-        );
+        return brands.filter((item) => {
+            if (this.category && this.category !== item.type) return false;
+            if (keyword) return matchesService(item.label, item.market, item.region, keyword, item.category);
+            const key = item.label + ':' + (item.region || '');
+            if (!this.category && seen.has(key)) return false;
+            seen.add(key);
+            return true;
+        });
     },
 }));
+
+if (document.body.dataset.legacyLinks) {
+    const links = JSON.parse(document.body.dataset.legacyLinks);
+    const openLegacyLink = () => {
+        const key = location.hash.slice(1);
+        if (!Object.hasOwn(links, key)) return;
+        const target = new URL(links[key], location.origin);
+        if (target.origin === location.origin) {
+            target.search = location.search;
+            location.replace(target.href);
+        }
+    };
+    openLegacyLink();
+    window.addEventListener('hashchange', openLegacyLink);
+}
 
 window.Alpine = Alpine;
 

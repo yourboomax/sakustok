@@ -114,7 +114,7 @@ body.portal-account {
     position: sticky;
     z-index: 35;
     top: 0;
-    background: rgb(255 255 255 / 0.97);
+    background: #fff;
     border-bottom: 1px solid var(--sks-line);
 }
 .site-head nav {
@@ -494,8 +494,249 @@ body.portal-account {
     margin-top: 2rem;
 }
 .benefit-grid article {
-    padding-top: 1.35rem;
-    border-top: 1px solid #ccd4e6;
+    display: flex;
+    flex-direction: column;
+    align-items: start;
+    padding: clamp(1.1rem, 2.3vw, 1.7rem);
+    border: 1px solid var(--sks-line);
+    border-radius: 22px;
+    background: white;
+}
+.benefit-grid article > svg {
+    width: 50px;
+    height: 50px;
+    padding: 13px;
+    background: var(--sks-soft);
+    border-radius: 16px;
+}
+.benefit-grid article > a {
+    margin-top: auto;
+    padding-top: 1rem;
+}
+.advantage-story {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: center;
+    gap: clamp(1.6rem, 5vw, 5rem);
+}
+.story-copy {
+    max-width: 31rem;
+}
+.story-copy .site-label {
+    color: var(--sks-teal);
+    font-size: 0.93rem;
+}
+.story-copy h2 {
+    font-size: clamp(1.65rem, 3vw, 2.5rem);
+    line-height: 1.18;
+    text-wrap: balance;
+}
+.story-copy h2 + p,
+.balance-assurance p {
+    margin-top: 1rem;
+    line-height: 1.7;
+    color: var(--sks-muted);
+}
+.story-copy ul {
+    display: grid;
+    gap: 0.9rem;
+    margin: 1.5rem 0;
+}
+.story-copy li {
+    display: flex;
+    align-items: start;
+    gap: 0.75rem;
+    font-size: 0.94rem;
+    line-height: 1.6;
+    font-weight: 610;
+}
+.story-copy li svg {
+    color: var(--sks-brand);
+    margin-top: 2px;
+}
+.story-copy label {
+    display: block;
+    margin: 1.5rem 0 0.5rem;
+    font-size: 0.9rem;
+    font-weight: 680;
+}
+.story-copy input {
+    width: 100%;
+    border-radius: 14px;
+    border-color: #a4aec2;
+    padding: 0.75rem 1rem;
+}
+.story-copy small {
+    display: block;
+    margin-top: 0.65rem;
+    color: var(--sks-muted);
+    line-height: 1.55;
+}
+.story-scene {
+    display: grid;
+    isolation: isolate;
+    position: relative;
+    overflow: hidden;
+    place-items: center;
+    align-self: stretch;
+    min-height: 24rem;
+    padding: clamp(1.4rem, 4vw, 3rem) 1rem;
+    border-radius: 28px;
+    background:
+        radial-gradient(ellipse at bottom right, #83e4d4, transparent 65%), linear-gradient(135deg, #d9d7ff, #e6f7fc);
+}
+.story-scene::before,
+.story-scene::after {
+    z-index: -1;
+    content: '';
+    position: absolute;
+    border-radius: 50%;
+    width: 82%;
+    aspect-ratio: 1;
+    border: 1px solid #ffffff80;
+}
+.story-scene::after {
+    width: 111%;
+}
+.favorite-sheet,
+.sample-receipt {
+    width: min(100%, 21rem);
+    padding: 1rem clamp(0.9rem, 3vw, 1.6rem);
+    background: white;
+    box-shadow: 0 22px 44px -20px #131e3b70;
+}
+.favorite-sheet {
+    border-radius: 22px;
+}
+.favorite-sheet > div {
+    display: flex;
+    gap: 0.85rem;
+    align-items: center;
+    padding: 0.85rem 0;
+}
+.favorite-sheet > div + div {
+    border-top: 1px solid var(--sks-line);
+    font-size: 0.9rem;
+}
+.favorite-sheet > div > svg {
+    flex: none;
+    margin-left: auto;
+    color: #dc8700;
+}
+.favorite-sheet > div:first-child {
+    font-family: var(--sks-heading);
+    padding-top: 0.4rem;
+}
+.favorite-sheet > div:first-child svg {
+    color: var(--sks-brand);
+}
+.favorite-sheet > div:last-child {
+    padding-bottom: 0.35rem;
+}
+.favorite-sheet div div span {
+    display: block;
+    color: var(--sks-muted);
+    font-size: 0.8rem;
+    margin-top: 0.2rem;
+}
+.receipt-scene {
+    background: radial-gradient(ellipse at 100% 0, #5848ee, transparent 80%), var(--front-night);
+}
+.sample-receipt {
+    text-align: center;
+    position: relative;
+    width: min(100%, 19rem);
+    padding-block: 1.45rem;
+    border-radius: 10px 10px 0 0;
+}
+.sample-receipt::after {
+    content: '';
+    position: absolute;
+    inset: 100% 0 auto;
+    height: 9px;
+    background:
+        linear-gradient(-45deg, transparent 6px, white 0) 0 0/18px 18px,
+        linear-gradient(45deg, transparent 6px, white 0) 0 0/18px 18px;
+    background-position-y: -9px;
+}
+.sample-receipt > span,
+.sample-receipt small {
+    font-size: 0.78rem;
+    color: var(--sks-muted);
+}
+.sample-receipt strong {
+    display: block;
+    font: 730 1.45rem/1.35 var(--sks-heading);
+    letter-spacing: -0.04em;
+    margin-top: 0.5rem;
+    overflow-wrap: anywhere;
+}
+.sample-receipt p {
+    display: flex;
+    gap: 0.4rem;
+    align-items: center;
+    justify-content: center;
+    margin-top: 0.4rem;
+    font-size: 0.82rem;
+    font-weight: 680;
+    color: var(--sks-teal);
+}
+.sample-receipt dl {
+    display: grid;
+    gap: 0.6rem;
+    margin-block: 1.35rem 1rem;
+    padding-block: 1rem;
+    font-size: 0.84rem;
+    border-block: 1px dashed #a4aec2;
+}
+.sample-receipt dl div {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+.sample-receipt dd {
+    font-weight: 680;
+    text-align: right;
+}
+.balance-assurance {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1.1rem 2rem;
+    align-items: start;
+}
+.balance-assurance > div {
+    flex: 1 1 min(30rem, 100%);
+}
+.balance-assurance > svg {
+    color: var(--sks-teal);
+}
+.balance-assurance h2 {
+    font-size: 1.45rem;
+}
+.balance-assurance p {
+    margin-top: 0.55rem;
+}
+@media (min-width: 861px) {
+    .store-story .story-scene {
+        order: -1;
+    }
+}
+@media (max-width: 860px) {
+    .advantage-story {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .story-copy {
+        max-width: none;
+    }
+    .story-scene {
+        min-height: 0;
+        border-radius: 20px;
+    }
+}
+@media (max-width: 560px) {
+    .balance-assurance > div {
+        flex-basis: 100%;
+    }
 }
 .benefit-grid svg {
     color: var(--sks-brand);
@@ -836,6 +1077,12 @@ body.portal-account {
     background: #fff;
     font-size: 0.88rem;
     font-weight: 680;
+}
+.type-links a[aria-current],
+.api-docs nav a[aria-current] {
+    background: var(--sks-soft);
+    box-shadow: inset 0 0 0 1px #b8b0ff;
+    color: #372ac0;
 }
 .type-links a:hover {
     border-color: #a79eff;

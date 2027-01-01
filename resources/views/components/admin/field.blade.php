@@ -6,6 +6,6 @@
             @foreach ($options as $key => $text)<option value="{{ $key }}" @selected((string) $value === (string) $key)>{{ $text }}</option>@endforeach
         </select>
     @else
-        <input name="{{ $name }}" type="{{ $type }}" @required($required) @if ($type !== 'password') value="{{ $value }}" @else autocomplete="current-password" @endif {{ $attributes->class('mt-2 block min-h-11 w-full rounded-xl border-slate-300 text-sm font-normal') }}>
+        <input name="{{ $name }}" type="{{ $type }}" @required($required) @if ($type !== 'password') value="{{ $value }}" @elseif (! $attributes->has('autocomplete')) autocomplete="current-password" @endif {{ $attributes->class('mt-2 block min-h-11 w-full rounded-xl border-slate-300 text-sm font-normal') }}>
     @endif
 </label>

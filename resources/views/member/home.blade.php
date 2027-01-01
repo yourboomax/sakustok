@@ -156,7 +156,7 @@
                         <h2>Informasi terbaru</h2>
                         <a href="{{ route('member.information') }}">Lihat semua <x-sks-icon name="arrow" size="16" /></a>
                     </div>
-                    <a class="board-news-item" href="{{ route('status') }}">
+                    <a class="board-news-item" href="{{ route('member.status') }}">
                         <x-sks-icon name="pulse" />
                         <div>
                             <h3>Status layanan</h3>
@@ -173,12 +173,12 @@
                             </div>
                         </a>
                     @empty
-                        <a class="board-news-item" href="{{ route('docs') }}#autentikasi">
+                        <a class="board-news-item" href="{{ route('member.docs', 'autentikasi') }}">
                             <x-sks-icon name="api" />
                             <div><h3>Panduan API H2H</h3><p>Pelajari autentikasi, format transaksi, dan callback.</p></div>
                         </a>
                     @endforelse
-                    <a class="board-news-item" href="{{ route('company.page', 'kontak') }}">
+                    <a class="board-news-item" href="{{ route('member.guide', 'kontak') }}">
                         <x-sks-icon name="chat" />
                         <div><h3>Hubungi admin</h3><p>Sertakan referensi pesanan atau deposit saat meminta bantuan.</p></div>
                     </a>
